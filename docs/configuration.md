@@ -120,6 +120,9 @@ which takes the session's work item:
 An agent, and the grader, is offered the toolset's `bash`, `read`, `write`, `edit`, `glob` and `grep`.
 `web_fetch` and `web_search` are not offered: on live they are server tools, which agentd does not run yet, and
 no worker runs them.
+The system prompt is the agent's own, then its skills, each with its name, its description and where its
+`SKILL.md` sits (`/workspace/skills/<name>/SKILL.md`); the grader's lists the agent's skills too. A skill that
+cannot be read is left out.
 
 A roster thread's or the grader's built-in calls show on the session's stream
 with their `session_thread_id`, so the official worker runs them from it, and
@@ -131,7 +134,8 @@ roster thread that runs beside the coordinator and returns its `thread_id`;
 on the roster. A delegate's reply reaches the coordinator as a message tagged
 `<agent-notification>` whose header carries the thread's id. An outcome is
 graded on the grader's own thread, in a round that starts when the primary
-thread ends a turn with no roster thread still working. The agent is told to
+thread ends a turn with no roster thread still working, and not after a turn
+an interrupt ended. The agent is told to
 work on the outcome on its own until the result is delivered, deciding by its
 instructions where the task is unclear, and gets each round's findings back.
 
