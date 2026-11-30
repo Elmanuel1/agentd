@@ -720,6 +720,12 @@ In production:
   runs with `DEBEZIUM_SOURCE_PUBLICATION_AUTOCREATE_MODE=disabled`. A table
   added to the feed joins `table.include.list` and the publication
   (`ALTER PUBLICATION agentd_changes ADD TABLE …`).
+- **The heartbeat table** `debezium_heartbeat` (`id smallint primary key, ts timestamptz not null`,
+  `V34__debezium_heartbeat.sql`) holds one row for Debezium's heartbeat action query to upsert. On RDS, WAL that
+  other databases on the instance write holds the slot while the captured tables are idle; a deployment there adds
+  `debezium_heartbeat` to the publication, grants Debezium's role `INSERT` and `UPDATE` on it, and sets
+  `DEBEZIUM_SOURCE_HEARTBEAT_ACTION_QUERY` to an upsert of that row, so the slot advances. agentd never reads or
+  writes the table, and compose and CI leave it out of the publication.
 - **Debezium Server** runs as exactly one instance (`quay.io/debezium/server`,
   the version compose pins), restarted when it stops; a second instance
   cannot take the slot. Its connections come from the environment:
