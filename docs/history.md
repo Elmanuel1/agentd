@@ -18,6 +18,12 @@ each delete to the WAL as a logical message, `agentd-history`, in the deleting t
 the row as it was, and the deleter as its actor. Each tracked table has `REPLICA IDENTITY FULL`, so an update that
 leaves a large `doc` unchanged still reaches the feed whole, and a delete carries its old row.
 
+Rows of `vaults`, `credentials`, `workspaces`, `environments` and `organizations` also carry `updated_at` and
+`version`, kept by one `stamp_change()` trigger on every insert and update, raw SQL included
+(`V31__change_stamps.sql`). `updated_at` is the writing transaction's start time, for display. `version` starts at 1
+and each update raises it by one; a consumer that compares a row with what it last applied reads `version`. The API
+does not return either column.
+
 Debezium Server reads these changes into the topics `agentd.public.<table>` and the delete messages into
 `agentd.message` (`docker/debezium/application.properties`).
 
