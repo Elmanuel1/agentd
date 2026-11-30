@@ -288,7 +288,8 @@ each write seals the value with AES-256-GCM under a single-use key that
 HKDF-SHA256 derives from the first master key and a fresh 32-byte salt. The
 value is bound to the workspace, vault, credential and kind, so a row copied to
 another credential, or with its kind changed, does not open. The row keeps the
-salt and names the master key's id; the master keys themselves are
+salt, names the master key's id and records when it was last written
+(`written_at`, which the cleanup sweep reads); the master keys themselves are
 only in `AGENTD_SECRET_KEYS`, never in the database, a log or an error. A put,
 a read and a delete are one statement each, on the primary. A row that does
 not open (its key left the ring, or the row was altered) is an error, logged
