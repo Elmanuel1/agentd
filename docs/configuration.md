@@ -120,6 +120,9 @@ which takes the session's work item:
 An agent, and the grader, is offered the toolset's `bash`, `read`, `write`, `edit`, `glob` and `grep`.
 `web_fetch` and `web_search` are not offered: on live they are server tools, which agentd does not run yet, and
 no worker runs them.
+The system prompt is the agent's own, then its skills, each with its name, its description and where its
+`SKILL.md` sits (`/workspace/skills/<name>/SKILL.md`); the grader's lists the agent's skills too. A skill that
+cannot be read is left out.
 
 A roster thread's or the grader's built-in calls show on the session's stream
 with their `session_thread_id`, so the official worker runs them from it, and
@@ -131,7 +134,8 @@ roster thread that runs beside the coordinator and returns its `thread_id`;
 on the roster. A delegate's reply reaches the coordinator as a message tagged
 `<agent-notification>` whose header carries the thread's id. An outcome is
 graded on the grader's own thread, in a round that starts when the primary
-thread ends a turn with no roster thread still working. The agent is told to
+thread ends a turn with no roster thread still working, and not after a turn
+an interrupt ended. The agent is told to
 work on the outcome on its own until the result is delivered, deciding by its
 instructions where the task is unclear, and gets each round's findings back.
 
@@ -284,7 +288,8 @@ each write seals the value with AES-256-GCM under a single-use key that
 HKDF-SHA256 derives from the first master key and a fresh 32-byte salt. The
 value is bound to the workspace, vault, credential and kind, so a row copied to
 another credential, or with its kind changed, does not open. The row keeps the
-salt and names the master key's id; the master keys themselves are
+salt, names the master key's id and records when it was last written
+(`written_at`, which the cleanup sweep reads); the master keys themselves are
 only in `AGENTD_SECRET_KEYS`, never in the database, a log or an error. A put,
 a read and a delete are one statement each, on the primary. A row that does
 not open (its key left the ring, or the row was altered) is an error, logged
@@ -715,6 +720,12 @@ In production:
   runs with `DEBEZIUM_SOURCE_PUBLICATION_AUTOCREATE_MODE=disabled`. A table
   added to the feed joins `table.include.list` and the publication
   (`ALTER PUBLICATION agentd_changes ADD TABLE …`).
+- **The heartbeat table** `debezium_heartbeat` (`id smallint primary key, ts timestamptz not null`,
+  `V34__debezium_heartbeat.sql`) holds one row for Debezium's heartbeat action query to upsert. On RDS, WAL that
+  other databases on the instance write holds the slot while the captured tables are idle; a deployment there adds
+  `debezium_heartbeat` to the publication, grants Debezium's role `INSERT` and `UPDATE` on it, and sets
+  `DEBEZIUM_SOURCE_HEARTBEAT_ACTION_QUERY` to an upsert of that row, so the slot advances. agentd never reads or
+  writes the table, and compose and CI leave it out of the publication.
 - **Debezium Server** runs as exactly one instance (`quay.io/debezium/server`,
   the version compose pins), restarted when it stops; a second instance
   cannot take the slot. Its connections come from the environment:
