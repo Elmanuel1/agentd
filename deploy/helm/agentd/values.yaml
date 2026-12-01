@@ -82,7 +82,7 @@ database:
 env: {}
 
 # Secrets whose every key becomes an environment variable: the key rings (AGENTD_API_KEY_PEPPERS,
-# AGENTD_WORK_TOKEN_KEYS, AGENTD_PLACEHOLDER_KEYS, AGENTD_SECRET_KEYS, the same for every replica) and the model
+# AGENTD_WORK_TOKEN_KEYS, AGENTD_SECRET_KEYS, the same for every replica) and the model
 # keys (AGENTD_ANTHROPIC_API_KEY or AGENTD_OPENROUTER_API_KEY).
 envFromSecrets:
   - name: agentd-keys

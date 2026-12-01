@@ -14,8 +14,6 @@ use crate::types::{CredentialAuthWire, CredentialNetworking};
 pub struct EnvCredential {
     /// The credential's id, for audit.
     pub credential_id: String,
-    /// Its vault's id.
-    pub vault_id: String,
     /// The variable name the session sees.
     pub name: String,
     /// What it is for, from its display name.
@@ -66,7 +64,6 @@ impl VaultCredentials {
             }
             out.push(EnvCredential {
                 credential_id: c.id.as_str().to_owned(),
-                vault_id: c.vault_id.as_str().to_owned(),
                 name: secret_name.clone(),
                 description: c.display_name.clone(),
                 hosts: match networking {

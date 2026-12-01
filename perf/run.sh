@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 compose() { docker compose -p "${PERF_PROJECT:-agentd-perf}" --project-directory docker -f docker/docker-compose.yml -f perf/compose.yaml "$@"; }
 case "${1:-}" in
   --down)
-    export AGENTD_API_KEY_PEPPERS=unset AGENTD_WORK_TOKEN_KEYS=unset AGENTD_PLACEHOLDER_KEYS=unset AGENTD_SECRET_KEYS=unset
+    export AGENTD_API_KEY_PEPPERS=unset AGENTD_WORK_TOKEN_KEYS=unset AGENTD_SECRET_KEYS=unset
     POSTGRES_PASSWORD=unset API_KEY=unset compose --profile run down -v; exit 0 ;;
   --observe) export OTEL_EXPORTER_OTLP_ENDPOINT=http://host.docker.internal:4317 ;;
 esac
@@ -24,7 +24,7 @@ API_KEY=unset
 AGENTD_CONTAINER=agentd-perf
 export POSTGRES_PASSWORD API_KEY AGENTD_CONTAINER
 # Disposable key rings, the vault secrets' master keys among them: each run starts from empty volumes.
-for v in AGENTD_API_KEY_PEPPERS AGENTD_WORK_TOKEN_KEYS AGENTD_PLACEHOLDER_KEYS AGENTD_SECRET_KEYS; do
+for v in AGENTD_API_KEY_PEPPERS AGENTD_WORK_TOKEN_KEYS AGENTD_SECRET_KEYS; do
   export "$v=k1:$(openssl rand -hex 32)"
 done
 # Each run starts from empty volumes, so runs are comparable.

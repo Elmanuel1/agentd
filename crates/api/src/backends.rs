@@ -47,7 +47,7 @@ pub struct Backends {
     pub admin_keys: Arc<dyn AdminKeySource>,
     /// Environment key resolution, agentd's runtime key among them.
     pub environment_keys: Arc<dyn EnvironmentKeySource>,
-    /// The keys work tokens and placeholders are signed with.
+    /// The key ring work tokens are signed with, and where proxies are.
     pub system: SystemKeys,
     /// Where the schedulers deliver fires; the modules register their handlers here.
     pub fires: Arc<FireRegistry>,
@@ -75,8 +75,8 @@ pub struct Backends {
 pub struct SystemKeys {
     /// Signs and verifies work tokens.
     pub work_tokens: KeyRing,
-    /// Signs and verifies `environment_variable` placeholders.
-    pub placeholders: KeyRing,
+    /// Where a `cloud` sandbox's egress proxy is, its `HTTPS_PROXY`.
+    pub proxy_url: work::ProxyUrl,
     /// agentd's API as a work secret's `api_base_url` names it.
     pub api_base_url: String,
 }
@@ -85,7 +85,7 @@ impl From<&WorkConfig> for SystemKeys {
     fn from(work: &WorkConfig) -> Self {
         Self {
             work_tokens: work.work_tokens.clone(),
-            placeholders: work.placeholders.clone(),
+            proxy_url: work.proxy_url.clone(),
             api_base_url: work.api_base_url.clone(),
         }
     }

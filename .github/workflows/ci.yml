@@ -204,7 +204,7 @@ jobs:
       - name: Give agentd its keys through the environment
         # No KMS key is set, so credentials are sealed in Postgres, the default store.
         run: |
-          for var in AGENTD_API_KEY_PEPPERS AGENTD_WORK_TOKEN_KEYS AGENTD_PLACEHOLDER_KEYS AGENTD_SECRET_KEYS; do
+          for var in AGENTD_API_KEY_PEPPERS AGENTD_WORK_TOKEN_KEYS AGENTD_SECRET_KEYS; do
             ring="k1:$(openssl rand -hex 32)"
             echo "::add-mask::$ring"
             echo "$var=$ring" >> "$GITHUB_ENV"

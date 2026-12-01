@@ -54,7 +54,7 @@ async fn app() -> Option<Router> {
         environment_keys: Arc::new(test_support::NoEnvironmentKeys),
         system: api::SystemKeys {
             work_tokens: shared::hash::KeyRing::single(vec![1; 32]),
-            placeholders: shared::hash::KeyRing::single(vec![2; 32]),
+            proxy_url: work::ProxyUrl::default(),
             api_base_url: "http://agentd.test".into(),
         },
         extra_models: Vec::new(),

@@ -56,7 +56,7 @@ impl WorkService {
             api_key_id: String::new(),
         };
         let variables = match (&self.cloud, item.queue == RUNTIME_QUEUE) {
-            (Some(cloud), true) => match cloud.of(&ctx, &item.work.id).await {
+            (Some(cloud), true) => match cloud.of(&ctx, &item.work.id, &item.work.environment_id).await {
                 Ok(v) => v,
                 // Its session is gone: the item stops rather than block the queue.
                 Err(e) if e.status == 404 => {
