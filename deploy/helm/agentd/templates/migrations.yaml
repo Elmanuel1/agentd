@@ -1,3 +1,11 @@
+{{- /* The migrations log in with a password from their own Secret, or agentd's when none is named. */ -}}
+{{- $login := .Values.migrations.database }}
+{{- if not $login.secretName }}
+{{- if eq .Values.database.auth "aws_iam" }}
+{{- fail "migrations.database.secretName is required when database.auth is aws_iam: the migrations log in with a password" }}
+{{- end }}
+{{- $login = .Values.database }}
+{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -37,7 +45,7 @@ spec:
           imagePullPolicy: {{ .Values.migrations.image.pullPolicy }}
           args: [migrate]
           env:
-            {{- include "agentd.databaseCredentials" . | nindent 12 }}
+            {{- include "agentd.databaseCredentials" $login | nindent 12 }}
             - name: FLYWAY_URL
               value: {{ include "agentd.flywayUrl" . | quote }}
             - name: FLYWAY_USER
@@ -48,6 +56,8 @@ spec:
               value: "20"
             - name: FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK
               value: "false"
+          resources:
+            {{- toYaml .Values.migrations.resources | nindent 12 }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp

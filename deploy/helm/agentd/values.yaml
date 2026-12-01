@@ -19,6 +19,15 @@ migrations:
     pullPolicy: IfNotPresent
   serviceAccount:
     annotations: {}
+  # The migrations' own login, a user that may change the schema, from a Secret made before the install. With no
+  # `secretName` they use `database.secretName`; with `database.auth: aws_iam` it is required.
+  database:
+    secretName: ""
+    userKey: username
+    passwordKey: password
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
 
 # One Deployment per role (AGENTD_ROLE). The Service sends traffic to `api` only: a `loop` replica answers 404.
 # Each role and the migrations run as their own ServiceAccount (`<release>-<role>`, `<release>-migrations`), whose
@@ -60,6 +69,11 @@ database:
   caBundle:
     configMapName: ""
     key: ca.pem
+  # How agentd logs in. `password`: the user and password from the Secret below. `aws_iam`: `user` with an RDS
+  # IAM token for each connection (AGENTD_PG_AUTH), so agentd reads no Secret; the pods' cloud role needs
+  # `rds-db:connect` on that user, and `sslMode` must be require, verify-ca or verify-full.
+  auth: password
+  user: ""
   secretName: agentd-database
   userKey: username
   passwordKey: password

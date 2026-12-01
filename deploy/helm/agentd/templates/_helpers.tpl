@@ -15,17 +15,19 @@ seccompProfile:
   type: RuntimeDefault
 {{- end -}}
 
+{{- /* PGUSER and PGPASSWORD from the Secret a login names: `database` for agentd, `migrations.database` for the
+migrations. */ -}}
 {{- define "agentd.databaseCredentials" -}}
 - name: PGUSER
   valueFrom:
     secretKeyRef:
-      name: {{ .Values.database.secretName }}
-      key: {{ .Values.database.userKey }}
+      name: {{ .secretName }}
+      key: {{ .userKey }}
 - name: PGPASSWORD
   valueFrom:
     secretKeyRef:
-      name: {{ .Values.database.secretName }}
-      key: {{ .Values.database.passwordKey }}
+      name: {{ .secretName }}
+      key: {{ .passwordKey }}
 {{- end -}}
 
 {{- /* An image by digest when one is set, else by tag. */ -}}
@@ -38,11 +40,22 @@ seccompProfile:
 {{- end -}}
 
 {{- /* agentd's DATABASE_URL in libpq's key=value form, so the password needs no URL encoding. The password is
-single-quoted: a space in it stays in it instead of starting another keyword. */ -}}
+single-quoted: a space in it stays in it instead of starting another keyword. With aws_iam the URL names the user
+alone, and agentd signs an RDS IAM token for it on each connection. */ -}}
 {{- define "agentd.databaseUrl" -}}
-{{- include "agentd.databaseCredentials" . }}
+{{- $db := .Values.database }}
+{{- $login := "user=$(PGUSER) password='$(PGPASSWORD)'" }}
+{{- if eq $db.auth "aws_iam" }}
+{{- $login = printf "user=%s" (required "database.user is required when database.auth is aws_iam" $db.user) -}}
+- name: AGENTD_PG_AUTH
+  value: aws_iam
+{{- else if eq $db.auth "password" }}
+{{- include "agentd.databaseCredentials" $db }}
+{{- else }}
+{{- fail (printf "database.auth must be password or aws_iam, not %q" $db.auth) }}
+{{- end }}
 - name: DATABASE_URL
-  value: "host={{ .Values.database.host }} port={{ .Values.database.port }} dbname={{ .Values.database.name }} user=$(PGUSER) password='$(PGPASSWORD)' sslmode={{ .Values.database.sslMode }}{{ if .Values.database.caBundle.configMapName }} sslrootcert={{ include "agentd.databaseCaPath" . }}{{ end }}"
+  value: "host={{ $db.host }} port={{ $db.port }} dbname={{ $db.name }} {{ $login }} sslmode={{ $db.sslMode }}{{ if $db.caBundle.configMapName }} sslrootcert={{ include "agentd.databaseCaPath" . }}{{ end }}"
 {{- end -}}
 
 {{- /* Flyway's JDBC URL with the same TLS: the CA bundle when one is mounted, else Java's own trust store for the

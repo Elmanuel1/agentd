@@ -54,7 +54,11 @@ env:
 | `database.host`, `port`, `name` | `postgres`, 5432, `agentd` | where Postgres is |
 | `database.sslMode` | `verify-full` | libpq's `sslmode` (`verify-full`, `verify-ca`, `require`, `prefer`, `disable`), for agentd and the migrations |
 | `database.caBundle.configMapName`, `key` | unset, `ca.pem` | a ConfigMap, made before the install, holding the CA bundle that signs the server's certificate (for RDS, AWS's regional bundle); agentd gets it as `sslrootcert` and Flyway as its own; unset, the certificate is checked against the operating system's roots (Java's for Flyway) |
+| `database.auth` | `password` | how agentd logs in: `password`, the user and password from `database.secretName`; `aws_iam`, `database.user` with an RDS IAM token for each connection (`AGENTD_PG_AUTH`), reading no Secret |
+| `database.user` | unset | the user agentd logs in as with `aws_iam`; required with it |
 | `database.secretName`, `userKey`, `passwordKey` | `agentd-database`, `username`, `password` | the Secret, made before the install (by hand, External Secrets, Sealed Secrets, CloudNativePG), and its keys holding the user and password; the chart only reads it, and the password holds no single quote or backslash |
+| `migrations.database.secretName`, `userKey`, `passwordKey` | unset, `username`, `password` | the migrations' own login, a user that may change the schema, from a Secret made before the install; unset, the migrations use `database.secretName`; required with `database.auth: aws_iam`, since Flyway logs in with a password |
+| `migrations.resources` | 100m CPU and 256 MiB requested, 512 MiB limit | the migrations Job's `resources` |
 | `env` | empty | plain settings, in a ConfigMap; `AGENTD_API_BASE_URL` and `AGENTD_VALKEY_URL` are required |
 | `envFromSecrets` | `agentd-keys`, then `agentd-model` (optional) | Secrets whose every key becomes an environment variable |
 | `terminationGracePeriodSeconds`, `preStopSleepSeconds` | 30, 5 | the stop: the Service drops the pod, then SIGTERM drains requests for 10 s |
@@ -63,7 +67,7 @@ env:
 | `networkPolicy.enabled`, `ingressFrom`, `servicePorts`, `https`, `extraEgress` | off; any source; the backing services' ports; 443 outside the private ranges; none | a NetworkPolicy over the release's pods; see "Network policy" below |
 
 Secrets reach agentd only as environment variables from Kubernetes Secrets the chart names; the chart never
-holds a secret value. `agentd-database` holds the database user and password; agentd gets them as `DATABASE_URL` in libpq's `key=value` form, and Flyway as its own URL, user and password. `agentd-keys` holds the four key rings (`AGENTD_API_KEY_PEPPERS`, `AGENTD_WORK_TOKEN_KEYS`,
+holds a secret value. `agentd-database` holds the database user and password; agentd gets them as `DATABASE_URL` in libpq's `key=value` form, and Flyway as its own URL, user and password, unless `migrations.database.secretName` names the migrations' own Secret. `agentd-keys` holds the four key rings (`AGENTD_API_KEY_PEPPERS`, `AGENTD_WORK_TOKEN_KEYS`,
 `AGENTD_PLACEHOLDER_KEYS`, `AGENTD_SECRET_KEYS`), the same for every replica. `agentd-model` holds
 `AGENTD_ANTHROPIC_API_KEY` or `AGENTD_OPENROUTER_API_KEY`; without it agentd serves the API and every turn ends
 on a `session.error` naming the missing provider.
@@ -137,5 +141,9 @@ The chart is the same; the values change:
   plain HTTP on 8080, so TLS ends in front of it, at an ingress or a load balancer, and a service mesh with mutual
   TLS covers the hop from there to the pods.
 - `database.caBundle` names the RDS CA bundle, so `verify-full` checks the database's certificate.
+- agentd logs in to RDS by IAM: `database.auth: aws_iam` and `database.user`, with `AWS_REGION` in `env` and the
+  `api` and `loop` roles allowed `rds-db:connect` on that user, which has the `rds_iam` role. The migrations log in
+  as a user that owns the schema, with a password from `migrations.database.secretName`, so agentd's own user
+  needs no schema rights.
 - The Secrets come from the deployment's own store (External Secrets, Sealed Secrets, a vault); agentd reads only
   the environment.
