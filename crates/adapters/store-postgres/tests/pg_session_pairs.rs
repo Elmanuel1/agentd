@@ -75,7 +75,8 @@ async fn the_view_has_only_the_three_pair_columns() {
     let columns = line(
         &pg,
         "SELECT string_agg(column_name::text, ',' ORDER BY ordinal_position) AS line
-           FROM information_schema.columns WHERE table_name = 'controller_session_pairs'",
+           FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'controller_session_pairs'",
     )
     .await;
     assert_eq!(columns, "session_id,workspace_id,environment_id");
@@ -88,7 +89,7 @@ async fn sessions_are_indexed_by_session_id_alone() {
     }
     let pg = backend().await;
     let def =
-        line(&pg, "SELECT indexdef AS line FROM pg_indexes WHERE indexname = 'sessions_session_id_idx'")
+        line(&pg, "SELECT indexdef AS line FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'sessions_session_id_idx'")
             .await;
     assert!(def.ends_with("ON public.sessions USING btree (session_id)"), "{def}");
     let valid = line(
