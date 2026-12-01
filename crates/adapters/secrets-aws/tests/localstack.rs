@@ -5,6 +5,8 @@
 
 use aws_sdk_secretsmanager::types::Tag;
 use secrets_aws::{AwsSecretStore, AwsSecretsConfig, SecretError, SecretKey, SecretStore, SecretString};
+use shared::WorkspaceId;
+use shared::names::workspace_namespace;
 use shared::ports::secrets::ExposeSecret;
 
 mod common;
@@ -21,6 +23,33 @@ async fn store(endpoint: &str) -> AwsSecretStore {
 
 fn secret(value: &str) -> SecretString {
     SecretString::from(value)
+}
+
+async fn tags_of(manager: &aws_sdk_secretsmanager::Client, name: &str) -> Vec<(String, String)> {
+    let described = manager.describe_secret().secret_id(name).send().await.unwrap();
+    let mut tags: Vec<_> = described
+        .tags
+        .unwrap_or_default()
+        .into_iter()
+        .map(|t: Tag| (t.key.unwrap_or_default(), t.value.unwrap_or_default()))
+        .collect();
+    tags.sort();
+    tags
+}
+
+/// The tags a created secret of `key` carries, sorted.
+fn created_tags(key: &SecretKey) -> Vec<(String, String)> {
+    let mut want = vec![
+        ("managed-by".to_owned(), "agentd".to_owned()),
+        ("vault".to_owned(), key.vault().to_owned()),
+        ("workspace".to_owned(), key.workspace().to_owned()),
+        ("workspace_ns".to_owned(), workspace_namespace(&WorkspaceId::new(key.workspace()))),
+    ];
+    if key.is_environment_variable() {
+        want.push(("credential_type".to_owned(), "environment_variable".to_owned()));
+    }
+    want.sort();
+    want
 }
 
 #[tokio::test]
@@ -66,20 +95,32 @@ async fn a_secret_is_tagged_and_encrypted_under_the_configured_key() {
     assert_eq!(described.name.as_deref(), Some(store.secret_name(&key).as_str()));
     assert!(store.secret_name(&key).starts_with("agentd_test/it/"));
     assert_eq!(described.kms_key_id.as_deref(), Some(store.key_arn()));
-    let mut tags: Vec<(String, String)> = described
-        .tags
-        .unwrap_or_default()
-        .into_iter()
-        .map(|t: Tag| (t.key.unwrap_or_default(), t.value.unwrap_or_default()))
-        .collect();
-    tags.sort();
-    let mut want = vec![
-        ("managed-by".to_owned(), "agentd".to_owned()),
-        ("vault".to_owned(), key.vault().to_owned()),
-        ("workspace".to_owned(), key.workspace().to_owned()),
-    ];
-    want.sort();
-    assert_eq!(tags, want);
+    assert_eq!(tags_of(&manager(&endpoint).await, &store.secret_name(&key)).await, created_tags(&key));
+}
+
+#[tokio::test]
+async fn a_secret_created_before_its_tags_gets_them_all_from_the_re_tag() {
+    let Some(endpoint) = endpoint() else { return };
+    let store = store(&endpoint).await;
+    let manager = manager(&endpoint).await;
+    let key = key(&id("wrkspc")).environment_variable();
+    let name = store.secret_name(&key);
+    let tag = |k: &str, v: &str| Tag::builder().key(k).value(v).build();
+    manager
+        .create_secret()
+        .name(&name)
+        .kms_key_id(store.key_arn())
+        .secret_string("v")
+        .tags(tag("workspace", key.workspace()))
+        .tags(tag("vault", key.vault()))
+        .tags(tag("managed-by", "agentd"))
+        .send()
+        .await
+        .unwrap();
+    store.tag_as_created(&key).await.unwrap();
+    assert_eq!(tags_of(&manager, &name).await, created_tags(&key));
+    store.tag_as_created(&key).await.unwrap();
+    assert_eq!(tags_of(&manager, &name).await, created_tags(&key), "a second re-tag changes nothing");
 }
 
 #[tokio::test]

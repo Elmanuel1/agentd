@@ -1,8 +1,10 @@
 //! The tags a secret or parameter carries, and tagging an existing
-//! `environment_variable` credential's secret, for the secrets created before
-//! new ones carried the tag (`agentd vault-secrets tag`).
+//! `environment_variable` credential's secret with them, for the secrets
+//! created before new ones carried them all (`agentd vault-secrets tag`).
 
 use aws_sdk_secretsmanager::types::Tag;
+use shared::WorkspaceId;
+use shared::names::workspace_namespace;
 use shared::ports::secrets::{SecretError, SecretKey};
 
 use crate::AwsSecretStore;
@@ -20,27 +22,35 @@ pub(crate) fn parameter_tags(key: &SecretKey) -> Result<Vec<aws_sdk_ssm::types::
     tags.collect::<Result<_, _>>().map_err(|e| SecretError::Backend(format!("a parameter tag: {e}")))
 }
 
-fn tag_pairs(key: &SecretKey) -> impl Iterator<Item = (&str, &str)> {
+fn tag_pairs(key: &SecretKey) -> impl Iterator<Item = (&str, String)> {
     let kind = key.is_environment_variable().then_some(CREDENTIAL_TYPE);
-    [("workspace", key.workspace()), ("vault", key.vault()), ("managed-by", "agentd")].into_iter().chain(kind)
+    let namespace = (WORKSPACE_NS, workspace_namespace(&WorkspaceId::new(key.workspace())));
+    [("workspace", key.workspace()), ("vault", key.vault()), ("managed-by", "agentd")]
+        .into_iter()
+        .chain(kind)
+        .map(|(k, v)| (k, v.to_owned()))
+        .chain([namespace])
 }
 
 /// The tag an `environment_variable` credential's secret carries: the egress
 /// swap's IAM policy reaches secrets with it and no others.
 const CREDENTIAL_TYPE: (&str, &str) = ("credential_type", "environment_variable");
 
+/// The tag holding the namespace of the workspace's proxies: their IAM role
+/// reads a secret only when it equals the pod's `kubernetes-namespace`
+/// session tag, which the mixed-case `workspace` tag never does.
+const WORKSPACE_NS: &str = "workspace_ns";
+
 impl AwsSecretStore {
-    /// Tag `key`'s secret `credential_type=environment_variable`; tagging
-    /// one that already carries it changes nothing. `managed-by=agentd` goes
-    /// with it, as agentd's IAM policy requires of every tag it writes.
-    pub async fn tag_environment_variable(&self, key: &SecretKey) -> Result<(), SecretError> {
+    /// Tag `key`'s secret with every tag a created one carries, among them
+    /// `credential_type` and `workspace_ns`; tagging one that already
+    /// carries them changes nothing.
+    pub async fn tag_as_created(&self, key: &SecretKey) -> Result<(), SecretError> {
         let name = self.secret_name(key);
-        let (k, v) = CREDENTIAL_TYPE;
         self.client
             .tag_resource()
             .secret_id(&name)
-            .tags(Tag::builder().key(k).value(v).build())
-            .tags(Tag::builder().key("managed-by").value("agentd").build())
+            .set_tags(Some(tags(key)))
             .send()
             .await
             .map_err(|e| failure("secretsmanager:TagResource", &name, &e))?;
@@ -67,10 +77,16 @@ mod tests {
     }
 
     #[test]
-    fn tags_name_the_workspace_vault_and_owner() {
+    fn tags_name_the_workspace_its_namespace_the_vault_and_owner() {
         let key = SecretKey::new("wrkspc_01a", "vlt_01b", "cred_01c").unwrap();
         let tags: Vec<_> = tags(&key).into_iter().map(|t| (t.key, t.value)).collect();
-        let want = [("workspace", "wrkspc_01a"), ("vault", "vlt_01b"), ("managed-by", "agentd")];
+        // printf 'wrkspc_01a' | sha256sum: b4db7990…
+        let want = [
+            ("workspace", "wrkspc_01a"),
+            ("vault", "vlt_01b"),
+            ("managed-by", "agentd"),
+            ("workspace_ns", "ws-wrkspc-01a-b4db7990"),
+        ];
         assert_eq!(tags, want.map(|(k, v)| (Some(k.to_owned()), Some(v.to_owned()))));
     }
 
@@ -84,6 +100,7 @@ mod tests {
             "vault=vlt_01b",
             "managed-by=agentd",
             "credential_type=environment_variable",
+            "workspace_ns=ws-wrkspc-01a-b4db7990",
         ];
         assert_eq!(tags, want);
     }

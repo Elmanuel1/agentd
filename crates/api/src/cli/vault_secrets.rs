@@ -1,9 +1,10 @@
 //! `agentd vault-secrets tag|reseal`.
 //!
 //! `tag` tags every `environment_variable` credential's Secrets Manager
-//! secret `credential_type=environment_variable`, so that the egress swap's
-//! AWS policy reaches those secrets and no others. Secrets created since
-//! carry the tag already; tagging one twice changes nothing.
+//! secret with the tags a created one carries: `credential_type`, so that the
+//! egress swap's AWS policy reaches those secrets and no others, and
+//! `workspace_ns`, so that only its own workspace's proxies read it. Secrets
+//! created since carry them already; tagging one twice changes nothing.
 //!
 //! `reseal` seals every Postgres row not under the first key of
 //! `AGENTD_SECRET_KEYS` again, so that an older master key can be dropped.
@@ -71,7 +72,7 @@ async fn tag(config: &Config, aws: &AwsSecretsConfig) -> Result<usize, String> {
     let vaults = PgVaultsStore::new(pg, Arc::new(secrets.clone()));
     let keys = vaults.environment_variable_secrets().await.map_err(|e| e.to_string())?;
     for key in &keys {
-        secrets.tag_environment_variable(key).await.map_err(|e| e.to_string())?;
+        secrets.tag_as_created(key).await.map_err(|e| e.to_string())?;
     }
     Ok(keys.len())
 }

@@ -321,15 +321,19 @@ need no rotation, since every write derives a new one.
 
 With `AGENTD_SECRETS=aws_sm`, each secret is one Secrets Manager secret,
 `<prefix>/<workspace>/<vault>/<credential>`, created under the configured KMS
-key and tagged `workspace`, `vault` and `managed-by=agentd`. A write creates
+key and tagged `workspace`, `vault`, `managed-by=agentd` and `workspace_ns`,
+the namespace of the workspace's proxies (`ws-` and the workspace id named as
+in [Work](#work), `ws-wrkspc-01abc-5bca32d3`), which their IAM role compares
+with the pod's `kubernetes-namespace` session tag. A write creates
 the secret, or puts a new value when it exists, with one
 `ClientRequestToken`, so a retry never adds a second version. A secret deleted
 inside its recovery window is restored and written again; a delete keeps the
 recovery window. An `environment_variable` credential's secret is also tagged
 `credential_type=environment_variable` when it is created, so that a sandbox
 worker's egress swap (`agentd-worker`) is granted those secrets and no others;
-`agentd vault-secrets tag` tags the ones created before (1 Postgres read, then
-one `TagResource` each; tagging one twice changes nothing).
+`agentd vault-secrets tag` gives the ones created before every tag a created
+secret carries, `workspace_ns` among them (1 Postgres read, then one
+`TagResource` each; tagging one twice changes nothing).
 
 ### SSM Parameter Store
 
