@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use diesel::sql_types::{Bool, Text};
+use diesel::sql_types::Text;
 use diesel_async::RunQueryDsl;
 use sessions::store::SessionsStore;
 use sessions::types::{Session, SessionId};
@@ -33,12 +33,6 @@ struct Pair {
 struct Line {
     #[diesel(sql_type = Text)]
     line: String,
-}
-
-#[derive(diesel::QueryableByName)]
-struct Valid {
-    #[diesel(sql_type = Bool)]
-    valid: bool,
 }
 
 async fn line(pg: &PgBackend, sql: &str) -> String {
@@ -97,12 +91,10 @@ async fn sessions_are_indexed_by_session_id_alone() {
         line(&pg, "SELECT indexdef AS line FROM pg_indexes WHERE indexname = 'sessions_session_id_idx'")
             .await;
     assert!(def.ends_with("ON public.sessions USING btree (session_id)"), "{def}");
-    let mut conn = pg.diesel.get().await.unwrap();
-    let index: Valid = diesel::sql_query(
-        "SELECT indisvalid AS valid FROM pg_index WHERE indexrelid = 'sessions_session_id_idx'::regclass",
+    let valid = line(
+        &pg,
+        "SELECT indisvalid::text AS line FROM pg_index WHERE indexrelid = 'sessions_session_id_idx'::regclass",
     )
-    .get_result(&mut *conn)
-    .await
-    .unwrap();
-    assert!(index.valid);
+    .await;
+    assert_eq!(valid, "true");
 }
