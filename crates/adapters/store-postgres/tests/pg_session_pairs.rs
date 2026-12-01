@@ -98,7 +98,7 @@ async fn sessions_are_indexed_by_session_id_alone() {
     let valid = line(
         &pg,
         "SELECT indisvalid::text AS line FROM pg_index
-           WHERE indexrelid = 'sessions_session_id_idx'::regclass",
+           WHERE indexrelid = 'public.sessions_session_id_idx'::regclass",
     )
     .await;
     assert_eq!(valid, "true");
