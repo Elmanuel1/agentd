@@ -29,7 +29,7 @@ customer; a `cloud` environment's workers belong to Anthropic.
    session, events, skills and memory store endpoints the official worker calls, with live's behaviour. A session's
    work token also reads its session's mounted files and saves its outputs through the files endpoints, for
    `agentd-worker`'s sidecar; live refuses this (decision D24). This is the one departure from live. A `cloud` session's `environment_variable`
-   credentials reach the worker as signed placeholders in the work secret's `environment_variables` (D28); our `cloud`
+   credentials reach the worker as placeholders in the work secret's `environment_variables` (D63); our `cloud`
    deployment attaches the values at egress, outside the sandbox, as live's `cloud` does (D25, D38).
 4. Workers run outside agentd, in a separate container project, `agentd-worker`, that speaks only the public API. A customer runs it
    for `self_hosted` environments; we run it for `cloud` environments, polling agentd's runtime queue with our own
