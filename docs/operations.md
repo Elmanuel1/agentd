@@ -34,8 +34,8 @@ and any one of them can stop at any time.
   as `configuration.md`'s change feed section says.
 - S3 for blobs. Vault credentials are sealed in Postgres under `AGENTD_SECRET_KEYS` by default, or kept in
   Secrets Manager or SSM Parameter Store under a KMS key (`AGENTD_SECRETS`).
-- The keys from the environment (`AGENTD_API_KEY_PEPPERS`, `AGENTD_WORK_TOKEN_KEYS`, `AGENTD_PLACEHOLDER_KEYS`,
-  `AGENTD_SECRET_KEYS` on the Postgres store), a model provider key, `AGENTD_API_BASE_URL`, and
+- The keys from the environment (`AGENTD_API_KEY_PEPPERS`, `AGENTD_WORK_TOKEN_KEYS`, `AGENTD_SECRET_KEYS` on
+  the Postgres store), a model provider key, `AGENTD_API_BASE_URL`, and
   `AGENTD_WEBHOOK_ENDPOINTS` for webhooks.
 - At least two `api` replicas behind the load balancer and two `loop` replicas, or two `all` replicas.
 - On Kubernetes, the Helm chart in `deploy/helm/agentd`; `kubernetes.md` has its values and a local kind setup.

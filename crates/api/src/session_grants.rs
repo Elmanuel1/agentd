@@ -89,9 +89,6 @@ impl NativeSessionVariables for SessionReach {
     async fn variables(&self, ctx: &AuthContext, session: &str) -> Result<Vec<Variable>, ApiError> {
         let s = self.session(ctx, session).await?;
         let listed = self.vaults.environment_credentials(&ctx.workspace, &s.vault_ids).await?;
-        Ok(listed
-            .into_iter()
-            .map(|c| Variable { name: c.name, vault: c.vault_id, credential: c.credential_id })
-            .collect())
+        Ok(listed.into_iter().map(|c| Variable { name: c.name, credential: c.credential_id }).collect())
     }
 }

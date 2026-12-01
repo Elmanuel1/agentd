@@ -18,7 +18,6 @@ kubectl create secret generic agentd-database --from-literal=username=agentd --f
 kubectl create secret generic agentd-keys \
   --from-literal=AGENTD_API_KEY_PEPPERS=k1:$(openssl rand -hex 32) \
   --from-literal=AGENTD_WORK_TOKEN_KEYS=k1:$(openssl rand -hex 32) \
-  --from-literal=AGENTD_PLACEHOLDER_KEYS=k1:$(openssl rand -hex 32) \
   --from-literal=AGENTD_SECRET_KEYS=k1:$(openssl rand -hex 32)
 kubectl create secret generic agentd-model --from-literal=AGENTD_ANTHROPIC_API_KEY=<key>
 
@@ -67,8 +66,8 @@ env:
 | `networkPolicy.enabled`, `ingressFrom`, `servicePorts`, `https`, `extraEgress` | off; any source; the backing services' ports; 443 outside the private ranges; none | a NetworkPolicy over the release's pods; see "Network policy" below |
 
 Secrets reach agentd only as environment variables from Kubernetes Secrets the chart names; the chart never
-holds a secret value. With `database.auth: password`, `agentd-database` holds the database user and password; agentd gets them as `DATABASE_URL` in libpq's `key=value` form, and Flyway as its own URL, user and password, unless `migrations.database.secretName` names the migrations' own Secret. `agentd-keys` holds the four key rings (`AGENTD_API_KEY_PEPPERS`, `AGENTD_WORK_TOKEN_KEYS`,
-`AGENTD_PLACEHOLDER_KEYS`, `AGENTD_SECRET_KEYS`), the same for every replica. `agentd-model` holds
+holds a secret value. With `database.auth: password`, `agentd-database` holds the database user and password; agentd gets them as `DATABASE_URL` in libpq's `key=value` form, and Flyway as its own URL, user and password, unless `migrations.database.secretName` names the migrations' own Secret. `agentd-keys` holds the three key rings (`AGENTD_API_KEY_PEPPERS`, `AGENTD_WORK_TOKEN_KEYS`,
+`AGENTD_SECRET_KEYS`), the same for every replica. `agentd-model` holds
 `AGENTD_ANTHROPIC_API_KEY` or `AGENTD_OPENROUTER_API_KEY`; without it agentd serves the API and every turn ends
 on a `session.error` naming the missing provider.
 

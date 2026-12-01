@@ -7,7 +7,7 @@
 
 pub mod caller;
 pub mod lifecycle;
-pub mod placeholder;
+pub mod proxy;
 pub mod routes;
 pub mod secret;
 pub mod service;
@@ -21,7 +21,7 @@ use shared::Module;
 use shared::beta::BetaGate;
 
 pub use caller::WorkCaller;
-pub use placeholder::{PlaceholderClaims, Placeholders};
+pub use proxy::ProxyUrl;
 pub use secret::{CloudVariables, NativeSessionVariables, SessionVariables, Variable};
 pub use service::WorkService;
 pub use store::{NativeWorkReads, NativeWorkStore, WorkItem, WorkReads, WorkStore};

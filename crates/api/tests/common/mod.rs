@@ -29,12 +29,11 @@ use store_postgres::{PgBackend, PgFireClaims, PgOrganizationsStore};
 use test_support::{MemorySecretStore, StaticAdminKeys, StaticKeySource};
 use tower::ServiceExt;
 use vaults::variables::VaultCredentials;
-use work::{CloudVariables, Placeholders, WorkService, WorkTokens};
+use work::{CloudVariables, ProxyUrl, WorkService, WorkTokens};
 
 pub const KEY: &str = "test-key-work-a";
 pub const KEY_B: &str = "test-key-work-b";
 pub const WORK_KEY: [u8; 32] = [1; 32];
-pub const EGRESS_KEY: [u8; 32] = [2; 32];
 /// Live's 403 for an environment key off its routes.
 pub const SCOPE: &str = "OAuth token does not meet scope requirement any_of(org:sessions:claude_code, \
                          user:developer, user:sessions:claude_code, workspace:developer)";
@@ -96,7 +95,7 @@ fn app(
         environment_keys: Arc::new(env_keys.clone()),
         system: SystemKeys {
             work_tokens: shared::hash::KeyRing::single(WORK_KEY.to_vec()),
-            placeholders: shared::hash::KeyRing::single(EGRESS_KEY.to_vec()),
+            proxy_url: ProxyUrl::default(),
             api_base_url: "http://agentd.test".into(),
         },
         fires: Arc::new(FireRegistry::new(Arc::new(PgFireClaims::new(pg.clone())))),
@@ -174,10 +173,7 @@ impl Rig {
             sessions: stores.sessions.clone(),
             vaults: VaultCredentials::new(stores.vault_credentials.clone()),
         });
-        let cloud = CloudVariables {
-            source: reach,
-            placeholders: Placeholders::new(&shared::hash::KeyRing::single(EGRESS_KEY.to_vec())),
-        };
+        let cloud = CloudVariables { source: reach, proxy: ProxyUrl::default() };
         let work = Arc::new(
             WorkService::new(
                 stores.work.clone(),
