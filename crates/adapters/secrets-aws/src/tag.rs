@@ -1,6 +1,5 @@
-//! The tags a secret or parameter carries, and tagging an existing
-//! `environment_variable` credential's secret with them, for the secrets
-//! created before new ones carried them all (`agentd vault-secrets tag`).
+//! The tags a secret or parameter carries, and putting a key's tags on its
+//! existing secret: after a write into it, and from `agentd vault-secrets tag`.
 
 use aws_sdk_secretsmanager::types::Tag;
 use shared::WorkspaceId;
@@ -42,9 +41,8 @@ const CREDENTIAL_TYPE: (&str, &str) = ("credential_type", "environment_variable"
 const WORKSPACE_NS: &str = "workspace_ns";
 
 impl AwsSecretStore {
-    /// Tag `key`'s secret with every tag a created one carries, among them
-    /// `credential_type` and `workspace_ns`; tagging one that already
-    /// carries them changes nothing.
+    /// Tag `key`'s existing secret with the tags a created one carries;
+    /// tagging one that already carries them changes nothing.
     pub async fn tag_as_created(&self, key: &SecretKey) -> Result<(), SecretError> {
         let name = self.secret_name(key);
         self.client
