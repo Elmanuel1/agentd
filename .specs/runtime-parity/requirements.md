@@ -275,9 +275,10 @@ Every launcher with secret injection on:
 | EG-3 | When a request to a host in the credential's `allowed_hosts` carries a valid placeholder in a location its `injection_location` allows, the swap shall attach the credential's value from its sealed secret and send the request. |
 | EG-4 | If a request carries a placeholder for a host outside the credential's `allowed_hosts`, or in a location its `injection_location` does not allow, then the swap shall send the request with the placeholder unchanged, attaching no value, as live does (B28). |
 | EG-5 | Superseded by D63: a placeholder carries no signature or session. If a placeholder's signature fails or its session is not the calling session, then the swap shall send the request with the placeholder unchanged, attaching no value. |
+| EG-11 | If a placeholder names a credential outside the calling session's vaults, then the swap shall send the request with the placeholder unchanged, attaching no value (D63). |
 | EG-7 | If the swap needs a value it cannot read (Secrets Manager unreachable, the credential gone) and holds no unexpired copy, then it shall refuse the request (fail closed). |
 | EG-8 | The swap shall log a credential's id and a fingerprint, never its value. |
-| EG-10 | Where its operator turns secret injection on, the swap shall apply EG-3 to EG-8; our `cloud` deployment turns it on, and it is off by default. |
+| EG-10 | Where its operator turns secret injection on, the swap shall apply EG-3 to EG-8 and EG-11; our `cloud` deployment turns it on, and it is off by default. |
 
 The optional AWS egress proxy (Fargate and EC2 launchers):
 
@@ -300,14 +301,14 @@ The Cloudflare launcher (our `cloud`, D38):
 | CF-10 | Superseded by D63: there is no placeholder key ring. If the launcher Worker holds no placeholder key ring (`AGENTD_PLACEHOLDER_KEYS`, a Worker secret, D59), then the session's Durable Object shall refuse every request that carries a placeholder (fail closed) and pass the others under CF-2's networking. |
 | CF-3 | The session's Durable Object shall stage the session's mounted files into the container from `GET /v1/files/{id}/content` with the work token (FO-1) before the worker starts, and upload outputs with `files.upload` scoped to the session (FO-2) when the session finishes a turn and at exit, through `@cloudflare/sandbox`'s `Files`. |
 | CF-4 | The Durable Object shall back `/workspace` up to R2 with `@cloudflare/sandbox`'s `DirectoryBackup` when the session finishes a turn and at exit, and restore it on the next start; where that is unavailable, it shall save a tar of `/workspace` to `agentd-worker`'s bucket through a presigned URL instead. |
-| CF-5 | The Durable Object's outbound handler (`interceptHttps = true`, the container trusting Cloudflare's ephemeral CA at start) shall apply EG-3 to EG-5 to every HTTP request on port 80 and HTTPS request on port 443 of the container, treating a placeholder for any session but its own as invalid; traffic on other ports or protocols is not intercepted, so under `limited` networking the network refuses it and under `unrestricted` a placeholder in it reaches its host unchanged (G5, G10). |
+| CF-5 | The Durable Object's outbound handler (`interceptHttps = true`, the container trusting Cloudflare's ephemeral CA at start) shall apply EG-3, EG-4 and EG-11 to every HTTP request on port 80 and HTTPS request on port 443 of the container; traffic on other ports or protocols is not intercepted, so under `limited` networking the network refuses it and under `unrestricted` a placeholder in it reaches its host unchanged (G5, G10). |
 | CF-6 | The Durable Object shall keep each value in its memory for at most 5 minutes, never in Durable Object storage, and drop them on eviction and at session end, so that a rotated, archived or deleted credential applies within 5 minutes. |
 | CF-7 | The handler shall read Secrets Manager with `aws4fetch` and one AWS access key held as a Worker secret, never inside the container, belonging to an IAM user allowed only `secretsmanager:GetSecretValue` on secrets tagged `credential_type=environment_variable`, `kms:Decrypt` through Secrets Manager only, and only from Cloudflare's published IP ranges (`aws:SourceIp`); the key is rotated every 90 days. |
 
 Tests in `agentd-worker`'s plan include: a session with built-in calls runs to `end_turn` against agentd while
 agentd records heartbeats for its work item from one client only (CF-8); `env` run by the agent shows no
 `sk-ant-oat01-` value (CF-9); with the networking read failing, no container starts and the item reads `stopped`
-(CF-12, a read that recovers within 10 minutes starts the container); with no placeholder key ring, a request carrying a placeholder is refused and one without passes (CF-10); with one credential
+(CF-12, a read that recovers within 10 minutes starts the container); a placeholder for a credential outside the session's vaults is sent unchanged, with no value attached (EG-11); with one credential
 unreadable, only the requests carrying its placeholder are refused (EG-7); in the Fargate fleet, `env` run by the agent shows no `sk-ant-oat01-` value (FL-1); on an idle fleet at `warm_buffer` 0, one queued item starts one task (FL-2).
 
 The Fargate launcher's fleet (D33):
@@ -371,7 +372,7 @@ deployed (D45), so each PR merges on green CI and a local replay (Rollout). Migr
 
 8 agentd PRs including the spec. `agentd-worker` (its own repository, D6) builds section 11 in 3 PRs: the image with
 the official `EnvironmentWorker`, the Docker launcher and file staging; the Cloudflare launcher (CF-1 to CF-12 with
-EG-1, EG-3 to EG-5, EG-7, EG-8, EG-10); the optional Fargate and EC2 launchers with the AWS egress proxy and the fleet
+EG-1, EG-3, EG-4, EG-7, EG-8, EG-10, EG-11); the optional Fargate and EC2 launchers with the AWS egress proxy and the fleet
 (EG-2, EG-6, EG-9, FL-1 to FL-3).
 
 ### Per-PR detail
