@@ -71,6 +71,13 @@ wait on Flyway itself forever.
 `migrate` and exits; `agentd` waits for it via
 `service_completed_successfully`).
 
+## The controller's session pair view
+
+`controller_session_pairs (session_id, workspace_id, environment_id)` (V36) is a view over `sessions`, with
+`environment_id` taken from `doc->>'environment_id'`. The egress proxy controller reads one session's pair by its
+session id, served by the index `sessions_session_id_idx` on `sessions (session_id)` (V35). A deployment grants the
+controller's read-only role `SELECT` on the view and nothing on `sessions`. agentd never reads the view.
+
 ## Run the integration tests
 
 Hermetic `cargo test` skips them; against a live migrated DB:
