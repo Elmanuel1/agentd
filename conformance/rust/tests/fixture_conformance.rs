@@ -67,7 +67,7 @@ async fn app() -> Option<Router> {
             proxy_url: work::ProxyUrl::default(),
             api_base_url: "http://agentd.test".into(),
         },
-        extra_models: Vec::new(),
+        models: shared::limits::ModelCatalog::default_catalog(),
         metrics: Arc::new(api::telemetry::Metrics::global()),
         signals: Arc::new(sessions::signals::LocalSignals::default()),
         load,
