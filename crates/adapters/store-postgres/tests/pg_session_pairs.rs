@@ -97,7 +97,8 @@ async fn sessions_are_indexed_by_session_id_alone() {
     assert!(def.ends_with("ON public.sessions USING btree (session_id)"), "{def}");
     let valid = line(
         &pg,
-        "SELECT indisvalid::text AS line FROM pg_index WHERE indexrelid = 'sessions_session_id_idx'::regclass",
+        "SELECT indisvalid::text AS line FROM pg_index
+           WHERE indexrelid = 'sessions_session_id_idx'::regclass",
     )
     .await;
     assert_eq!(valid, "true");
