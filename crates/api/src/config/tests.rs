@@ -31,16 +31,6 @@ fn defaults_select_postgres_s3_and_aws_secrets() {
     assert_eq!(c.secrets, SecretsConfig::AwsSm(AwsSecretsConfig::new("agentd", "alias/agentd")));
     assert!(c.keys.runtime.is_empty() && c.keys.anthropic.is_none() && c.keys.openrouter.is_none());
     assert_eq!(c.work.api_base_url, "http://agentd:8080");
-    assert_eq!(c.work.proxy_url, ::work::ProxyUrl::default());
-}
-
-#[test]
-fn the_proxy_url_template_must_name_the_workspace_and_the_environment() {
-    let template = "http://{workspace}-{environment}.proxies:3128";
-    let c = config(&[("AGENTD_PROXY_URL_TEMPLATE", template)]).unwrap();
-    assert_eq!(c.work.proxy_url, ::work::ProxyUrl::parse(template).unwrap());
-    let err = config(&[("AGENTD_PROXY_URL_TEMPLATE", "http://proxy:8080")]).unwrap_err();
-    assert_eq!(err.var, "AGENTD_PROXY_URL_TEMPLATE");
 }
 
 #[test]

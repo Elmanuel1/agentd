@@ -51,3 +51,26 @@ impl WorkConfig {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn work(template: Option<&str>) -> Result<WorkConfig, ConfigError> {
+        WorkConfig::from_lookup(&|var: &str| match var {
+            "AGENTD_API_BASE_URL" => Some("http://agentd:8080".to_owned()),
+            "AGENTD_WORK_TOKEN_KEYS" => Some("k1:000102030405060708090a0b0c0d0e0f".to_owned()),
+            "AGENTD_PROXY_URL_TEMPLATE" => template.map(str::to_owned),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn the_proxy_url_template_defaults_and_must_name_the_workspace_and_the_environment() {
+        assert_eq!(work(None).unwrap().proxy_url, ProxyUrl::default());
+        assert_eq!(work(Some("")).unwrap().proxy_url, ProxyUrl::default());
+        let template = "http://{workspace}-{environment}.proxies:3128";
+        assert_eq!(work(Some(template)).unwrap().proxy_url, ProxyUrl::parse(template).unwrap());
+        assert_eq!(work(Some("http://proxy:8080")).unwrap_err().var, "AGENTD_PROXY_URL_TEMPLATE");
+    }
+}
