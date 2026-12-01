@@ -1,0 +1,83 @@
+name: Stage images
+
+# On each merge to main: agentd's image and its migrations image, built for arm64 and pushed to Stage ECR, where the
+# stage cluster config pins them by the digests this run prints. A pull request that changes this workflow or either
+# Dockerfile builds both and pushes nothing.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [.github/workflows/stage-images.yml, docker/Dockerfile, deploy/migrations.Dockerfile]
+  workflow_dispatch:
+
+permissions: {}
+
+# An explicit bash runs with pipefail, so a failed login or push fails its step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        dockerfile: [docker/Dockerfile, deploy/migrations.Dockerfile]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        env:
+          DOCKERFILE: ${{ matrix.dockerfile }}
+        run: docker build --platform linux/arm64 -f "$DOCKERFILE" .
+
+  push:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # The OIDC token agentd-push-agentd trusts, for main only.
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repository: agentd
+            dockerfile: docker/Dockerfile
+          - repository: agentd-migrations
+            dockerfile: deploy/migrations.Dockerfile
+    env:
+      REGISTRY: 838736784577.dkr.ecr.us-east-2.amazonaws.com
+      REPOSITORY: ${{ matrix.repository }}
+      DOCKERFILE: ${{ matrix.dockerfile }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::838736784577:role/agentd/agentd-push-agentd
+          role-session-name: agentd-images-${{ github.run_id }}
+          aws-region: us-east-2
+      - name: Sign in to ECR
+        run: aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+      # ECR tags are immutable, so each attempt gets its own tag; the cluster pins the digest, not the tag.
+      - name: Build
+        run: |
+          image="$REGISTRY/$REPOSITORY:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          docker build --platform linux/arm64 -f "$DOCKERFILE" -t "$image" .
+      - name: Push
+        run: |
+          docker push "$IMAGE" | tee push.log
+          digest=$(awk '/digest: sha256:/ { print $3 }' push.log)
+          test -n "$digest"
+          echo "$REGISTRY/$REPOSITORY@$digest"
+          echo "\`$REGISTRY/$REPOSITORY@$digest\`" >> "$GITHUB_STEP_SUMMARY"
