@@ -87,7 +87,7 @@ async fn a_put_over_an_untagged_parameter_tags_it() {
     let Some((store, key)) = on_localstack(&[]).await else { return };
     let name = untagged(&store, &key).await;
     store.put(&key, &SecretString::from("second")).await.unwrap();
-    assert_eq!(tags_of(&store, &name).await, sorted(name::parameter_tags(&key).unwrap()));
+    assert_eq!(tags_of(&store, &name).await, sorted(tag::parameter_tags(&key).unwrap()));
     assert_eq!(store.get(&key).await.unwrap().expose_secret(), "second");
     store.delete(&key).await.unwrap();
 }
@@ -97,7 +97,7 @@ async fn a_put_over_an_untagged_parameter_tags_it() {
 async fn an_overwrite_of_an_absent_parameter_creates_it_tagged() {
     let Some((store, key)) = on_localstack(&[]).await else { return };
     let name = store.parameter_name(&key);
-    let tags = name::parameter_tags(&key).unwrap();
+    let tags = tag::parameter_tags(&key).unwrap();
     store.overwrite(&name, &SecretString::from("v"), tags.clone()).await.unwrap();
     assert_eq!(tags_of(&store, &name).await, sorted(tags));
     assert_eq!(store.get(&key).await.unwrap().expose_secret(), "v");
@@ -113,7 +113,7 @@ async fn a_tagging_failure_is_the_error_keeps_the_value_and_a_retry_tags_it() {
     assert_eq!(refusing.get(&key).await.unwrap().expose_secret(), "second");
     let (store, _) = on_localstack(&[]).await.unwrap();
     store.put(&key, &SecretString::from("second")).await.unwrap();
-    assert_eq!(tags_of(&store, &name).await, sorted(name::parameter_tags(&key).unwrap()));
+    assert_eq!(tags_of(&store, &name).await, sorted(tag::parameter_tags(&key).unwrap()));
     assert_eq!(store.get(&key).await.unwrap().expose_secret(), "second");
     store.delete(&key).await.unwrap();
 }

@@ -48,7 +48,7 @@ fakes in test code, never from configuration ([Security](#security)).
 | `AGENTD_S3_LOCATION_CONSTRAINT` | the region on AWS S3 (none in `us-east-1`); none with a custom endpoint | The location constraint a created bucket gets, for an S3-compatible store that names locations its own way |
 | `AGENTD_API_KEY_PEPPERS` | required | `<id>:<hex>,…`: the peppers every API key digest is keyed with (see [Keys from the environment](#keys-from-the-environment)) |
 | `AGENTD_WORK_TOKEN_KEYS` | required | `<id>:<hex>,…`: the first signs work tokens, every one verifies them |
-| `AGENTD_PLACEHOLDER_KEYS` | required | `<id>:<hex>,…`: the same, for the placeholders of `environment_variable` credentials |
+| `AGENTD_PROXY_URL_TEMPLATE` | `http://proxy-{environment}.ws-{workspace}:8080` | A `cloud` work secret's `HTTPS_PROXY`, the egress proxy of the session's workspace and environment; it must name both `{workspace}` and `{environment}` (see [Work](#work)) |
 | `AGENTD_RUNTIME_KEYS` | unset (no runtime key) | agentd's runtime keys, `sk-ant-oat01-…`, comma separated, the current one first |
 | `AGENTD_ANTHROPIC_API_KEY` | unset (no Anthropic models) | The loop's key for the Messages API |
 | `AGENTD_OPENROUTER_API_KEY` | unset (no OpenAI-compatible models) | The loop's key for the API at `AGENTD_MODEL_BASE_URL` |
@@ -321,15 +321,23 @@ need no rotation, since every write derives a new one.
 
 With `AGENTD_SECRETS=aws_sm`, each secret is one Secrets Manager secret,
 `<prefix>/<workspace>/<vault>/<credential>`, created under the configured KMS
-key and tagged `workspace`, `vault` and `managed-by=agentd`. A write creates
+key and tagged `workspace`, `vault`, `managed-by=agentd` and `workspace_ns`,
+the namespace of the workspace's proxies (`ws-` and the workspace id named as
+in [Work](#work), `ws-wrkspc-01abc-5bca32d3`), which their IAM role compares
+with the pod's `kubernetes-namespace` session tag. A write creates
 the secret, or puts a new value when it exists, with one
 `ClientRequestToken`, so a retry never adds a second version. A secret deleted
 inside its recovery window is restored and written again; a delete keeps the
-recovery window. An `environment_variable` credential's secret is also tagged
+recovery window. A write that puts a value into an existing or restored secret
+then adds the create's tags with one `TagResource`, since Secrets Manager tags
+only at create. An `environment_variable` credential's secret is also tagged
 `credential_type=environment_variable` when it is created, so that a sandbox
 worker's egress swap (`agentd-worker`) is granted those secrets and no others;
-`agentd vault-secrets tag` tags the ones created before (1 Postgres read, then
-one `TagResource` each; tagging one twice changes nothing).
+`agentd vault-secrets tag` gives the ones created before every tag a created
+secret carries, `workspace_ns` among them (1 Postgres read, then one
+`TagResource` each; tagging one twice changes nothing). Run it once after every
+agentd replica runs a version that writes `workspace_ns`, so that no secret an
+older replica creates is left without it.
 
 ### SSM Parameter Store
 
@@ -398,7 +406,6 @@ bytes (32 exactly for `AGENTD_SECRET_KEYS`, under [Postgres](#postgres)):
 |---|---|
 | `AGENTD_API_KEY_PEPPERS` | The peppers every API key digest is keyed with. The first keys each new digest. A request's key is looked up under every pepper in one query, and a key found under an older one is stored under the first from then on, so a pepper rotates by putting a new one first and dropping the old one once no key is stored under it |
 | `AGENTD_WORK_TOKEN_KEYS` | Signs work tokens, `agentd-wt-<key id>.<claims>.<mac>`. A token verifies while its key id is in the ring |
-| `AGENTD_PLACEHOLDER_KEYS` | Signs placeholders the same way, `agentd-ph-<key id>.<claims>.<mac>` |
 | `AGENTD_RUNTIME_KEYS` | agentd's runtime keys, the current one first. The poller of `cloud` environments polls the runtime queue with the first; every one listed reaches it, so a key rotates by putting the new one first and dropping the old one once no poller uses it. Make one with `printf 'sk-ant-oat01-%sAA' "$(openssl rand 64 \| base64 \| tr '+/' '-_' \| tr -d '=\n')"` |
 | `AGENTD_ANTHROPIC_API_KEY`, `AGENTD_OPENROUTER_API_KEY` | The model providers' keys |
 
@@ -429,11 +436,15 @@ The work secret is base64url JSON with live's nine keys in live's order:
 (`{}`), `environment_variables` and `use_code_sessions` (`true`). For a
 `cloud` session, `environment_variables` maps the `secret_name` of each
 unarchived `environment_variable` credential in its vaults (the first vault in
-`vault_ids` wins a name) to a placeholder, never the value; for a
-`self_hosted` session it is `{}`. A placeholder is `agentd-ph-` then
-`<key id>.<base64url JSON {session, ws, vault, credential}>.<base64url HMAC-SHA256>`,
-signed with the first key of `AGENTD_PLACEHOLDER_KEYS`, so the swap finds the
-credential's secret from it and refuses one copied into another session.
+`vault_ids` wins a name) to its placeholder, `agentd-ph-<credential id>`, never
+the value, and sets `HTTPS_PROXY` to the egress proxy of the session's
+workspace and environment, over any credential of that name. The proxy swaps a
+placeholder for the value on the credential's allowed hosts. `HTTPS_PROXY` comes
+from `AGENTD_PROXY_URL_TEMPLATE`, whose `{workspace}` and `{environment}` are
+each filled with its id lowercased, `_` turned into `-`, then `-` and the
+first 8 hex digits of the SHA-256 of the raw id (`wrkspc_01AbC` is
+`wrkspc-01abc-5bca32d3`), the names the proxy's Kubernetes Service and
+namespace carry. For a `self_hosted` session `environment_variables` is `{}`.
 
 A work token reaches its own item (read, ack, heartbeat, stop), its own
 session (read, events, stream, and `POST …/events` with `user.tool_result`
@@ -579,8 +590,8 @@ There is no switch that weakens any of these; each is the only behaviour.
   to the internet: API keys travel in request headers.
 - There is no CORS layer, so browsers cannot call agentd across origins, and
   there is no debug or admin endpoint. Every route needs an API key.
-- A `cloud` work secret carries a signed placeholder for each
-  `environment_variable` credential, never its value.
+- A `cloud` work secret carries a placeholder for each `environment_variable`
+  credential, never its value.
 - The dev and observability stacks require their passwords, publish their
   ports on `127.0.0.1` (OTLP ingest aside), and run Grafana without
   anonymous access.

@@ -25,7 +25,7 @@ use crate::session_work::WorkQueue;
 use crate::telemetry::Metrics;
 use crate::telemetry::ports::Observed;
 use vaults::variables::VaultCredentials;
-use work::{CloudVariables, Placeholders, WorkService, WorkTokens};
+use work::{CloudVariables, WorkService, WorkTokens};
 
 /// The assembled app: the key source and every resource's module.
 pub struct AppState {
@@ -96,8 +96,7 @@ impl AppState {
         .with_streams(Streams::new(signals, load))
         .with_webhooks(webhooks)
         .with_list_reads(stores.session_event_list);
-        let cloud =
-            CloudVariables { source: reach.clone(), placeholders: Placeholders::new(&system.placeholders) };
+        let cloud = CloudVariables { source: reach.clone(), proxy: system.proxy_url };
         let work = Arc::new(
             WorkService::new(stores.work.clone(), WorkTokens::new(&system.work_tokens), system.api_base_url)
                 .with_cloud_variables(cloud),

@@ -9,6 +9,8 @@
 
 use aws_sdk_ssm::types::{ParameterStringFilter, ParameterType, ResourceTypeForTagging};
 use secrets_aws::{AwsParameterStore, AwsSecretsConfig, SecretError, SecretKey, SecretStore, SecretString};
+use shared::WorkspaceId;
+use shared::names::workspace_namespace;
 use shared::ports::secrets::ExposeSecret;
 
 mod common;
@@ -87,6 +89,7 @@ async fn a_parameter_is_a_tagged_secure_string_under_the_key_after_an_overwrite_
         "managed-by=agentd".to_owned(),
         format!("vault={}", key.vault()),
         format!("workspace={}", key.workspace()),
+        format!("workspace_ns={}", workspace_namespace(&WorkspaceId::new(key.workspace()))),
     ];
     want.sort();
     assert_eq!(tags, want);

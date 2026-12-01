@@ -25,6 +25,7 @@ pub mod limits;
 pub mod metadata;
 pub mod module;
 pub mod money;
+pub mod names;
 pub mod net;
 pub mod page;
 pub mod patch;
