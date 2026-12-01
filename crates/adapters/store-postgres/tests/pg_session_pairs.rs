@@ -88,9 +88,12 @@ async fn sessions_are_indexed_by_session_id_alone() {
         return;
     }
     let pg = backend().await;
-    let def =
-        line(&pg, "SELECT indexdef AS line FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'sessions_session_id_idx'")
-            .await;
+    let def = line(
+        &pg,
+        "SELECT indexdef AS line FROM pg_indexes
+           WHERE schemaname = 'public' AND indexname = 'sessions_session_id_idx'",
+    )
+    .await;
     assert!(def.ends_with("ON public.sessions USING btree (session_id)"), "{def}");
     let valid = line(
         &pg,
