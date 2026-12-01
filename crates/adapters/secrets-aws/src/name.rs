@@ -1,4 +1,4 @@
-//! Secret and parameter names, and their tags.
+//! Secret and parameter names.
 //!
 //! A secret name is `<prefix>/<workspace>/<vault>/<credential>`, a parameter
 //! name the same after a leading `/`. The key parts are in
@@ -8,7 +8,6 @@
 //! `-xxxxxx` suffix Secrets Manager adds to ARNs, and a partial ARN never
 //! matches two secrets.
 
-use aws_sdk_secretsmanager::types::Tag;
 use shared::ports::secrets::{SecretError, SecretKey};
 
 /// The longest prefix: the name stays well inside Secrets Manager's 512.
@@ -75,27 +74,6 @@ pub(crate) fn stored(
     Some(shared::ports::secrets::Stored { key, written_at })
 }
 
-/// The tags a created secret carries: what the IAM policy's conditions and an
-/// operator's inventory read.
-pub(crate) fn tags(key: &SecretKey) -> Vec<Tag> {
-    tag_pairs(key).map(|(k, v)| Tag::builder().key(k).value(v).build()).collect()
-}
-
-/// The same tags on a created parameter.
-pub(crate) fn parameter_tags(key: &SecretKey) -> Result<Vec<aws_sdk_ssm::types::Tag>, SecretError> {
-    let tags = tag_pairs(key).map(|(k, v)| aws_sdk_ssm::types::Tag::builder().key(k).value(v).build());
-    tags.collect::<Result<_, _>>().map_err(|e| SecretError::Backend(format!("a parameter tag: {e}")))
-}
-
-fn tag_pairs(key: &SecretKey) -> impl Iterator<Item = (&str, &str)> {
-    let kind = key.is_environment_variable().then_some(CREDENTIAL_TYPE);
-    [("workspace", key.workspace()), ("vault", key.vault()), ("managed-by", "agentd")].into_iter().chain(kind)
-}
-
-/// The tag an `environment_variable` credential's secret carries: the egress
-/// swap's IAM policy reaches secrets with it and no others.
-pub(crate) const CREDENTIAL_TYPE: (&str, &str) = ("credential_type", "environment_variable");
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,20 +94,6 @@ mod tests {
         assert!(stored(Some("other/wrkspc_01a/vlt_01b/cred_01c"), "agentd/prod/", Some(&at)).is_none());
         assert!(stored(Some("agentd/prod/not-a-key"), "agentd/prod/", Some(&at)).is_none());
         assert!(stored(Some("agentd/prod/wrkspc_01a/vlt_01b/cred_01c"), "agentd/prod/", None).is_none());
-    }
-
-    #[test]
-    fn only_an_environment_variable_secret_carries_the_credential_type_tag() {
-        let key = SecretKey::new("wrkspc_01a", "vlt_01b", "cred_01c").unwrap();
-        let names = |k: &SecretKey| {
-            tags(k)
-                .iter()
-                .map(|t| format!("{}={}", t.key().unwrap_or(""), t.value().unwrap_or("")))
-                .collect::<Vec<_>>()
-        };
-        assert!(!names(&key).iter().any(|t| t.starts_with("credential_type")));
-        let tagged = names(&key.environment_variable());
-        assert!(tagged.contains(&"credential_type=environment_variable".to_owned()), "{tagged:?}");
     }
 
     #[test]
@@ -168,22 +132,5 @@ mod tests {
         }
         let key = SecretKey::new("wrkspc_01a", "vlt_01b", "cred_01c").unwrap();
         assert_eq!(parameter_name("agentd", &key), "/agentd/wrkspc_01a/vlt_01b/cred_01c");
-        let tags = parameter_tags(&key.environment_variable()).unwrap();
-        let tags: Vec<_> = tags.iter().map(|t| format!("{}={}", t.key(), t.value())).collect();
-        let want = [
-            "workspace=wrkspc_01a",
-            "vault=vlt_01b",
-            "managed-by=agentd",
-            "credential_type=environment_variable",
-        ];
-        assert_eq!(tags, want);
-    }
-
-    #[test]
-    fn tags_name_the_workspace_vault_and_owner() {
-        let key = SecretKey::new("wrkspc_01a", "vlt_01b", "cred_01c").unwrap();
-        let tags: Vec<_> = tags(&key).into_iter().map(|t| (t.key, t.value)).collect();
-        let want = [("workspace", "wrkspc_01a"), ("vault", "vlt_01b"), ("managed-by", "agentd")];
-        assert_eq!(tags, want.map(|(k, v)| (Some(k.to_owned()), Some(v.to_owned()))));
     }
 }

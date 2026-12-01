@@ -14,7 +14,7 @@ use shared::ports::secrets::{
 };
 
 use crate::failure::failure;
-use crate::{AwsSecretsConfig, key, name};
+use crate::{AwsSecretsConfig, key, name, tag};
 
 /// Secrets as SSM parameters, under one prefix and one KMS key.
 #[derive(Clone)]
@@ -92,7 +92,7 @@ impl AwsParameterStore {
 impl SecretStore for AwsParameterStore {
     async fn put(&self, key: &SecretKey, secret: &SecretString) -> Result<(), SecretError> {
         let name = self.parameter_name(key);
-        let tags = name::parameter_tags(key)?;
+        let tags = tag::parameter_tags(key)?;
         let created = self.write(&name, secret).overwrite(false).set_tags(Some(tags.clone())).send().await;
         match created {
             Ok(_) => Ok(()),

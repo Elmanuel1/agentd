@@ -11,7 +11,7 @@ use shared::ports::secrets::{
 };
 
 use crate::failure::failure;
-use crate::{AwsSecretStore, name};
+use crate::{AwsSecretStore, name, tag};
 
 impl AwsSecretStore {
     /// Whether `name` exists and is scheduled for deletion: Secrets Manager
@@ -91,7 +91,7 @@ impl SecretStore for AwsSecretStore {
             .kms_key_id(&self.key_arn)
             .secret_string(secret.expose_secret())
             .client_request_token(&token)
-            .set_tags(Some(name::tags(key)))
+            .set_tags(Some(tag::tags(key)))
             .send()
             .await;
         let e = match created {
