@@ -59,8 +59,9 @@ sequenceDiagram
   session's tools, and posts each result back.
 - **Sidecar**: on the Fargate launcher, a helper container in the same task as the worker, sharing its disk, that
   copies the session's files in and its outputs out. On Cloudflare the session's Durable Object does this job.
-- **Placeholder and swap**: a `cloud` sandbox sees a signed placeholder in place of each `environment_variable`
-  credential. When a tool in the sandbox (`curl`, `git`) sends it to one of the credential's allowed hosts, the swap,
+- **Placeholder and swap**: a `cloud` sandbox sees a placeholder, `agentd-ph-<credential id>`, in place of each
+  `environment_variable` credential, and reaches the internet through its workspace and environment's egress proxy
+  (`HTTPS_PROXY`). When a tool in the sandbox (`curl`, `git`) sends it to one of the credential's allowed hosts, the swap,
   outside the sandbox, puts the real value in. On Cloudflare the swap is the session's Durable Object; elsewhere it
   is an optional egress proxy. `self_hosted` sandboxes get no placeholders, as on live.
 - **Durable Object**: Cloudflare's per-name server object; each session's container has one, addressed by the
@@ -78,7 +79,7 @@ agentd (one stack, each PR on your go-ahead):
 2. Make room: three large files are split before later PRs change them, with no behaviour change.
 3. Migrations: every table and index of the plan in one production-safe PR, except two `work_items` indexes (V12),
    which ship in PR 4a, and PR 7's own (V13 to V15), which ship in PR 7.
-4. The work API for Anthropic's worker: work items in Postgres, live's work secret (with signed placeholders for
+4. The work API for Anthropic's worker: work items in Postgres, live's work secret (with placeholders for
    `cloud` environment-variable credentials), environment keys and our runtime key, work tokens that reach only their
    own session, and the session's files for workers.
 4a. A migration: the two `work_items` indexes the runtime key's reads use (V12).
@@ -118,7 +119,7 @@ agentd (one stack, each PR on your go-ahead):
   for anyone else running `agentd-worker` it is optional and off by default (2026-11-08).
 - On Cloudflare the session's Durable Object holds the values, read with one narrow AWS key and kept 5 minutes in
   memory; a revoked value can work for up to 5 minutes (2026-11-08).
-- agentd hands the worker signed placeholders in the work item's secret, never values, and no new route
+- agentd hands the worker placeholders and its proxy's `HTTPS_PROXY` in the work item's secret, never values, and no new route
   (2026-11-08).
 - The Cloudflare launcher reads a `cloud` environment's networking with our runtime key, the only key allowed to;
   if it cannot, the sandbox does not start (2026-11-08).

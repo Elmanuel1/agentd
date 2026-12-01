@@ -38,8 +38,8 @@ run in the container project (see Out of scope).
   `loop` role, which claims and runs steps.
 - **Window:** a model's context window as its provider's model list gives it (CP-13). **Checkpoint:** the `agent.thread_context_compacted` event that
   holds a thread's summary and the last event it covers.
-- **Placeholder:** the signed stand-in for an `environment_variable` credential that a `cloud` sandbox sees in place
-  of the value (D28).
+- **Placeholder:** `agentd-ph-<credential id>`, what a `cloud` sandbox sees in place of an `environment_variable`
+  credential's value (D63).
 
 **Build order:** work API (W, EV) → event log (F, E) → steps and the loop (S, L, M) → compaction (CP) → files for
 workers (FO) → MCP (MC) → vaults (VA) → scheduler (K) → change feed (CH) → webhooks (H) → conformance (J) → removals (RM) → docs (DOC).
@@ -250,14 +250,16 @@ Decision D29; evidence B15 to B17, B23.
 
 ## 10. Environment-variable credentials and conformance
 
-Decisions D25, D28 and D36.
+Decisions D25, D28, D36 and D63.
 
 | ID | Requirement |
 |---|---|
-| EV-1 | When the API hands out a `cloud` session's work item, it shall set the work secret's `environment_variables` to one entry per unarchived `environment_variable` credential in the session's vaults, keyed by `secret_name` (the first vault in `vault_ids` wins, B10), whose value is the credential's placeholder; for a `self_hosted` session it shall set `environment_variables` to an empty object. |
-| EV-2 | The API shall sign each placeholder with the first key of `AGENTD_PLACEHOLDER_KEYS`, carrying that key's id, over the session, workspace, vault and credential ids (D59). |
+| EV-1 | Superseded by EV-5. When the API hands out a `cloud` session's work item, it shall set the work secret's `environment_variables` to one entry per unarchived `environment_variable` credential in the session's vaults, keyed by `secret_name` (the first vault in `vault_ids` wins, B10), whose value is the credential's placeholder; for a `self_hosted` session it shall set `environment_variables` to an empty object. |
+| EV-2 | Superseded by D63: a placeholder is unsigned. The API shall sign each placeholder with the first key of `AGENTD_PLACEHOLDER_KEYS`, carrying that key's id, over the session, workspace, vault and credential ids (D59). |
 | EV-3 | The API shall never put a credential's value in the work secret, an event, a log or a response. |
 | EV-4 | The API shall tag each `environment_variable` credential's secret `credential_type=environment_variable` when it creates the secret, and `agentd vault-secrets tag` shall tag the existing ones, so that the swap's AWS policy reaches those secrets only. |
+| EV-5 | When the API hands out a `cloud` session's work item, it shall set the work secret's `environment_variables` to one entry per unarchived `environment_variable` credential in the session's vaults, keyed by `secret_name` (the first vault in `vault_ids` wins, B10), whose value is `agentd-ph-<credential id>`, and `HTTPS_PROXY` to `AGENTD_PROXY_URL_TEMPLATE` filled with the names of the session's workspace and environment (D63); for a `self_hosted` session it shall set `environment_variables` to an empty object. |
+| EV-6 | If `AGENTD_PROXY_URL_TEMPLATE` does not name both `{workspace}` and `{environment}`, then agentd shall refuse to start, naming the variable (D63). |
 | J-1 | The `sdk` CI job shall run the official Java SDK (`com.anthropic:anthropic-java` 2.52.0) against agentd with only the base URL changed, covering the TypeScript suite's cases the Java SDK can express (Out of scope names the rest). |
 
 ## 11. `agentd-worker`'s side
@@ -272,7 +274,7 @@ Every launcher with secret injection on:
 | EG-1 | When the launcher starts a sandbox, it shall set each `environment_variables` entry of the work secret as an environment variable, so the sandbox sees the placeholder and never the value. |
 | EG-3 | When a request to a host in the credential's `allowed_hosts` carries a valid placeholder in a location its `injection_location` allows, the swap shall attach the credential's value from its sealed secret and send the request. |
 | EG-4 | If a request carries a placeholder for a host outside the credential's `allowed_hosts`, or in a location its `injection_location` does not allow, then the swap shall send the request with the placeholder unchanged, attaching no value, as live does (B28). |
-| EG-5 | If a placeholder's signature fails or its session is not the calling session, then the swap shall send the request with the placeholder unchanged, attaching no value. |
+| EG-5 | Superseded by D63: a placeholder carries no signature or session. If a placeholder's signature fails or its session is not the calling session, then the swap shall send the request with the placeholder unchanged, attaching no value. |
 | EG-7 | If the swap needs a value it cannot read (Secrets Manager unreachable, the credential gone) and holds no unexpired copy, then it shall refuse the request (fail closed). |
 | EG-8 | The swap shall log a credential's id and a fingerprint, never its value. |
 | EG-10 | Where its operator turns secret injection on, the swap shall apply EG-3 to EG-8; our `cloud` deployment turns it on, and it is off by default. |
@@ -283,7 +285,7 @@ The optional AWS egress proxy (Fargate and EC2 launchers):
 |---|---|
 | EG-2 | The proxy shall take the calling session from `Proxy-Authorization: Basic <session id>:<sessions_token>`, checked with `GET /v1/sessions/{id}` and that token, cached at most 60 s per token digest. |
 | EG-6 | The proxy shall read a value from Secrets Manager for each request and keep no copy between requests, so that a rotated value applies on the next request. |
-| EG-9 | The proxy shall run as its own service with an IAM role allowed only `secretsmanager:GetSecretValue` on secrets tagged `credential_type=environment_variable` and `kms:Decrypt` through Secrets Manager only, and take the placeholder key ring (`AGENTD_PLACEHOLDER_KEYS`, D59) from its environment; the sandbox task role holds no secret permission. |
+| EG-9 | Superseded by D63: there is no placeholder key ring. The proxy shall run as its own service with an IAM role allowed only `secretsmanager:GetSecretValue` on secrets tagged `credential_type=environment_variable` and `kms:Decrypt` through Secrets Manager only, and take the placeholder key ring (`AGENTD_PLACEHOLDER_KEYS`, D59) from its environment; the sandbox task role holds no secret permission. |
 
 The Cloudflare launcher (our `cloud`, D38):
 
@@ -295,7 +297,7 @@ The Cloudflare launcher (our `cloud`, D38):
 | CF-9 | The launcher shall keep the environment key outside the container: the container receives only the item's `ANTHROPIC_WORK_ID`, `ANTHROPIC_ENVIRONMENT_ID`, `ANTHROPIC_SESSION_ID` and `ANTHROPIC_WORK_SECRET` (whose `sessions_token` `handle_item()` uses, A1) and the placeholders. |
 | CF-11 | The launcher shall read an environment's networking with the runtime key (W-14, W-22), which the launcher Worker holds as a Worker secret, cache it for `networking_cache_seconds` (default 60), and apply the cached value when a container starts; a running container keeps the networking it started with (B26). |
 | CF-12 | If the launcher cannot read an environment's networking, then the session's Durable Object shall start no container, retry the read on a storage alarm with backoff for up to 10 minutes, and then stop the work item with `work.stop`, using the runtime key (W-14) the launcher Worker holds as a Worker secret (CF-11), so that no sandbox ever starts unrestricted; the session then waits on its tool call until a `user.interrupt` ends it (L-6). |
-| CF-10 | If the launcher Worker holds no placeholder key ring (`AGENTD_PLACEHOLDER_KEYS`, a Worker secret, D59), then the session's Durable Object shall refuse every request that carries a placeholder (fail closed) and pass the others under CF-2's networking. |
+| CF-10 | Superseded by D63: there is no placeholder key ring. If the launcher Worker holds no placeholder key ring (`AGENTD_PLACEHOLDER_KEYS`, a Worker secret, D59), then the session's Durable Object shall refuse every request that carries a placeholder (fail closed) and pass the others under CF-2's networking. |
 | CF-3 | The session's Durable Object shall stage the session's mounted files into the container from `GET /v1/files/{id}/content` with the work token (FO-1) before the worker starts, and upload outputs with `files.upload` scoped to the session (FO-2) when the session finishes a turn and at exit, through `@cloudflare/sandbox`'s `Files`. |
 | CF-4 | The Durable Object shall back `/workspace` up to R2 with `@cloudflare/sandbox`'s `DirectoryBackup` when the session finishes a turn and at exit, and restore it on the next start; where that is unavailable, it shall save a tar of `/workspace` to `agentd-worker`'s bucket through a presigned URL instead. |
 | CF-5 | The Durable Object's outbound handler (`interceptHttps = true`, the container trusting Cloudflare's ephemeral CA at start) shall apply EG-3 to EG-5 to every HTTP request on port 80 and HTTPS request on port 443 of the container, treating a placeholder for any session but its own as invalid; traffic on other ports or protocols is not intercepted, so under `limited` networking the network refuses it and under `unrestricted` a placeholder in it reaches its host unchanged (G5, G10). |
@@ -439,8 +441,8 @@ Every table and index of the plan ships here, production-safe, except V12's two 
 - **W5.** `work/src/tokens.rs` `secret()` writes live's nine keys in live's order. Test: the decoded secret's keys,
   order and types.
 - **EV1.** `work/src/secret.rs` (new) builds `environment_variables` for `cloud` sessions and an empty object for
-  `self_hosted` ones; `work/src/placeholder.rs` (new) signs placeholders with `Signer` keyed by
-  W1's `AGENTD_PLACEHOLDER_KEYS` ring; `secrets-aws/src/name.rs` adds the
+  `self_hosted` ones; `work/src/placeholder.rs` (new, removed by D63) signs placeholders with `Signer` keyed by
+  W1's placeholder ring; `secrets-aws/src/name.rs` adds the
   `credential_type` tag, which `entities/vault_credentials.rs` passes for `environment_variable` credentials;
   `api/src/cli/vault_secrets.rs` (new) is `agentd vault-secrets tag`. Statements per `cloud` hand-out: 1 SELECT of the session by primary key (its `vault_ids`); 1 `SELECT *
   FROM credentials WHERE workspace_id = $1 AND vault_id = ANY($vault_ids) AND doc->'auth'->>'type' =
@@ -611,7 +613,7 @@ Every table and index of the plan ships here, production-safe, except V12's two 
 #### PR 7: keys from the environment
 
 - **W1.** `api/src/config/work.rs` and `api/src/config/keys.rs` read agentd's keys from the environment (D59):
-  `AGENTD_WORK_TOKEN_KEYS`, `AGENTD_PLACEHOLDER_KEYS` and `AGENTD_API_KEY_PEPPERS` as key rings parsed by
+  `AGENTD_WORK_TOKEN_KEYS`, the placeholder ring (removed by D63) and `AGENTD_API_KEY_PEPPERS` as key rings parsed by
   `shared::hash::KeyRing`, `AGENTD_RUNTIME_KEYS` and the model keys. `shared::hash` signs with the ring's first key
   and names that key's id in each token. Boot: no statement and no Secrets Manager read; per request none. Tests: the
   `api` config tests (a ring is required and parsed, a malformed runtime key refuses to start, no key reaches
