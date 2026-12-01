@@ -275,10 +275,10 @@ Every launcher with secret injection on:
 | EG-3 | When a request to a host in the credential's `allowed_hosts` carries a valid placeholder in a location its `injection_location` allows, the swap shall attach the credential's value from its sealed secret and send the request. |
 | EG-4 | If a request carries a placeholder for a host outside the credential's `allowed_hosts`, or in a location its `injection_location` does not allow, then the swap shall send the request with the placeholder unchanged, attaching no value, as live does (B28). |
 | EG-5 | Superseded by D63: a placeholder carries no signature or session. If a placeholder's signature fails or its session is not the calling session, then the swap shall send the request with the placeholder unchanged, attaching no value. |
-| EG-11 | If a placeholder names a credential outside the calling session's vaults, then the swap shall send the request with the placeholder unchanged, attaching no value (D63). |
+| EG-11 | Where the swap knows the calling session (the Cloudflare Durable Object, CF-5, and the AWS egress proxy, EG-2), if a placeholder names a credential outside that session's vaults, then the swap shall send the request with the placeholder unchanged, attaching no value. |
 | EG-7 | If the swap needs a value it cannot read (Secrets Manager unreachable, the credential gone) and holds no unexpired copy, then it shall refuse the request (fail closed). |
 | EG-8 | The swap shall log a credential's id and a fingerprint, never its value. |
-| EG-10 | Where its operator turns secret injection on, the swap shall apply EG-3 to EG-8 and EG-11; our `cloud` deployment turns it on, and it is off by default. |
+| EG-10 | Where its operator turns secret injection on, the swap shall apply EG-3, EG-4, EG-7, EG-8 and EG-11; our `cloud` deployment turns it on, and it is off by default. |
 
 The optional AWS egress proxy (Fargate and EC2 launchers):
 
@@ -331,7 +331,7 @@ The Fargate launcher's fleet (D33):
 | Context management: summarise a long conversation, keep the raw log | Anthropic compaction (C1); Codex (C5); clearing old tool output first, as Anthropic context editing does (C3) | Followed for summaries (D31): at 80% of the window with no fixed cap, below Codex's 90% (C5). Clearing is not followed: it changes the prompt's prefix from call to call, so the provider's prompt cache misses (D31). |
 | Admitting work by a worker's resource use, not a fixed count of slots | Temporal's resource-based worker tuner | Followed (S-8): a worker claims steps while its memory is under its target. |
 | Credentials attached at egress, outside the sandbox | Live `cloud` (B19); Cloudflare outbound handlers (G5) | Followed for our `cloud` (D25, D38). |
-| A per-session sandbox Durable Object with an outbound egress hook and R2 backups | Cloudflare's `claude-managed-agents` template (G9) | Followed and credited (D38); it differs where the template departs from live (CF-8 to CF-10). |
+| A per-session sandbox Durable Object with an outbound egress hook and R2 backups | Cloudflare's `claude-managed-agents` template (G9) | Followed and credited (D38); it differs where the template departs from live (CF-8, CF-9). |
 | Single-use workers scaled on queue depth | ECS target tracking on backlog per task, with task scale-in protection (Q3) | Followed for the Fargate launcher and the loop workers (D33). |
 | Envelope encryption for per-tenant secrets at scale | AWS KMS data keys (Q2) | The scale-up path behind `SecretStore`, with its trigger (D30). |
 | A transactional outbox read from the WAL | Debezium's outbox pattern; Standard Webhooks, Svix and Stripe for deliveries | Followed for schedule changes and webhook deliveries (D50 to D52). Retries depart from Svix's exponential backoff: two retries about 31 s apart, because live does that (H-3). |
@@ -371,9 +371,9 @@ deployed (D45), so each PR merges on green CI and a local replay (Rollout). Migr
 | 7 | The rest, one PR (D43): compaction; MCP and vaults; thinking and the grader; schedules and webhooks through the change feed; the keys from the environment; the removals; the Java SDK, metrics and docs | code, with migrations V13 to V15 | CP0 to CP3, TH1, GR1, W1, MC1 to MC3, VA1, K1, H1, RM1 to RM3, J1, SRE | CP-1 to CP-13, MC-1 to MC-28, VA-1 to VA-11, L-21 to L-23, K-1 to K-9, CH-1 to CH-5, H-1 to H-7, F-6, W-1, W-14, W-20, W-24 to W-26, EV-2, M-5, J-1 | |
 
 8 agentd PRs including the spec. `agentd-worker` (its own repository, D6) builds section 11 in 3 PRs: the image with
-the official `EnvironmentWorker`, the Docker launcher and file staging; the Cloudflare launcher (CF-1 to CF-12 with
+the official `EnvironmentWorker`, the Docker launcher and file staging; the Cloudflare launcher (CF-1 to CF-9, CF-11 and CF-12 with
 EG-1, EG-3, EG-4, EG-7, EG-8, EG-10, EG-11); the optional Fargate and EC2 launchers with the AWS egress proxy and the fleet
-(EG-2, EG-6, EG-9, FL-1 to FL-3).
+(EG-2, EG-6, FL-1 to FL-3).
 
 ### Per-PR detail
 
