@@ -120,7 +120,9 @@ impl SecretStore for AwsSecretStore {
             .send()
             .await
             .map_err(|e| failure("secretsmanager:PutSecretValue", &name, &e))?;
-        Ok(())
+        // Secrets Manager tags only at create: an existing or restored secret
+        // may predate a tag, so it gets the create's tags again.
+        self.tag_as_created(key).await
     }
 
     async fn get(&self, key: &SecretKey) -> Result<SecretString, SecretError> {

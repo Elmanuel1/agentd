@@ -328,12 +328,16 @@ with the pod's `kubernetes-namespace` session tag. A write creates
 the secret, or puts a new value when it exists, with one
 `ClientRequestToken`, so a retry never adds a second version. A secret deleted
 inside its recovery window is restored and written again; a delete keeps the
-recovery window. An `environment_variable` credential's secret is also tagged
+recovery window. A write that puts a value into an existing or restored secret
+then adds the create's tags with one `TagResource`, since Secrets Manager tags
+only at create. An `environment_variable` credential's secret is also tagged
 `credential_type=environment_variable` when it is created, so that a sandbox
 worker's egress swap (`agentd-worker`) is granted those secrets and no others;
 `agentd vault-secrets tag` gives the ones created before every tag a created
 secret carries, `workspace_ns` among them (1 Postgres read, then one
-`TagResource` each; tagging one twice changes nothing).
+`TagResource` each; tagging one twice changes nothing). Run it once after every
+agentd replica runs a version that writes `workspace_ns`, so that no secret an
+older replica creates is left without it.
 
 ### SSM Parameter Store
 

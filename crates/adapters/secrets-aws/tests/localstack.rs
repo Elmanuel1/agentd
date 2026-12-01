@@ -98,13 +98,14 @@ async fn a_secret_is_tagged_and_encrypted_under_the_configured_key() {
     assert_eq!(tags_of(&manager(&endpoint).await, &store.secret_name(&key)).await, created_tags(&key));
 }
 
-#[tokio::test]
-async fn a_secret_created_before_its_tags_gets_them_all_from_the_re_tag() {
-    let Some(endpoint) = endpoint() else { return };
-    let store = store(&endpoint).await;
-    let manager = manager(&endpoint).await;
-    let key = key(&id("wrkspc")).environment_variable();
-    let name = store.secret_name(&key);
+/// Create `key`'s secret as agentd did before `credential_type` and
+/// `workspace_ns`, and return its name.
+async fn create_with_old_tags(
+    manager: &aws_sdk_secretsmanager::Client,
+    store: &AwsSecretStore,
+    key: &SecretKey,
+) -> String {
+    let name = store.secret_name(key);
     let tag = |k: &str, v: &str| Tag::builder().key(k).value(v).build();
     manager
         .create_secret()
@@ -117,6 +118,28 @@ async fn a_secret_created_before_its_tags_gets_them_all_from_the_re_tag() {
         .send()
         .await
         .unwrap();
+    name
+}
+
+#[tokio::test]
+async fn a_put_over_a_secret_created_before_its_tags_tags_it() {
+    let Some(endpoint) = endpoint() else { return };
+    let store = store(&endpoint).await;
+    let manager = manager(&endpoint).await;
+    let key = key(&id("wrkspc")).environment_variable();
+    let name = create_with_old_tags(&manager, &store, &key).await;
+    store.put(&key, &secret("new")).await.unwrap();
+    assert_eq!(store.get(&key).await.unwrap().expose_secret(), "new");
+    assert_eq!(tags_of(&manager, &name).await, created_tags(&key));
+}
+
+#[tokio::test]
+async fn a_secret_created_before_its_tags_gets_them_all_from_the_re_tag() {
+    let Some(endpoint) = endpoint() else { return };
+    let store = store(&endpoint).await;
+    let manager = manager(&endpoint).await;
+    let key = key(&id("wrkspc")).environment_variable();
+    let name = create_with_old_tags(&manager, &store, &key).await;
     store.tag_as_created(&key).await.unwrap();
     assert_eq!(tags_of(&manager, &name).await, created_tags(&key));
     store.tag_as_created(&key).await.unwrap();
