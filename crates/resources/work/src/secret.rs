@@ -1,7 +1,7 @@
 //! A work secret's `environment_variables`: for a `cloud` session, one entry
 //! per unarchived `environment_variable` credential in its vaults, named by
-//! its `secret_name` and set to its stand-in, never its value, and
-//! `HTTPS_PROXY`, its pair's egress proxy, which swaps a stand-in for the
+//! its `secret_name` and set to its placeholder, never its value, and
+//! `HTTPS_PROXY`, its pair's egress proxy, which swaps a placeholder for the
 //! value; for a `self_hosted` session, none, as on live.
 
 use shared::ports::BoxFuture;
@@ -12,8 +12,8 @@ use shared::{ApiError, AuthContext};
 
 use crate::proxy::ProxyUrl;
 
-/// Every stand-in starts with this, then the credential's id.
-pub const STAND_IN_PREFIX: &str = "agentd-ph-";
+/// Every placeholder starts with this, then the credential's id.
+pub const PLACEHOLDER_PREFIX: &str = "agentd-ph-";
 /// The variable naming a `cloud` sandbox's egress proxy.
 pub const HTTPS_PROXY: &str = "HTTPS_PROXY";
 
@@ -72,7 +72,7 @@ impl std::fmt::Debug for CloudVariables {
 }
 
 impl CloudVariables {
-    /// `session`'s variables, each set to its stand-in, and `HTTPS_PROXY` set
+    /// `session`'s variables, each set to its placeholder, and `HTTPS_PROXY` set
     /// to the proxy of its workspace and `environment`, over a credential of
     /// that name.
     pub async fn of(
@@ -83,7 +83,7 @@ impl CloudVariables {
     ) -> Result<BTreeMap<String, String>, ApiError> {
         let listed = self.source.variables(ctx, session).await?;
         let mut out: BTreeMap<String, String> =
-            listed.into_iter().map(|v| (v.name, format!("{STAND_IN_PREFIX}{}", v.credential))).collect();
+            listed.into_iter().map(|v| (v.name, format!("{PLACEHOLDER_PREFIX}{}", v.credential))).collect();
         out.insert(HTTPS_PROXY.to_owned(), self.proxy.of(&ctx.workspace, environment));
         Ok(out)
     }
@@ -110,7 +110,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn each_credential_gets_its_stand_in_and_the_session_its_pair_s_proxy() {
+    async fn each_credential_gets_its_placeholder_and_the_session_its_pair_s_proxy() {
         let listed = vec![variable("GITHUB_TOKEN", "cred_01Gh"), variable(HTTPS_PROXY, "cred_01Px")];
         let cloud = CloudVariables { source: Arc::new(Listed(listed)), proxy: ProxyUrl::default() };
         let ctx = AuthContext {

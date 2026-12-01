@@ -44,7 +44,7 @@ async fn a_self_hosted_worker_polls_acks_heartbeats_and_stops_its_environment_s_
     assert_eq!((work["actor"].clone(), work["state"].as_str()), (Value::Null, Some("queued")));
     assert!(work["started_at"].is_string() && work.as_object().unwrap().contains_key("actor"));
     let decoded = secret(&work);
-    assert_eq!(decoded["environment_variables"], json!({}), "EV-1: self_hosted gets none");
+    assert_eq!(decoded["environment_variables"], json!({}), "EV-5: self_hosted gets none");
     let token = decoded["sessions_token"].as_str().unwrap().to_owned();
     assert_eq!(
         WorkTokens::new(&shared::hash::KeyRing::single(WORK_KEY.to_vec())).verify(&token).unwrap().session,
@@ -207,7 +207,7 @@ async fn vault(rig: &Rig, credentials: &[(&str, &str)]) -> (String, Vec<String>)
 }
 
 #[tokio::test]
-async fn the_runtime_queue_hands_out_cloud_work_with_stand_ins_and_its_proxy_and_never_a_value() {
+async fn the_runtime_queue_hands_out_cloud_work_with_placeholders_and_its_proxy_and_never_a_value() {
     let Some(rig) = Rig::new().await else { return };
     let env = rig.environment("cloud").await;
     let (first, first_creds) = vault(&rig, &[("SHARED", "value-one"), ("GONE", "value-gone")]).await;
@@ -270,9 +270,9 @@ async fn the_runtime_queue_hands_out_cloud_work_with_stand_ins_and_its_proxy_and
         ["HTTPS_PROXY", "OTHER", "SHARED"],
         "the archived credential is left out"
     );
-    let stand_in = |credential: &str| json!(format!("agentd-ph-{credential}"));
-    assert_eq!(vars["SHARED"], stand_in(&first_creds[0]), "the first vault wins");
-    assert_eq!(vars["OTHER"], stand_in(&second_creds[1]));
+    let placeholder = |credential: &str| json!(format!("agentd-ph-{credential}"));
+    assert_eq!(vars["SHARED"], placeholder(&first_creds[0]), "the first vault wins");
+    assert_eq!(vars["OTHER"], placeholder(&second_creds[1]));
     let proxy = ProxyUrl::default().of(&shared::WorkspaceId::new(rig.ws.clone()), &env);
     assert_eq!(vars["HTTPS_PROXY"], json!(proxy), "the pair's proxy");
     // EV-3: no value in the secret or the work object.

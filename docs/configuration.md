@@ -428,10 +428,10 @@ The work secret is base64url JSON with live's nine keys in live's order:
 (`{}`), `environment_variables` and `use_code_sessions` (`true`). For a
 `cloud` session, `environment_variables` maps the `secret_name` of each
 unarchived `environment_variable` credential in its vaults (the first vault in
-`vault_ids` wins a name) to its stand-in, `agentd-ph-<credential id>`, never
+`vault_ids` wins a name) to its placeholder, `agentd-ph-<credential id>`, never
 the value, and sets `HTTPS_PROXY` to the egress proxy of the session's
 workspace and environment, over any credential of that name. The proxy swaps a
-stand-in for the value on the credential's allowed hosts. `HTTPS_PROXY` comes
+placeholder for the value on the credential's allowed hosts. `HTTPS_PROXY` comes
 from `AGENTD_PROXY_URL_TEMPLATE`, whose `{workspace}` and `{environment}` are
 each filled with its id lowercased, `_` turned into `-`, then `-` and the
 first 8 hex digits of the SHA-256 of the raw id (`wrkspc_01AbC` is
@@ -582,7 +582,7 @@ There is no switch that weakens any of these; each is the only behaviour.
   to the internet: API keys travel in request headers.
 - There is no CORS layer, so browsers cannot call agentd across origins, and
   there is no debug or admin endpoint. Every route needs an API key.
-- A `cloud` work secret carries a stand-in for each `environment_variable`
+- A `cloud` work secret carries a placeholder for each `environment_variable`
   credential, never its value.
 - The dev and observability stacks require their passwords, publish their
   ports on `127.0.0.1` (OTLP ingest aside), and run Grafana without
