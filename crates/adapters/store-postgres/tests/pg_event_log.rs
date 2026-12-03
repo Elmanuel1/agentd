@@ -166,11 +166,12 @@ async fn a_session_inserted_with_events_lands_them_and_its_step_in_one_commit() 
     .unwrap();
     assert_eq!(steps.n, 1, "the session's step is due");
 
-    // A write after the row fails (two events with one id): the row and the step roll back with it.
+    // The events insert after the row fails (two events with one id): the row rolls back with it.
     let mut lost = s.clone();
     lost.id = SessionId::generate();
     let twice = message();
-    assert!(store.insert(&ws, lost.clone(), &[twice.clone(), twice]).await.is_err());
+    let failed = store.insert(&ws, lost.clone(), &[twice.clone(), twice]).await;
+    assert!(matches!(failed, Err(StoreError::Conflict)), "the event id is taken: {failed:?}");
     assert!(matches!(store.get(&ws, &lost.id).await, Err(StoreError::NotFound)), "no session row");
     let steps: Count = diesel_async::RunQueryDsl::get_result(
         diesel::sql_query("SELECT count(*) AS n FROM loop_steps WHERE workspace_id = $1 AND session_id = $2")
