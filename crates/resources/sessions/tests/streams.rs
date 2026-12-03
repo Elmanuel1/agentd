@@ -803,6 +803,11 @@ async fn an_archived_end_in_a_new_epoch_whose_fill_fails_ends_once_the_fill_is_r
     let last = agent();
     rig.log.pages.lock().extend([Err(store_down()), Ok(vec![last.clone()])]);
     rig.append(&[LiveItem::Archived]).await;
+    while rig.log.asked.lock().is_empty() {
+        tokio::task::yield_now().await;
+    }
+    assert!(quiet(&mut sub).await);
+    assert_eq!(rig.log.asked.lock().len(), 1, "read again only after the wait");
     assert_eq!(retried(&mut sub).await.unwrap(), last);
     assert!(matches!(next(&mut sub).await, Err(RecvError::Closed)));
 }

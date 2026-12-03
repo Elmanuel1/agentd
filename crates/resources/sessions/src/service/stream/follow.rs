@@ -149,8 +149,8 @@ impl Follow {
                 if self.ends_on_archive && entries.iter().any(|e| matches!(e.item, LiveItem::Archived)) {
                     return Next::Archived;
                 }
-                if let next @ (Next::Archived | Next::End) = self.fill().await {
-                    return next;
+                if let Next::End = self.fill().await {
+                    return Next::End;
                 }
                 // The fill sent what the log holds; a deleted end among the entries still ends the stream.
                 return match entries.iter().any(|e| matches!(e.item, LiveItem::Deleted)) {
