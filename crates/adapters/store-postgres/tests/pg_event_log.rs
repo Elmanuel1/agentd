@@ -185,7 +185,9 @@ async fn a_fill_reads_the_events_processed_since_a_time_oldest_first_until_the_s
     );
     assert_eq!(log.processed_since(&ws, &s.id, ago(10), 0, 1).await.unwrap(), vec![earlier]);
     assert_eq!(log.processed_since(&ws, &s.id, ago(10), 1, 1).await.unwrap(), vec![later], "the next page");
+    assert_eq!(log.processed_since(&ws, &s.id, now(), 0, 10).await, Ok(vec![]), "a session with none since");
     store.delete(&ws, &s.id).await.unwrap();
+    assert_eq!(log.processed_since(&ws, &s.id, ago(10), 1, 10).await, Ok(vec![]), "a later page ends");
     assert_eq!(
         log.processed_since(&ws, &s.id, ago(10), 0, 10).await,
         Err(StoreError::NotFound),

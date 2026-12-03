@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use redis::AsyncCommands;
 use sessions::events::{Event, SessionEvent};
-use sessions::live::{LiveItem, LiveStreams};
+use sessions::live::LiveItem;
 use shared::Timestamp;
 
 use super::*;
@@ -118,5 +118,39 @@ async fn a_listener_hears_its_session_s_entries_only() {
             assert!(!matches!(n, Notice::Appended { session, .. } if session == other), "not listened to");
         }
         reader.unlisten(&ws, &id);
+    }
+}
+
+#[tokio::test]
+async fn a_listen_nobody_waits_for_is_undone() {
+    for valkey in test_valkeys() {
+        let writer = ValkeyLive::connect(&valkey).unwrap();
+        let (tx, mut heard) = tokio::sync::mpsc::unbounded_channel();
+        let listener = Listener::start(
+            &valkey,
+            Box::new(move |h| {
+                if let Heard::Message { channel, .. } = h {
+                    let _ = tx.send(channel);
+                }
+            }),
+        );
+        let ((ws, held), (_, abandoned)) = (session(), session());
+        let (held_ch, abandoned_ch) = (channel(&ws, &held), channel(&ws, &abandoned));
+        listener.listen(&held_ch).await.unwrap();
+        // Polled once, then dropped: each listen is sent and nobody waits for it.
+        for ch in [&held_ch, &abandoned_ch] {
+            let _ = tokio::time::timeout(Duration::ZERO, listener.listen(ch)).await;
+        }
+        // Commands run in order: once this one is done, so are the two before it.
+        listener.listen(&channel(&ws, &SessionId::generate())).await.unwrap();
+        writer.append(&ws, &held, &[event()]).await.unwrap();
+        writer.append(&ws, &abandoned, &[event()]).await.unwrap();
+        let first = tokio::time::timeout(Duration::from_secs(5), heard.recv()).await.unwrap();
+        assert_eq!(first, Some(held_ch.clone()), "the listen that was waited for stays");
+        listener.unlisten(&held_ch);
+        listener.listen(&channel(&ws, &SessionId::generate())).await.unwrap();
+        writer.append(&ws, &held, &[event()]).await.unwrap();
+        let after = tokio::time::timeout(Duration::from_millis(500), heard.recv()).await;
+        assert!(after.is_err(), "nothing listens to either channel: {after:?}");
     }
 }
