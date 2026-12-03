@@ -345,8 +345,8 @@ async fn a_session_deleted_during_its_step_rolls_the_commit_back_and_runs_no_mor
     let s = r.session(&ws).await;
     r.wake(&ws, &s.id).await;
     let c = r.claim_of("w1", 60, &s.id).await.unwrap();
-    let before = r.log.head(&ws, &s.id).await.unwrap().pos.seq;
     r.sessions.delete(&ws, &s.id).await.unwrap();
+    let late = reply();
     assert!(
         !r.steps
             .commit(
@@ -355,7 +355,7 @@ async fn a_session_deleted_during_its_step_rolls_the_commit_back_and_runs_no_mor
                 StepWrite {
                     read: &[],
                     at: Timestamp::now(),
-                    events: &[reply()],
+                    events: std::slice::from_ref(&late),
                     engine: &[],
                     session: None,
                     deliveries: None,
@@ -366,11 +366,27 @@ async fn a_session_deleted_during_its_step_rolls_the_commit_back_and_runs_no_mor
             .unwrap()
     );
     assert!(r.claim_of("w2", 60, &s.id).await.is_none());
-    assert_eq!(
-        r.log.head(&ws, &s.id).await.unwrap().pos.seq,
-        before,
-        "nothing appended for a deleted session"
-    );
+    assert_eq!(r.event_rows(&late).await, 0, "nothing appended for a deleted session");
+}
+
+#[derive(diesel::QueryableByName)]
+struct Count {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    n: i64,
+}
+
+impl Rig {
+    /// The `session_events` rows of `event`, in any session.
+    async fn event_rows(&self, event: &Event) -> i64 {
+        use diesel_async::RunQueryDsl;
+        let mut conn = self.pg.diesel.get().await.unwrap();
+        let row: Count = diesel::sql_query("SELECT count(*) AS n FROM session_events WHERE event_id = $1")
+            .bind::<diesel::sql_types::Text, _>(event.id.as_str())
+            .get_result(&mut *conn)
+            .await
+            .unwrap();
+        row.n
+    }
 }
 
 #[tokio::test]

@@ -8,6 +8,7 @@
 mod budget;
 mod changes;
 mod fires;
+mod live;
 mod trim;
 mod valkey;
 
@@ -22,6 +23,7 @@ use tokio::sync::broadcast;
 
 pub use budget::ValkeyBudget;
 pub use changes::ValkeyChanges;
+pub use live::ValkeyLive;
 pub use valkey::Valkey;
 
 /// The one channel every session's signals go on.

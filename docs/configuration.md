@@ -24,7 +24,7 @@ fakes in test code, never from configuration ([Security](#security)).
 | `DATABASE_URL` | required | Postgres connection, as a URL (`postgres://…`) or libpq's `key=value` string, with libpq's `sslmode` and `sslrootcert` (see [Encryption and authentication](#encryption-and-authentication)) |
 | `AGENTD_PG_AUTH` | `password` | How each Postgres connection logs in: `password`, the password in `DATABASE_URL` and `AGENTD_PG_READ_URL`; `aws_iam`, an RDS IAM token for each new connection |
 | `AGENTD_PG_READ_URL` | unset (the primary) | A Postgres read replica the events list (`GET /v1/sessions/{id}/events` and a thread's events) reads; every write, stream and other read uses `DATABASE_URL`. A list may lag the primary by the replica's delay |
-| `AGENTD_VALKEY_URL` | required | The Valkey (or Redis) every replica signals session changes through, on the `agentd:sessions` pub/sub channel, so a stream on one replica sees events written on another, and reads the change streams from; `rediss://` for TLS |
+| `AGENTD_VALKEY_URL` | required | The Valkey (or Redis) that holds the sessions' live streams ("Live streams" in the change feed section), so a stream on one replica sees events written on another; that carries the signals between replicas on the `agentd:sessions` pub/sub channel; and that the change streams are read from without Kafka; `rediss://` for TLS |
 | `AGENTD_VALKEY_CA_CERT` | unset (the operating system's roots) | With a `rediss://` `AGENTD_VALKEY_URL`: the PEM file the server's certificate chains to |
 | `AGENTD_KAFKA_BROKERS` | unset | Kafka's brokers (`host:port,…`), from whose topics agentd reads the change feed; unset, it reads it from Valkey Streams on `AGENTD_VALKEY_URL` |
 | `AGENTD_KAFKA_SECURITY_PROTOCOL` | unset (`plaintext`) | librdkafka's `security.protocol`: `plaintext`, `ssl`, `sasl_plaintext` or `sasl_ssl` |
@@ -101,8 +101,8 @@ the target it claims one step per 50 ms, so a burst of claims cannot outrun
 what their reads add. Replicas scale on memory and on `agentd.loop.steps_due`.
 
 Steps take no session-wide lock. Readers serve each event only once every
-older transaction has finished, and page by (transaction, number), so a
-stream never skips an event that commits after a later-numbered one.
+older transaction has finished, and page by (transaction, number), so the
+events list never skips an event that commits after a later-numbered one.
 
 While a step runs, its worker renews the lease every third of its length, so
 slow MCP or model work never outlasts it; a step whose claim is gone (another
@@ -748,7 +748,8 @@ In production:
   `GET /q/health` on port 8080.
 - **Kafka** has the topics `agentd.public.<table>` for each table of `table.include.list`,
   `agentd.message` and `agentd.fires`
-  made before Debezium starts, each with one partition, replication factor 3
+  made before Debezium starts, each with one partition (the session events' topic may have more, as
+  "Live streams" says), replication factor 3
   and `min.insync.replicas=2`, so a record Debezium has written survives the
   loss of a broker. Retention is longer than the longest time every replica
   may be down; a record past it is gone before agentd reads it. agentd reaches
@@ -765,6 +766,55 @@ The signals to alarm on, with their thresholds:
 | Slot | `agentd.feed.slot.safe_wal`, `agentd.feed.slot.lost` and `agentd.feed.slot.retained_wal` (`docs/history.md`, "The slot") | safe WAL below 25% of `max_slot_wal_keep_size`, lost, or retained WAL growing for 15 minutes |
 | Debezium health | `GET /q/health` | down for 2 minutes |
 | Feed backlog | Kafka: the lag of the groups `agentd.agentd.public.<table>` and `agentd.agentd.message`; Valkey: `lag` and `pending` of the group `agentd` in `XINFO GROUPS agentd.public.<table>` and `XINFO GROUPS agentd.message` | above 0 for 10 minutes |
+
+### Live streams
+
+A session's stream (`GET /v1/sessions/{id}/events/stream`) reads no event from Postgres while it keeps up. The
+change feed appends each `session_events` row that is inserted processed, and each stamp that processes a client
+event, to the session's live stream in Valkey, in commit order per session. An archive appends an archived end,
+a delete a deleted end. A live stream is the Valkey stream `agentd:live:{<workspace>:<session>}` and its hash
+`agentd:live:{<workspace>:<session>}:meta` (its epoch and last entry number), with the sorted set
+`agentd:live:{<workspace>:<session>}:known` of the items it stored (event ids, `archived`, `deleted`) by number.
+An item already known keeps its number and is not stored again, so a change the feed delivers twice is stored
+once, while the set still holds it: a repeat after 100 newer items of the session is stored again, and a
+stream gets it again once the tail's 5 s of sent ids passed it. It keeps about the latest 100 entries and as
+many known items, and expires 5 minutes after its last append; a new key starts a new epoch. Each append, a
+known item's included, is pushed on the channel of the same name: `SPUBLISH` on a cluster, `PUBLISH` on a
+standalone Valkey.
+
+Each replica runs up to two tails per session it streams: one for streams opened before the session was
+archived, which end on its archived end, and one for streams opened after, which ignore it. A tail subscribes
+to the session's channel, reads the last entry number, and sends each entry after it to the session's streams
+on that replica; a stream starts after the latest entry, with no replay. A skipped number or a resubscribe
+reads the gap from the Valkey stream, except on a tail with no position yet (no key when it started, and no
+entry since), which reads the gap from Postgres on a resubscribe, on the retry of any failed read, on a
+catch-up after it fell behind, and for an entry that reaches it while a read is pending, since the epoch it
+sees may not be its first. A gap the Valkey stream no longer holds, or a new epoch, reads the session's events
+processed since 5 s before the last one sent (or before the stream opened) from Postgres, in pages of 1000, in
+`processed_at` order, and sends the ones not sent: a tail keeps the ids it sent for the same 5 s. Such a gap
+may hide the archived end, so a tail whose streams end on it reads the session, after the last entry number
+and before the log, and ends them when the session is archived. Every tail reads the session after the last
+entry number when it starts, so a delete committed while its first stream opened ends it, and so does an
+archive where its streams end on it. Each replica stamps `processed_at` by its own clock, so the 5 s covers
+clock skew between replicas, and a first fill may send events from up to 5 s before the stream opened. A
+failed read of the Valkey stream or of Postgres is read again after 1 s, doubling up to 30 s, until it
+succeeds or the session's last stream on the replica closes; an archived stream ends only after its last read
+succeeds. On the archived end, a stream opened before the archive sends the events the log holds, then ends. A
+deleted end sends `session.deleted` and ends the stream. While the feed is stalled, open streams send nothing;
+once it moves, they send what they missed, from Valkey or from Postgres.
+
+The feed reads `session_events` keyed by session (`message.key.columns`), so a session's records stay in one
+partition, in commit order; on Kafka a large deployment can give the topic more than one partition, read in
+parallel across replicas. A record carries a whole event as JSON text that the record escapes again, up to twice
+the API's 32 MiB body, so the topic `agentd.public.session_events` takes records up to 72 MiB
+(`max.message.bytes=75497472`, the brokers' `message.max.bytes` at least that; the properties file sets
+Debezium's `max.request.size` and `buffer.memory` to the same), and a larger one stops Debezium and so the whole
+feed. It
+keeps records an hour (`retention.ms=3600000`): a stream opened later starts after the latest entry anyway.
+Valkey holds, for each session with an event in the last 5 minutes, up to about 100 of its events: size its
+memory for those sessions times 100 times the average event, with `maxmemory-policy noeviction`: an eviction policy
+could also evict the feed's leases and the model budget's counters. A full Valkey refuses the feed's appends, and
+the feed stalls until memory frees; alarm on `used_memory` above 80% of `maxmemory`.
 
 ## Webhooks
 

@@ -13,7 +13,7 @@ mod engine;
 mod reads;
 
 pub use engine::{Calls, EngineEvents, EngineReads, NativeEngineReads, ThreadRead};
-pub use reads::{Head, NativeSessionEventReads, Pos, SessionEventReads, Tail};
+pub use reads::{NativeSessionEventReads, SessionEventReads};
 
 mod native;
 pub use native::{NativeSessionEventLog, NativeSessionReplace, NativeSessionsStore};

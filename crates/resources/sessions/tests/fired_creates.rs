@@ -17,8 +17,8 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use sessions::events::{Event, EventId};
 use sessions::store::{
-    AnswerCheck, EventFilter, Head, NativeSessionEventLog, NativeSessionEventReads, NativeSessionReplace,
-    NativeSessionsStore, SessionFilter, StoreError, Tail, Wake,
+    AnswerCheck, EventFilter, NativeSessionEventLog, NativeSessionEventReads, NativeSessionReplace,
+    NativeSessionsStore, SessionFilter, StoreError, Wake,
 };
 use sessions::types::{AgentRefInput, CreateSessionRequest, SessionStatus};
 use sessions::{NativeSessionDeps, NativeSessionWork, Session, SessionId, SessionsService};
@@ -179,18 +179,15 @@ impl NativeSessionEventReads for Log {
     ) -> Result<Vec<Event>, StoreError> {
         Ok(vec![])
     }
-    async fn tail(
+    async fn processed_since(
         &self,
         _: &WorkspaceId,
         _: &SessionId,
-        _: sessions::store::Pos,
-        _: &[i64],
+        _: Timestamp,
         _: usize,
-    ) -> Result<Option<Tail>, StoreError> {
-        Ok(None)
-    }
-    async fn head(&self, _: &WorkspaceId, _: &SessionId) -> Result<Head, StoreError> {
-        Ok(Head::default())
+        _: usize,
+    ) -> Result<Vec<Event>, StoreError> {
+        Ok(vec![])
     }
 }
 

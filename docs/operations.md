@@ -28,8 +28,8 @@ and any one of them can stop at any time.
 ## A deployment
 
 - Postgres with `wal_level=logical`, migrated with Flyway from `crates/adapters/store-postgres/migrations`.
-- Valkey (standalone, or a cluster with `AGENTD_VALKEY_CLUSTER=true`) for the signals between replicas and the
-  model budget.
+- Valkey (standalone, or a cluster with `AGENTD_VALKEY_CLUSTER=true`) for the sessions' live streams, the
+  signals between replicas and the model budget.
 - The change feed: Debezium Server, one instance, into Kafka (`AGENTD_KAFKA_BROKERS`) or Valkey Streams, set up
   as `configuration.md`'s change feed section says.
 - S3 for blobs. Vault credentials are sealed in Postgres under `AGENTD_SECRET_KEYS` by default, or kept in
@@ -55,7 +55,10 @@ A `self_hosted` environment's tools run on the customer's worker (`ant beta:work
 | `agentd.loop.mcp_calls` with outcome `unreachable` | above 10% for 15 minutes | MCP servers fail: usually one tenant's server; check the `session.error` events and the `is_error` `agent.mcp_tool_result` events for its name |
 | `http.server.request.duration` 5xx ratio | above 1% for 5 minutes | the API fails: read the `request failed` log lines and their spans |
 | `db.client.connection.pending_requests` | above 0 for 5 minutes | the pool is saturated: raise `AGENTD_DB_POOL_SIZE` or add replicas within the database's connection limit |
-| Slot, Debezium health, feed backlog | as `configuration.md`'s change feed section says | the change feed stalls: schedules and webhooks wait until it moves again |
+| Slot, Debezium health, feed backlog | as `configuration.md`'s change feed section says | the change feed stalls: schedules, webhooks and open event streams wait until it moves again |
+| `agentd.stream.delivery_lag` p99 | above 1 s for 10 minutes | events read from the live stream reach open streams late (fills from the log are not measured; see `agentd.stream.fills`): check the feed backlog and Debezium health first, then Valkey's latency |
+| `agentd.stream.fills` with source `postgres` | above 1 a second across replicas for 15 minutes | tails read Postgres for what their live streams no longer hold: the feed stalled past the live streams' 5 minutes, or a session outran its 100 kept entries |
+| Valkey `used_memory` | above 80% of `maxmemory` | a full Valkey refuses the feed's appends and the feed stalls: add memory as `configuration.md`'s "Live streams" sizes it |
 | `agentd.feed.slot.lost` | 1, or absent from every replica for 5 minutes | the slot is invalidated (`wal_status = 'lost'`) and the feed has a gap: follow `history.md` ("After a lost slot"). A slot that does not exist yet, on a new deployment, is no gap only if nothing committed before Debezium Server first made it. Absent: no replica can read the slot |
 | `webhook_deliveries` rows with `dropped_at` set | any for a configured endpoint | an endpoint refused three attempts: check the endpoint and its secret |
 | `agentd.retention.last_success` | older than 15 minutes while retention is set | retention stopped: read its `warn` lines |

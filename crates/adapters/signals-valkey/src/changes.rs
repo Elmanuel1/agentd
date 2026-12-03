@@ -201,7 +201,7 @@ struct Changes(Arc<dyn ChangeHandler>);
 
 impl NativeConsumer for Changes {
     fn ordered(&self) -> bool {
-        self.0.ordered()
+        self.0.ordered() || self.0.keyed()
     }
 
     async fn consume(&self, entry: &StreamId) -> bool {

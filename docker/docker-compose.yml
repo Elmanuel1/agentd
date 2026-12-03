@@ -182,6 +182,8 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_LOG_DIRS: /var/lib/kafka/data
+      # A session event's record: up to twice the API's 32 MiB body, as Debezium escapes the doc.
+      KAFKA_MESSAGE_MAX_BYTES: 75497472
     volumes:
       - kafka_data:/var/lib/kafka/data
     healthcheck:

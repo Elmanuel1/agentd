@@ -7,10 +7,9 @@ object storage. Each scheduled occurrence is a row of `fire_claims`, the fire
 queue, written once with `INSERT … ON CONFLICT` in the transaction that moves
 its schedule on; workers claim due rows with `FOR UPDATE SKIP LOCKED` under a
 2-minute lease and retry a failed fire with backoff until its following
-occurrence is due. Event streams read the log itself: each
-replica tails every session it streams, woken by a Valkey signal
-(`AGENTD_VALKEY_URL`) or a fallback timer (5 s plus up to 1 s of jitter), so a
-stream on any replica sees every event. A new stream gets 529
+occurrence is due. Event streams read the sessions' live streams in Valkey,
+which the change feed appends to (`docs/configuration.md`, "Live streams"), and
+read the log only for what a live stream no longer holds. A new stream gets 529
 `overloaded_error` while the primary is overloaded: a pool checkout waited over
 1 s in the last 10 s, or its client connections, counted every 10 s, pass 90%
 of `max_connections`. Streams already open keep streaming.

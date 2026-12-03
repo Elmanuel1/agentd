@@ -177,8 +177,6 @@ impl SessionsService {
             let deliveries =
                 self.webhooks.deliveries(ctx.org.as_str(), ctx.workspace.as_str(), kind, s.id.as_str());
             self.store.replace(&ctx.workspace, &read, s.clone(), &deliveries).await.map_err(map_store)?;
-            // Every replica's streams of the session end.
-            self.publish(&ctx.workspace, &id).await;
         }
         Ok(s)
     }
@@ -192,7 +190,6 @@ impl SessionsService {
             StoreError::Conflict => ApiError::conflict_invalid_request("cannot delete a running session"),
             e => map_store(e),
         })?;
-        self.publish(&ctx.workspace, &id).await;
         // The session is gone, so no API reaches events left behind: they
         // are logged, not raised.
         if let Err(e) = self.events.delete_events_of(&[(ctx.workspace.clone(), id.clone())]).await {
