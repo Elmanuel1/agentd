@@ -2,8 +2,8 @@
 //! and the log for what the live stream no longer holds (its key expired or
 //! was made again, or the gap was trimmed, or the session was archived and its
 //! last events may come after the archive). A failed read marks the tail
-//! `failed`, and it reads again. A gap may hide the session's end, so a tail
-//! reads the session before the log.
+//! `failed`, and it reads again. A gap may hide the archived end, so a tail
+//! whose streams end on the archive reads the session before the log.
 
 use std::time::Duration;
 
@@ -31,6 +31,10 @@ impl Follow {
                 return Next::Go;
             }
         };
+        // The log's first page finds a session that is gone.
+        if !self.ends_on_archive {
+            return self.read_log(mark).await;
+        }
         match self.ended().await {
             Ok(None) => self.read_log(mark).await,
             Ok(Some(next)) => {
