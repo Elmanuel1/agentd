@@ -787,9 +787,9 @@ archived, which end on its archived end, and one for streams opened after, which
 to the session's channel, reads the last entry number, and sends each entry after it to the session's streams
 on that replica; a stream starts after the latest entry, with no replay. A skipped number or a resubscribe
 reads the gap from the Valkey stream, except on a tail with no position yet (no key when it started, and no
-entry since), which reads the gap from Postgres on a resubscribe, on the retry of any failed read, on a catch-
-up after it fell behind, and for an entry that reaches it while a read is pending, since the epoch it sees may
-not be its first. A gap the Valkey stream no longer holds, or a new epoch, reads the session's events
+entry since), which reads the gap from Postgres on a resubscribe, on the retry of any failed read, on a
+catch-up after it fell behind, and for an entry that reaches it while a read is pending, since the epoch it
+sees may not be its first. A gap the Valkey stream no longer holds, or a new epoch, reads the session's events
 processed since 5 s before the last one sent (or before the stream opened) from Postgres, in pages of 1000, in
 `processed_at` order, and sends the ones not sent: a tail keeps the ids it sent for the same 5 s. Such a gap
 may hide the archived end, so a tail whose streams end on it reads the session, after the last entry number
