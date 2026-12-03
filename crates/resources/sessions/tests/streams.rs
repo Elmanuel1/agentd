@@ -17,7 +17,7 @@ use parking_lot::Mutex;
 use sessions::events::{AgentEvent, Event, EventId, EventPayload, SessionEvent, UserEvent};
 use sessions::signals::{LocalSignals, Signal, Signals};
 use sessions::store::{
-    AnswerCheck, Append, DatabaseLoad, EventFilter, Head, NativeSessionEventLog, NativeSessionEventReads,
+    AnswerCheck, DatabaseLoad, EventFilter, Head, NativeSessionEventLog, NativeSessionEventReads,
     NativeSessionReplace, NativeSessionsStore, Pos, SessionFilter, StoreError, Tail, Wake,
 };
 use sessions::{NativeSessionDeps, SessionId, SessionsService, Streams, Subscription};
@@ -74,8 +74,7 @@ impl NativeSessionEventLog for Scripted {
         _: &SessionId,
         _: &[Event],
         _: Wake,
-        _: Append,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<(), StoreError> {
         unimplemented!()
     }
     async fn update_processed_at(
@@ -119,7 +118,7 @@ impl NativeSessionReplace for OneSession {
 }
 
 impl NativeSessionsStore for OneSession {
-    async fn insert(&self, _: &WorkspaceId, _: sessions::Session) -> Result<(), StoreError> {
+    async fn insert(&self, _: &WorkspaceId, _: sessions::Session, _: &[Event]) -> Result<(), StoreError> {
         unimplemented!()
     }
     async fn get(&self, _: &WorkspaceId, _: &SessionId) -> Result<sessions::Session, StoreError> {

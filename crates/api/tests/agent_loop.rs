@@ -249,8 +249,13 @@ impl NativeSessionReplace for Unreadable {
 }
 
 impl NativeSessionsStore for Unreadable {
-    async fn insert(&self, ws: &WorkspaceId, s: Session) -> Result<(), StoreError> {
-        self.0.insert(ws, s).await
+    async fn insert(
+        &self,
+        ws: &WorkspaceId,
+        s: Session,
+        initial: &[sessions::Event],
+    ) -> Result<(), StoreError> {
+        self.0.insert(ws, s, initial).await
     }
 
     async fn get(&self, _: &WorkspaceId, _: &SessionId) -> Result<Session, StoreError> {

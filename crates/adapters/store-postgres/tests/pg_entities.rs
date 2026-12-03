@@ -330,7 +330,7 @@ async fn pg_sessions_shared_event_log() {
         return;
     }
     use sessions::events::{Event, EventPayload, UserEvent};
-    use sessions::store::{Append, SessionEventLog, SessionEventReads, SessionsStore, Wake};
+    use sessions::store::{SessionEventLog, SessionEventReads, SessionsStore, Wake};
     use sessions::types::Session;
     let store = PgSessionsStore::new(backend().await);
     let log = PgSessionEventLog::new(backend().await);
@@ -338,12 +338,12 @@ async fn pg_sessions_shared_event_log() {
     let session: Session =
         serde_json::from_str(include_str!("../../../../conformance/fixtures/session.create.json")).unwrap();
 
-    store.insert(&ws, session.clone()).await.unwrap();
+    store.insert(&ws, session.clone(), &[]).await.unwrap();
     assert_eq!(store.get(&ws, &session.id).await.unwrap().id, session.id);
 
     let e1 = Event::new(EventPayload::User(UserEvent::Interrupt {}));
     let e2 = Event::new(EventPayload::User(UserEvent::Interrupt {}));
-    log.append_events(&ws, &session.id, &[e1.clone(), e2.clone()], Wake::No, Append::Always).await.unwrap();
+    log.append_events(&ws, &session.id, &[e1.clone(), e2.clone()], Wake::No).await.unwrap();
 
     let events = log.events(&ws, &session.id).await.unwrap();
     assert_eq!(events, vec![e1.clone(), e2.clone()], "log returns append order (by seq)");
@@ -455,17 +455,17 @@ async fn pg_sessions_refuse_a_stale_write_and_events_for_a_deleted_session() {
         return;
     }
     use sessions::events::{Event, EventPayload, UserEvent};
-    use sessions::store::{Append, SessionEventLog, SessionReplace, SessionsStore, StoreError, Wake};
+    use sessions::store::{SessionEventLog, SessionReplace, SessionsStore, StoreError, Wake};
     use sessions::types::Session;
     let store = PgSessionsStore::new(backend().await);
     let log = PgSessionEventLog::new(backend().await);
     let ws = uniq_ws("sessstale");
     let read: Session =
         serde_json::from_str(include_str!("../../../../conformance/fixtures/session.create.json")).unwrap();
-    store.insert(&ws, read.clone()).await.unwrap();
+    store.insert(&ws, read.clone(), &[]).await.unwrap();
     let mut again = read.clone();
     again.title = Some("again".into());
-    assert!(matches!(store.insert(&ws, again).await, Err(StoreError::Conflict)), "the id is taken");
+    assert!(matches!(store.insert(&ws, again, &[]).await, Err(StoreError::Conflict)), "the id is taken");
 
     let mut first = read.clone();
     first.title = Some("first".into());
@@ -477,10 +477,7 @@ async fn pg_sessions_refuse_a_stale_write_and_events_for_a_deleted_session() {
 
     store.delete(&ws, &read.id).await.unwrap();
     let late = Event::new(EventPayload::User(UserEvent::Interrupt {}));
-    assert!(matches!(
-        log.append_events(&ws, &read.id, &[late], Wake::No, Append::Always).await,
-        Err(StoreError::NotFound)
-    ));
+    assert!(matches!(log.append_events(&ws, &read.id, &[late], Wake::No).await, Err(StoreError::NotFound)));
 }
 
 #[tokio::test]

@@ -27,7 +27,12 @@ impl<T: NativeSessionReplace> SessionReplace for T {
 
 /// What an adapter implements to provide [`SessionsStore`]; the methods are documented there.
 pub trait NativeSessionsStore: NativeSessionReplace {
-    fn insert(&self, ws: &WorkspaceId, s: Session) -> impl Future<Output = Result<(), StoreError>> + Send;
+    fn insert(
+        &self,
+        ws: &WorkspaceId,
+        s: Session,
+        initial: &[Event],
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
     fn get(
         &self,
         ws: &WorkspaceId,
@@ -47,8 +52,13 @@ pub trait NativeSessionsStore: NativeSessionReplace {
 }
 
 impl<T: NativeSessionsStore> SessionsStore for T {
-    fn insert<'a>(&'a self, ws: &'a WorkspaceId, s: Session) -> BoxFuture<'a, Result<(), StoreError>> {
-        Box::pin(NativeSessionsStore::insert(self, ws, s))
+    fn insert<'a>(
+        &'a self,
+        ws: &'a WorkspaceId,
+        s: Session,
+        initial: &'a [Event],
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        Box::pin(NativeSessionsStore::insert(self, ws, s, initial))
     }
     fn get<'a>(
         &'a self,
@@ -82,8 +92,7 @@ pub trait NativeSessionEventLog: NativeEngineReads {
         id: &SessionId,
         events: &[Event],
         wake: Wake,
-        append: Append,
-    ) -> impl Future<Output = Result<bool, StoreError>> + Send;
+    ) -> impl Future<Output = Result<(), StoreError>> + Send;
     fn update_processed_at(
         &self,
         ws: &WorkspaceId,
@@ -113,9 +122,8 @@ impl<T: NativeSessionEventLog> SessionEventLog for T {
         id: &'a SessionId,
         events: &'a [Event],
         wake: Wake,
-        append: Append,
-    ) -> BoxFuture<'a, Result<bool, StoreError>> {
-        Box::pin(NativeSessionEventLog::append_events(self, ws, id, events, wake, append))
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        Box::pin(NativeSessionEventLog::append_events(self, ws, id, events, wake))
     }
     fn update_processed_at<'a>(
         &'a self,
