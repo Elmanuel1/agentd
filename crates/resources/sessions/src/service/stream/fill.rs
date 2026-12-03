@@ -15,9 +15,6 @@ const PAGE: usize = 1000;
 const MARGIN: Duration = Duration::from_secs(5);
 
 impl Follow {
-    /// Send the session's events processed since [`MARGIN`] before the last
-    /// one sent (since the stream opened, when none was) that were not sent,
-    /// oldest first; then stand where the live stream stood before the read.
     pub(super) async fn fill(&mut self) -> Next {
         // Read first: every entry up to it is in the log the fill reads.
         let mark = match self.live.mark(&self.ws, &self.id).await {

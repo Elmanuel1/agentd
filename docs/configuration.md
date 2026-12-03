@@ -793,8 +793,9 @@ records up to 32 MiB (`max.message.bytes=33554432`, the brokers' `message.max.by
 properties file sets Debezium's `max.request.size`), and a larger one stops Debezium and so the whole feed. It
 keeps records an hour (`retention.ms=3600000`): a stream opened later starts after the latest entry anyway.
 Valkey holds, for each session with an event in the last 5 minutes, up to about 100 of its events: size its
-memory for those sessions times 100 times the average event, with `maxmemory-policy volatile-lru`: a live stream
-Valkey evicts is read from Postgres, where `noeviction` would refuse the feed's appends and stall the feed.
+memory for those sessions times 100 times the average event, with `maxmemory-policy noeviction`: an eviction policy
+could also evict the feed's leases and the model budget's counters. A full Valkey refuses the feed's appends, and
+the feed stalls until memory frees; alarm on `used_memory` above 80% of `maxmemory`.
 
 ## Webhooks
 

@@ -57,7 +57,8 @@ A `self_hosted` environment's tools run on the customer's worker (`ant beta:work
 | `db.client.connection.pending_requests` | above 0 for 5 minutes | the pool is saturated: raise `AGENTD_DB_POOL_SIZE` or add replicas within the database's connection limit |
 | Slot, Debezium health, feed backlog | as `configuration.md`'s change feed section says | the change feed stalls: schedules, webhooks and open event streams wait until it moves again |
 | `agentd.stream.delivery_lag` p99 | above 1 s for 10 minutes | events reach open streams late: check the feed backlog and Debezium health first, then Valkey's latency |
-| `agentd.stream.fills` with source `postgres` | above 1 a second across replicas for 15 minutes | tails read Postgres for what their live streams no longer hold: Valkey evicts keys (check its `maxmemory` and `evicted_keys`), or the feed stalled past the live streams' 5 minutes |
+| `agentd.stream.fills` with source `postgres` | above 1 a second across replicas for 15 minutes | tails read Postgres for what their live streams no longer hold: the feed stalled past the live streams' 5 minutes, or a session outran its 100 kept entries |
+| Valkey `used_memory` | above 80% of `maxmemory` | a full Valkey refuses the feed's appends and the feed stalls: add memory as `configuration.md`'s "Live streams" sizes it |
 | `agentd.feed.slot.lost` | 1, or absent from every replica for 5 minutes | the slot is invalidated (`wal_status = 'lost'`) and the feed has a gap: follow `history.md` ("After a lost slot"). A slot that does not exist yet, on a new deployment, is no gap only if nothing committed before Debezium Server first made it. Absent: no replica can read the slot |
 | `webhook_deliveries` rows with `dropped_at` set | any for a configured endpoint | an endpoint refused three attempts: check the endpoint and its secret |
 | `agentd.retention.last_success` | older than 15 minutes while retention is set | retention stopped: read its `warn` lines |

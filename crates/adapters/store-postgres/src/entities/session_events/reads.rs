@@ -9,6 +9,7 @@ use diesel_async::RunQueryDsl;
 use shared::{Pagination, Timestamp, WorkspaceId};
 
 use super::PgSessionEventLog;
+use super::rows::MaybeDoc;
 use crate::schema::sessions;
 use crate::{DocRow, diesel_be, parse_doc, pool_be};
 
@@ -110,13 +111,15 @@ impl NativeSessionEventReads for PgSessionEventLog {
         skip: usize,
         limit: usize,
     ) -> Result<Vec<Event>, StoreError> {
-        self.require_session(ws, id).await?;
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
-        let processed = "(doc->>'processed_at')::timestamptz";
-        let rows: Vec<DocRow> = diesel::sql_query(format!(
-            "SELECT doc FROM session_events
-             WHERE workspace_id = $1 AND session_id = $2 AND {processed} >= $3
-             ORDER BY {processed}, xid, seq
+        let processed = "(e.doc->>'processed_at')::timestamptz";
+        // The session's row joins in, so a session that is gone reads no row at all.
+        let rows: Vec<MaybeDoc> = diesel::sql_query(format!(
+            "SELECT e.doc FROM sessions s
+             LEFT JOIN session_events e
+               ON e.workspace_id = s.workspace_id AND e.session_id = s.session_id AND {processed} >= $3
+             WHERE s.workspace_id = $1 AND s.session_id = $2
+             ORDER BY {processed}, e.xid, e.seq
              LIMIT $4 OFFSET $5"
         ))
         .bind::<Text, _>(ws.as_str())
@@ -127,6 +130,9 @@ impl NativeSessionEventReads for PgSessionEventLog {
         .load(&mut conn)
         .await
         .map_err(diesel_be)?;
-        rows.into_iter().map(|r| parse_doc(r.doc)).collect()
+        if rows.is_empty() && skip == 0 {
+            return Err(StoreError::NotFound);
+        }
+        rows.into_iter().filter_map(|r| r.doc).map(parse_doc).collect()
     }
 }

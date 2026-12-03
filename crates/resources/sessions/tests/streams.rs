@@ -21,7 +21,7 @@ use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData};
 use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
 use parking_lot::Mutex;
 use sessions::events::{AgentEvent, Event, EventId, EventPayload, SessionEvent};
-use sessions::live::{LiveEntry, LiveItem, LiveStreams, LocalLive, Mark, NativeLiveStreams, Notice};
+use sessions::live::{LiveEntry, LiveItem, LiveStreams, Mark, NativeLiveStreams, Notice, new_epoch, whole};
 use sessions::signals::LocalSignals;
 use sessions::store::{
     AnswerCheck, DatabaseLoad, EventFilter, NativeSessionEventLog, NativeSessionEventReads,
@@ -169,49 +169,98 @@ impl DatabaseLoad for Quiet {
     }
 }
 
-/// The process's live streams, whose `mark` fails while `down` is set; it
-/// counts the sessions listened to.
-#[derive(Default)]
-struct Flaky {
-    local: LocalLive,
+/// The rig's one session's live stream: a test appends to it unheard, trims
+/// it or expires it; `listen` fails while `deaf` is set and `mark` while
+/// `down` is; it counts the tails listening.
+struct TestLive {
+    kept: Mutex<Option<Kept>>,
+    notices: broadcast::Sender<Notice>,
+    deaf: AtomicBool,
     down: AtomicBool,
     listening: Mutex<i64>,
 }
 
-impl NativeLiveStreams for Flaky {
-    async fn append(&self, ws: &WorkspaceId, id: &SessionId, items: &[LiveItem]) -> Result<(), BackendError> {
-        NativeLiveStreams::append(&self.local, ws, id, items).await
+struct Kept {
+    epoch: String,
+    top: u64,
+    entries: VecDeque<LiveEntry>,
+}
+
+impl Default for TestLive {
+    fn default() -> Self {
+        Self {
+            kept: Mutex::default(),
+            notices: broadcast::channel(64).0,
+            deaf: AtomicBool::default(),
+            down: AtomicBool::default(),
+            listening: Mutex::default(),
+        }
+    }
+}
+
+impl TestLive {
+    fn keep(&self, id: &SessionId, items: &[LiveItem]) -> Notice {
+        let mut kept = self.kept.lock();
+        let kept = kept.get_or_insert_with(|| Kept { epoch: new_epoch(), top: 0, entries: VecDeque::new() });
+        let mut added = Vec::new();
+        for item in items {
+            kept.top += 1;
+            added.push(LiveEntry { n: kept.top, item: item.clone() });
+        }
+        kept.entries.extend(added.iter().cloned());
+        Notice::Appended { session: id.clone(), epoch: kept.epoch.clone(), entries: added.into() }
+    }
+
+    /// Keep only the latest `n` entries, as a trimmed key.
+    fn trim(&self, n: usize) {
+        if let Some(kept) = self.kept.lock().as_mut() {
+            let drop = kept.entries.len().saturating_sub(n);
+            kept.entries.drain(..drop);
+        }
+    }
+}
+
+impl NativeLiveStreams for TestLive {
+    async fn append(&self, _: &WorkspaceId, id: &SessionId, items: &[LiveItem]) -> Result<(), BackendError> {
+        let notice = self.keep(id, items);
+        let _ = self.notices.send(notice);
+        Ok(())
     }
     async fn listen(&self, _: &WorkspaceId, _: &SessionId) -> Result<(), BackendError> {
+        if self.deaf.load(Ordering::SeqCst) {
+            return Err(BackendError::new(std::io::Error::other("deaf")));
+        }
         *self.listening.lock() += 1;
         Ok(())
     }
     fn unlisten(&self, _: &WorkspaceId, _: &SessionId) {
         *self.listening.lock() -= 1;
     }
-    async fn mark(&self, ws: &WorkspaceId, id: &SessionId) -> Result<Option<Mark>, BackendError> {
+    async fn mark(&self, _: &WorkspaceId, _: &SessionId) -> Result<Option<Mark>, BackendError> {
         if self.down.load(Ordering::SeqCst) {
             return Err(BackendError::new(std::io::Error::other("down")));
         }
-        NativeLiveStreams::mark(&self.local, ws, id).await
+        Ok(self.kept.lock().as_ref().map(|k| Mark { epoch: k.epoch.clone(), top: k.top }))
     }
     async fn history(
         &self,
-        ws: &WorkspaceId,
-        id: &SessionId,
+        _: &WorkspaceId,
+        _: &SessionId,
         epoch: &str,
         after: u64,
     ) -> Result<Option<Vec<LiveEntry>>, BackendError> {
-        NativeLiveStreams::history(&self.local, ws, id, epoch, after).await
+        let kept = self.kept.lock();
+        let Some(kept) = kept.as_ref().filter(|k| k.epoch == epoch) else { return Ok(None) };
+        Ok(whole(kept.entries.iter().filter(|e| e.n > after).cloned().collect(), after))
     }
     fn notices(&self) -> broadcast::Receiver<Notice> {
-        NativeLiveStreams::notices(&self.local)
+        self.notices.subscribe()
     }
 }
 
 struct Rig {
     log: Arc<Filled>,
-    live: Arc<Flaky>,
+    live: Arc<TestLive>,
     session: sessions::Session,
     ctx: AuthContext,
     service: SessionsService,
@@ -223,11 +272,11 @@ fn rig(archived: bool) -> Rig {
     let mut session: sessions::Session =
         serde_json::from_str(include_str!("../../../../conformance/fixtures/session.create.json")).unwrap();
     session.archived_at = archived.then(Timestamp::now);
-    let (log, flaky) = (Arc::new(Filled::default()), Arc::new(Flaky::default()));
+    let (log, test_live) = (Arc::new(Filled::default()), Arc::new(TestLive::default()));
     let metric_out = InMemoryMetricExporter::default();
     let meters =
         SdkMeterProvider::builder().with_reader(PeriodicReader::builder(metric_out.clone()).build()).build();
-    let live: Arc<dyn LiveStreams> = flaky.clone();
+    let live: Arc<dyn LiveStreams> = test_live.clone();
     let streams =
         Streams::new(live, Arc::new(LocalSignals::default()), Arc::new(Quiet), &meters.meter("test"));
     let service = SessionsService::new(
@@ -242,7 +291,7 @@ fn rig(archived: bool) -> Rig {
         workspace: WorkspaceId::new("wrkspc_t"),
         api_key_id: "k".into(),
     };
-    Rig { log, live: flaky, session, ctx, service, meters, metric_out }
+    Rig { log, live: test_live, session, ctx, service, meters, metric_out }
 }
 
 impl Rig {
@@ -259,11 +308,11 @@ impl Rig {
 
     /// Append as the change feed does, the push lost on the way here.
     fn unheard(&self, items: &[LiveItem]) {
-        self.live.local.append_unheard(&self.ctx.workspace, &self.session.id, items);
+        self.live.keep(&self.session.id, items);
     }
 
     fn expire(&self) {
-        self.live.local.expire(&self.ctx.workspace, &self.session.id);
+        *self.live.kept.lock() = None;
     }
 
     /// The fills counted from `source`.
@@ -386,7 +435,7 @@ async fn a_reconnect_reads_the_history() {
     rig.append(&[entry(&first)]).await;
     assert_eq!(next(&mut sub).await.unwrap(), first);
     rig.unheard(&[entry(&missed)]);
-    rig.live.local.miss(None);
+    let _ = rig.live.notices.send(Notice::Missed(None));
     assert_eq!(next(&mut sub).await.unwrap(), missed);
 }
 
@@ -399,7 +448,7 @@ async fn a_trimmed_history_fills_from_the_log_each_event_once() {
     rig.append(&[entry(&one)]).await;
     assert_eq!(next(&mut sub).await.unwrap(), one);
     rig.unheard(&[entry(&two), entry(&three)]);
-    rig.live.local.trim(&rig.ctx.workspace, &rig.session.id, 1);
+    rig.live.trim(1);
     rig.log.pages.lock().push_back(Ok(vec![one.clone(), two.clone(), three.clone(), four.clone()]));
     rig.append(&[entry(&four)]).await;
     for e in [&two, &three, &four] {
@@ -523,4 +572,49 @@ async fn a_sent_event_records_its_delivery_lag() {
     rig.append(&[entry(&e)]).await;
     assert_eq!(next(&mut sub).await.unwrap(), e);
     assert_eq!(rig.lags(), 1);
+}
+
+#[tokio::test]
+async fn a_fill_reads_the_next_page_after_a_full_one() {
+    // LS-7: pages of 1000.
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let one = agent();
+    rig.append(&[entry(&one)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), one);
+    rig.expire();
+    let (full, last): (Vec<Event>, Event) = ((0..1000).map(|_| agent()).collect(), agent());
+    rig.log.pages.lock().extend([Ok(full.clone()), Ok(vec![last.clone()])]);
+    rig.append(&[entry(&last)]).await;
+    for e in full.iter().chain([&last]) {
+        assert_eq!(&next(&mut sub).await.unwrap(), e);
+    }
+    let since = one.processed_at.unwrap().earlier_by(Duration::from_secs(5));
+    assert_eq!(*rig.log.asked.lock(), [(since, 0), (since, 1000)]);
+}
+
+#[tokio::test]
+async fn a_resubscribe_before_any_entry_reads_the_history_from_its_start() {
+    // LS-6: the stream had no key when it opened.
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let missed = agent();
+    rig.unheard(&[entry(&missed)]);
+    let _ = rig.live.notices.send(Notice::Missed(None));
+    assert_eq!(next(&mut sub).await.unwrap(), missed);
+    assert!(rig.log.asked.lock().is_empty());
+}
+
+#[tokio::test]
+async fn a_failed_listen_refuses_the_stream_and_the_next_one_starts_its_own_tail() {
+    let rig = rig(false);
+    rig.live.deaf.store(true, Ordering::SeqCst);
+    let err = rig.service.subscribe(&rig.ctx, rig.session.id.as_str(), None).await.unwrap_err();
+    assert_eq!((err.status, err.error_type, err.message.as_str()), (500, ErrorType::Api, "deaf"));
+    assert_eq!(*rig.live.listening.lock(), 0);
+    rig.live.deaf.store(false, Ordering::SeqCst);
+    let mut sub = rig.subscribe().await;
+    let e = agent();
+    rig.append(&[entry(&e)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), e);
 }

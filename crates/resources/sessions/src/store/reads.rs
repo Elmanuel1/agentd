@@ -31,7 +31,8 @@ pub trait SessionEventReads: Send + Sync {
         page: &'a Pagination,
     ) -> BoxFuture<'a, Result<Vec<Event>, StoreError>>;
     /// Up to `limit` events processed at or after `since`, past the first
-    /// `skip`, oldest processed first; `NotFound` once the session is gone.
+    /// `skip`, oldest processed first; `NotFound` on the first page (`skip` 0)
+    /// once the session is gone, an empty page on a later one.
     fn processed_since<'a>(
         &'a self,
         ws: &'a WorkspaceId,

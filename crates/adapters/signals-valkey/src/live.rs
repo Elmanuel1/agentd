@@ -21,7 +21,6 @@ const TTL: Duration = Duration::from_secs(300);
 /// The longest a stream waits to subscribe, or to read where its live stream stands.
 const WAIT: Duration = Duration::from_secs(2);
 
-/// [`LiveStreams`](sessions::live::LiveStreams) over Valkey.
 #[derive(Clone)]
 pub struct ValkeyLive {
     shared: valkey::Shared,
@@ -157,7 +156,6 @@ fn channel(ws: &WorkspaceId, id: &SessionId) -> String {
     format!("{PREFIX}{{{}:{id}}}", ws.as_str())
 }
 
-/// The session a channel names.
 fn session_of(channel: &str) -> Option<SessionId> {
     let tag = channel.strip_prefix(PREFIX)?.strip_prefix('{')?.strip_suffix('}')?;
     SessionId::parse(tag.rsplit_once(':')?.1).ok()
@@ -173,7 +171,11 @@ fn notice(heard: Heard) -> Option<Notice> {
         Heard::Message { channel, payload } => {
             let session = session_of(&channel)?;
             let pushed: Pushed = serde_json::from_str(&payload)
-                .inspect_err(|e| tracing::warn!(error = %e, "live: a pushed entry does not decode"))
+                // The error's text may quote event content: log where it failed, not what.
+                .inspect_err(|e| {
+                    let (category, line, column) = (e.classify(), e.line(), e.column());
+                    tracing::warn!(?category, line, column, "live: a pushed entry does not decode");
+                })
                 .ok()?;
             Some(Notice::Appended { session, epoch: pushed.epoch, entries: pushed.entries.into() })
         }

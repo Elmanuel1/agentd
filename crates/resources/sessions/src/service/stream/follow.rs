@@ -15,7 +15,6 @@ use crate::live::{LiveEntry, LiveItem, LiveStreams, Mark, Notice};
 use crate::store::SessionEventLog;
 use crate::types::SessionId;
 
-/// One session's tail on this replica.
 pub(super) struct Follow {
     pub(super) events: Arc<dyn SessionEventLog>,
     pub(super) live: Arc<dyn LiveStreams>,

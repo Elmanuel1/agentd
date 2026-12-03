@@ -4,19 +4,21 @@
 //! connection that follows the slots and resubscribes by itself. Either way a
 //! subscription that may have missed messages is reported.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::Duration;
 
 use futures::{FutureExt, StreamExt};
-use redis::{Client, ErrorKind, PushKind, RedisError, RedisResult};
+use redis::{Client, ErrorKind, RedisError, RedisResult};
 use tokio::sync::{mpsc, oneshot};
 
-use super::{Node, Valkey, cluster_builder};
+use super::{Node, Valkey};
+
+mod cluster;
+use cluster::cluster;
 
 /// How long the subscriber waits before connecting again.
 const RECONNECT: Duration = Duration::from_secs(1);
 
-/// What the subscriber hears.
 pub(crate) enum Heard {
     /// A message on `channel`.
     Message { channel: String, payload: String },
@@ -24,7 +26,6 @@ pub(crate) enum Heard {
     Missed(Option<String>),
 }
 
-/// Where the subscriber hands what it hears.
 pub(crate) type Hear = Box<dyn Fn(Heard) + Send + Sync>;
 
 enum Command {
@@ -122,7 +123,12 @@ async fn subscribed(
                     if subscribed.is_err() {
                         last(channels, &channel);
                     }
-                    let _ = done.send(subscribed);
+                    // A caller that stopped waiting is not listening.
+                    if let Err(Ok(())) = done.send(subscribed)
+                        && last(channels, &channel)
+                    {
+                        sink.unsubscribe(&channel).await?;
+                    }
                 }
                 Some(Command::Unlisten(channel)) => {
                     if last(channels, &channel) {
@@ -134,70 +140,6 @@ async fn subscribed(
                 let message = message.ok_or_else(|| RedisError::from((ErrorKind::Io, "the subscription ended")))?;
                 if let Ok(payload) = message.get_payload::<String>() {
                     hear(Heard::Message { channel: message.get_channel_name().to_owned(), payload });
-                }
-            }
-        }
-    }
-}
-
-async fn cluster(valkey: Valkey, mut commands: Commands, hear: Hear) {
-    let (pushes_tx, mut pushes) = mpsc::unbounded_channel();
-    let client = match cluster_builder(&valkey.url, &valkey.root_cert).push_sender(pushes_tx).build() {
-        Ok(client) => client,
-        Err(e) => {
-            tracing::error!(error = %e, "live: could not make the cluster subscriber");
-            return;
-        }
-    };
-    let mut conn = loop {
-        match client.get_async_connection().await {
-            Ok(conn) => break conn,
-            Err(e) => {
-                tracing::warn!(error = %e, "live: could not connect the cluster subscriber; trying again")
-            }
-        }
-        tokio::time::sleep(RECONNECT).await;
-    };
-    // Channels this replica asked for and Valkey has not confirmed: any other
-    // confirmation is the connection resubscribing after a move or a drop.
-    let (mut asked, mut channels) = (HashSet::new(), Channels::new());
-    loop {
-        tokio::select! {
-            command = commands.recv() => match command {
-                None => return,
-                Some(Command::Listen(channel, done)) if !first(&mut channels, &channel) => {
-                    let _ = done.send(Ok(()));
-                }
-                Some(Command::Listen(channel, done)) => {
-                    asked.insert(channel.clone());
-                    let subscribed = conn.ssubscribe(&channel).await;
-                    if subscribed.is_err() {
-                        asked.remove(&channel);
-                        last(&mut channels, &channel);
-                    }
-                    let _ = done.send(subscribed);
-                }
-                Some(Command::Unlisten(channel)) => {
-                    if last(&mut channels, &channel)
-                        && let Err(e) = conn.sunsubscribe(&channel).await
-                    {
-                        tracing::warn!(error = %e, "live: could not unsubscribe a session's channel");
-                    }
-                }
-            },
-            Some(push) = pushes.recv() => {
-                let text = |i: usize| push.data.get(i).and_then(|v| redis::from_redis_value_ref::<String>(v).ok());
-                match (&push.kind, text(0)) {
-                    (PushKind::SMessage, Some(channel)) => {
-                        if let Some(payload) = text(1) {
-                            hear(Heard::Message { channel, payload });
-                        }
-                    }
-                    (PushKind::SSubscribe, Some(channel)) if !asked.remove(&channel) => {
-                        hear(Heard::Missed(Some(channel)));
-                    }
-                    (PushKind::Disconnection, _) => hear(Heard::Missed(None)),
-                    _ => {}
                 }
             }
         }

@@ -71,14 +71,19 @@ pub trait LiveStreams: Send + Sync {
         id: &'a SessionId,
         items: &'a [LiveItem],
     ) -> BoxFuture<'a, Result<(), BackendError>>;
-    /// Hear the session's entries from now on; where its live stream stands, `None` while it has no key.
+    /// Hear the session's entries from now on; done once the subscription is confirmed.
     fn listen<'a>(
         &'a self,
         ws: &'a WorkspaceId,
         id: &'a SessionId,
-    ) -> BoxFuture<'a, Result<Option<Mark>, BackendError>>;
-    /// Stop hearing the session's entries.
+    ) -> BoxFuture<'a, Result<(), BackendError>>;
     fn unlisten(&self, ws: &WorkspaceId, id: &SessionId);
+    /// Where the session's live stream stands; `None` while it has no key.
+    fn mark<'a>(
+        &'a self,
+        ws: &'a WorkspaceId,
+        id: &'a SessionId,
+    ) -> BoxFuture<'a, Result<Option<Mark>, BackendError>>;
     /// The session's entries after number `after` of `epoch`; `None` once the
     /// live stream no longer holds them all or started another epoch.
     fn history<'a>(

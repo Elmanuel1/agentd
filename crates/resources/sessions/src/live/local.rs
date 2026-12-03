@@ -31,29 +31,6 @@ impl Default for LocalLive {
 }
 
 impl LocalLive {
-    /// Forget the session's live stream, as an expired key: its next append starts another epoch.
-    pub fn expire(&self, ws: &WorkspaceId, id: &SessionId) {
-        self.kept.lock().remove(&(ws.clone(), id.clone()));
-    }
-
-    /// Keep only the session's latest `n` entries, as a trimmed key.
-    pub fn trim(&self, ws: &WorkspaceId, id: &SessionId, n: usize) {
-        if let Some(kept) = self.kept.lock().get_mut(&(ws.clone(), id.clone())) {
-            let drop = kept.entries.len().saturating_sub(n);
-            kept.entries.drain(..drop);
-        }
-    }
-
-    /// Tell this replica's listeners they may have missed entries.
-    pub fn miss(&self, id: Option<SessionId>) {
-        let _ = self.notices.send(Notice::Missed(id));
-    }
-
-    /// Append `items` without pushing them, as a push this replica missed.
-    pub fn append_unheard(&self, ws: &WorkspaceId, id: &SessionId, items: &[LiveItem]) {
-        self.keep(ws, id, items);
-    }
-
     fn keep(&self, ws: &WorkspaceId, id: &SessionId, items: &[LiveItem]) -> Notice {
         let mut map = self.kept.lock();
         let kept = map.entry((ws.clone(), id.clone())).or_insert_with(|| Kept {
