@@ -2,7 +2,8 @@
 
 AGENTD_BASE_URL (default http://127.0.0.1:8080) names the server,
 AGENTD_TEST_KEY a workspace key it accepts and AGENTD_TEST_ADMIN_KEY an admin
-key for the same organization. The `worker` fixture serves a `self_hosted`
+key for the same organization. AGENTD_TEST_MODEL (default claude-sonnet-5-5)
+is the model of the agent whose session must answer a turn. The `worker` fixture serves a `self_hosted`
 environment with the official worker (`ant beta:worker poll`), its environment
 key made with `agentd environment-keys create` (AGENTD_BIN, default `agentd`)
 for AGENTD_TEST_ORG and AGENTD_TEST_WORKSPACE.
