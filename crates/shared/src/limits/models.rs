@@ -29,6 +29,12 @@ impl ModelCatalog {
     #[must_use]
     pub fn default_catalog() -> Self {
         Self::new([
+            "claude-fable-5-2",
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+            "claude-fable-5-1",
+            "claude-opus-5",
             "claude-fable-5",
             "claude-sonnet-5",
             "claude-opus-4-8",
@@ -65,5 +71,6 @@ mod tests {
         let e = validate_model_supported("gpt-4", &cat).unwrap_err();
         assert_eq!(e.message, "`model.id`: model \"gpt-4\": model is not supported");
         assert!(validate_model_supported("claude-sonnet-4-6", &cat).is_ok());
+        assert!(validate_model_supported("claude-sonnet-5-5", &cat).is_ok());
     }
 }

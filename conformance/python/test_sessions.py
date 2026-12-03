@@ -21,7 +21,7 @@ def user_events(page) -> list[str]:
 
 @pytest.fixture
 def setup(client: anthropic.Anthropic):
-    agent = client.beta.agents.create(name=name("sdk-sess-agent"), model="claude-sonnet-4-6")
+    agent = client.beta.agents.create(name=name("sdk-sess-agent"), model="claude-sonnet-5-5")
     env = client.beta.environments.create(name=name("sdk-sess-env"))
     return agent, env
 
