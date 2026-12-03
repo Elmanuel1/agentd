@@ -34,7 +34,10 @@ impl Follow {
         loop {
             let page = match self.events.processed_since(&self.ws, &self.id, since, skip, PAGE).await {
                 Ok(page) => page,
-                Err(StoreError::NotFound) => return self.deleted(),
+                Err(StoreError::NotFound) => {
+                    self.failed = false;
+                    return self.deleted();
+                }
                 Err(e) => {
                     tracing::warn!(session = %self.id, error = %e, "sessions: could not fill a stream from the log");
                     self.failed = true;

@@ -170,8 +170,8 @@ impl DatabaseLoad for Quiet {
 }
 
 /// The rig's one session's live stream: a test appends to it unheard, trims
-/// it or expires it; `listen` fails while `deaf` is set and `mark` while
-/// `down` is; it counts the tails listening; a history read counts itself in
+/// it or expires it; `listen` fails while `deaf` is set, `mark` and `history`
+/// while `down` is; it counts the tails listening; a history read counts itself in
 /// `reading`, then waits while a test holds `held`, returning what it read first.
 struct TestLive {
     kept: Mutex<Option<Kept>>,
@@ -254,6 +254,9 @@ impl NativeLiveStreams for TestLive {
         epoch: &str,
         after: u64,
     ) -> Result<Option<Vec<LiveEntry>>, BackendError> {
+        if self.down.load(Ordering::SeqCst) {
+            return Err(BackendError::new(std::io::Error::other("down")));
+        }
         let read = {
             let kept = self.kept.lock();
             let Some(kept) = kept.as_ref().filter(|k| k.epoch == epoch) else { return Ok(None) };
@@ -379,6 +382,11 @@ const SOON: Duration = Duration::from_secs(2);
 
 async fn next(sub: &mut Subscription) -> Result<Event, RecvError> {
     tokio::time::timeout(SOON, sub.recv()).await.expect("an event or the end in time")
+}
+
+/// The next event, within the tail's first retry after a failed read.
+async fn retried(sub: &mut Subscription) -> Result<Event, RecvError> {
+    tokio::time::timeout(Duration::from_secs(4), sub.recv()).await.expect("read again in time")
 }
 
 async fn quiet(sub: &mut Subscription) -> bool {
@@ -674,8 +682,7 @@ async fn a_failed_fill_is_read_again_with_no_notice() {
     let last = agent();
     rig.log.pages.lock().extend([Err(store_down()), Ok(vec![last.clone()])]);
     rig.append(&[entry(&last)]).await;
-    let again = tokio::time::timeout(Duration::from_secs(4), sub.recv()).await.expect("read again in time");
-    assert_eq!(again.unwrap(), last);
+    assert_eq!(retried(&mut sub).await.unwrap(), last);
     assert_eq!(rig.log.asked.lock().len(), 2);
 }
 
@@ -687,8 +694,7 @@ async fn an_archived_stream_ends_once_its_failed_fill_is_read_again() {
     let last = agent();
     rig.log.pages.lock().extend([Err(store_down()), Ok(vec![last.clone()])]);
     rig.append(&[LiveItem::Archived]).await;
-    let again = tokio::time::timeout(Duration::from_secs(4), sub.recv()).await.expect("read again in time");
-    assert_eq!(again.unwrap(), last);
+    assert_eq!(retried(&mut sub).await.unwrap(), last);
     assert!(matches!(next(&mut sub).await, Err(RecvError::Closed)));
 }
 
@@ -770,4 +776,85 @@ async fn a_failed_listen_refuses_the_stream_and_the_next_one_starts_its_own_tail
     let e = agent();
     rig.append(&[entry(&e)]).await;
     assert_eq!(next(&mut sub).await.unwrap(), e);
+}
+
+#[tokio::test]
+async fn an_archived_end_whose_retried_fill_finds_the_session_gone_sends_session_deleted_once() {
+    // LS-8, LS-9
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    rig.log.pages.lock().extend([Err(store_down()), Err(StoreError::NotFound)]);
+    rig.append(&[LiveItem::Archived]).await;
+    let last = retried(&mut sub).await.unwrap();
+    assert!(matches!(last.payload, EventPayload::Session(SessionEvent::Deleted {})));
+    assert!(matches!(next(&mut sub).await, Err(RecvError::Closed)));
+    assert_eq!(rig.log.asked.lock().len(), 2, "no read after the session was gone");
+}
+
+#[tokio::test]
+async fn an_archived_end_in_a_new_epoch_whose_fill_fails_ends_once_the_fill_is_read_again() {
+    // LS-7, LS-8
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let one = agent();
+    rig.append(&[entry(&one)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), one);
+    rig.expire();
+    let last = agent();
+    rig.log.pages.lock().extend([Err(store_down()), Ok(vec![last.clone()])]);
+    rig.append(&[LiveItem::Archived]).await;
+    assert_eq!(retried(&mut sub).await.unwrap(), last);
+    assert!(matches!(next(&mut sub).await, Err(RecvError::Closed)));
+}
+
+#[tokio::test]
+async fn a_failed_history_read_is_read_again_with_no_notice() {
+    // LS-6
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let one = agent();
+    rig.append(&[entry(&one)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), one);
+    rig.live.down.store(true, Ordering::SeqCst);
+    let missed = agent();
+    rig.unheard(&[entry(&missed)]);
+    let _ = rig.live.notices.send(Notice::Missed(None));
+    assert!(quiet(&mut sub).await);
+    rig.live.down.store(false, Ordering::SeqCst);
+    assert_eq!(retried(&mut sub).await.unwrap(), missed);
+    assert!(rig.log.asked.lock().is_empty());
+}
+
+#[tokio::test]
+async fn a_failed_mark_is_read_again_with_no_notice() {
+    // LS-6: the stream had no key when it opened, so a catch-up reads the mark first.
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    rig.live.down.store(true, Ordering::SeqCst);
+    let missed = agent();
+    rig.unheard(&[entry(&missed)]);
+    let _ = rig.live.notices.send(Notice::Missed(None));
+    assert!(quiet(&mut sub).await);
+    rig.live.down.store(false, Ordering::SeqCst);
+    assert_eq!(retried(&mut sub).await.unwrap(), missed);
+}
+
+#[tokio::test]
+async fn an_archived_stream_whose_fill_keeps_failing_stops_when_its_last_stream_leaves() {
+    // LS-8
+    let rig = rig(false);
+    let sub = rig.subscribe().await;
+    rig.log.pages.lock().extend((0..10).map(|_| Err(store_down())));
+    rig.append(&[LiveItem::Archived]).await;
+    while rig.log.asked.lock().is_empty() {
+        tokio::task::yield_now().await;
+    }
+    drop(sub);
+    let stopped = async {
+        while *rig.live.listening.lock() != 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(4), stopped).await.expect("the tail stops after its next retry");
+    assert!(rig.log.asked.lock().len() < 10, "no retry after the last stream left");
 }

@@ -146,7 +146,13 @@ impl Follow {
                 // The fill sent what the log holds; an end among the entries still ends the stream.
                 for entry in entries {
                     match entry.item {
-                        LiveItem::Archived if self.ends_on_archive => return Next::End,
+                        // A failed fill is read again before the stream ends.
+                        LiveItem::Archived if self.ends_on_archive => {
+                            return match self.failed {
+                                true => Next::Archived,
+                                false => Next::End,
+                            };
+                        }
                         LiveItem::Deleted => return self.deleted(),
                         LiveItem::Event { .. } | LiveItem::Archived => {}
                     }

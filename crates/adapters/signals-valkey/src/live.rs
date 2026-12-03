@@ -70,7 +70,13 @@ impl NativeLiveStreams for ValkeyLive {
         call.arg(APPEND).arg(3).arg(&key).arg(format!("{key}:meta")).arg(format!("{key}:known"));
         call.arg(new_epoch()).arg(TTL.as_millis() as u64).arg(KEPT);
         for item in items {
-            call.arg(known_as(item)).arg(serde_json::to_string(item).map_err(BackendError::new)?);
+            // What the append knows the item by: a session has one archived end and one deleted end.
+            let known_as = match item {
+                LiveItem::Event { event, .. } => event.id.as_str(),
+                LiveItem::Archived => "archived",
+                LiveItem::Deleted => "deleted",
+            };
+            call.arg(known_as).arg(serde_json::to_string(item).map_err(BackendError::new)?);
         }
         let mut conn = self.shared.get().await.map_err(BackendError::new)?;
         let (epoch, numbers): (String, Vec<u64>) =
@@ -150,15 +156,6 @@ impl NativeLiveStreams for ValkeyLive {
 
     fn notices(&self) -> broadcast::Receiver<Notice> {
         self.notices.subscribe()
-    }
-}
-
-/// What an append knows an item by: a session has one archived end and one deleted end.
-fn known_as(item: &LiveItem) -> &str {
-    match item {
-        LiveItem::Event { event, .. } => event.id.as_str(),
-        LiveItem::Archived => "archived",
-        LiveItem::Deleted => "deleted",
     }
 }
 
