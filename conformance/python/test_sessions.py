@@ -14,8 +14,8 @@ def name(prefix: str) -> str:
 
 
 def user_events(page) -> list[str]:
-    # A server whose loop serves the agent's model starts a turn, and its
-    # status and span events interleave with the client's (ordered by processed_at).
+    # A user.message starts a turn whose status and span events interleave
+    # with the client's by processed_at, as soon as the loop takes it.
     return [e.type for e in page.data if e.type.startswith("user.")]
 
 
