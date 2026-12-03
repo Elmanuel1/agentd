@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use futures::FutureExt;
 use redis::AsyncCommands;
 use sessions::events::{Event, SessionEvent};
 use sessions::live::LiveItem;
@@ -137,9 +138,9 @@ async fn a_listen_nobody_waits_for_is_undone() {
         let ((ws, held), (_, abandoned)) = (session(), session());
         let (held_ch, abandoned_ch) = (channel(&ws, &held), channel(&ws, &abandoned));
         listener.listen(&held_ch).await.unwrap();
-        // Polled once, then dropped: each listen is sent and nobody waits for it.
+        // Polled once, then dropped: each listen is sent and nobody waits for its answer.
         for ch in [&held_ch, &abandoned_ch] {
-            let _ = tokio::time::timeout(Duration::ZERO, listener.listen(ch)).await;
+            assert!(listener.listen(ch).now_or_never().is_none());
         }
         // Commands run in order: once this one is done, so are the two before it.
         listener.listen(&channel(&ws, &SessionId::generate())).await.unwrap();
