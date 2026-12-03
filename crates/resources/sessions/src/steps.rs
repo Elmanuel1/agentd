@@ -9,7 +9,7 @@ use shared::WorkspaceId;
 use shared::ports::BoxFuture;
 use std::future::Future;
 
-use crate::events::{Event, EventId};
+use crate::events::{Event, EventId, EventPayload, SessionEvent};
 use crate::store::StoreError;
 use crate::types::{Session, SessionId, ThreadId};
 
@@ -54,10 +54,18 @@ pub struct StepWrite<'a> {
     pub engine: &'a [(EventId, serde_json::Value)],
     /// What it may change on the session's row; `None` reads no row.
     pub session: Option<&'a SessionChange<'a>>,
-    /// The webhook deliveries of a status change, when any endpoint is configured.
+    /// The webhook deliveries of a status change or a run's start, when any
+    /// endpoint is configured.
     pub deliveries: Option<&'a StatusDeliveries<'a>>,
     /// The threads the write gives a step to run, due at once.
     pub wake: &'a [ThreadId],
+}
+
+impl StepWrite<'_> {
+    /// It starts a run: it writes `session.status_running`.
+    pub fn starts_run(&self) -> bool {
+        self.events.iter().any(|e| matches!(e.payload, EventPayload::Session(SessionEvent::StatusRunning {})))
+    }
 }
 
 impl std::fmt::Debug for StepWrite<'_> {

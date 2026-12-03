@@ -47,21 +47,22 @@ pub(super) async fn land(
         };
     };
     let before = session.status;
-    if !change(&mut session) {
-        return Ok(());
+    if change(&mut session) {
+        session.updated_at = Timestamp::now();
+        let doc = serde_json::to_value(&session)
+            .map_err(|e| diesel::result::Error::SerializationError(e.into()))?;
+        diesel::sql_query(format!("UPDATE sessions SET status = $3, doc = $4 WHERE {KEY}"))
+            .bind::<Text, _>(ws.as_str())
+            .bind::<Text, _>(id.as_str())
+            .bind::<Text, _>(enum_str(&session.status))
+            .bind::<Jsonb, _>(doc)
+            .execute(c)
+            .await?;
     }
-    session.updated_at = Timestamp::now();
-    let doc =
-        serde_json::to_value(&session).map_err(|e| diesel::result::Error::SerializationError(e.into()))?;
-    diesel::sql_query(format!("UPDATE sessions SET status = $3, doc = $4 WHERE {KEY}"))
-        .bind::<Text, _>(ws.as_str())
-        .bind::<Text, _>(id.as_str())
-        .bind::<Text, _>(enum_str(&session.status))
-        .bind::<Jsonb, _>(doc)
-        .execute(c)
-        .await?;
-    match (session.status == before, write.deliveries) {
-        (false, Some(deliveries)) => status_changed(c, ws, id, |org| deliveries(org, session.status)).await,
+    // A session created with events is stored `running`: its first run
+    // starts with no change of status.
+    match (session.status != before || write.starts_run(), write.deliveries) {
+        (true, Some(deliveries)) => status_changed(c, ws, id, |org| deliveries(org, session.status)).await,
         _ => Ok(()),
     }
 }

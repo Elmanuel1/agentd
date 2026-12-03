@@ -1,4 +1,4 @@
-//! The session event log over live Postgres: ordered appends, appends into an empty log, stamps, the
+//! The session event log over live Postgres: ordered appends, a session inserted with its events, stamps, the
 //! stream's tail read, the session delete, the archive's lock order, retention, and the overload gate.
 //! Gated by `AGENTD_PG_TESTS=1` + `DATABASE_URL`.
 
@@ -14,8 +14,8 @@ use serde_json::json;
 use sessions::events::{Event, EventPayload, SessionEvent, StopReason, UserEvent};
 use sessions::retention::{ArchivedCursor, ArchivedSessions, Retention, RunLock};
 use sessions::store::{
-    Append, DatabaseLoad, Head, Pos, SessionEventLog, SessionEventReads, SessionReplace, SessionsStore,
-    StoreError, Tail, Wake,
+    DatabaseLoad, Head, Pos, SessionEventLog, SessionEventReads, SessionReplace, SessionsStore, StoreError,
+    Tail, Wake,
 };
 use sessions::types::{Session, SessionId, SessionStatus};
 use shared::{OrgId, Timestamp, WorkspaceId};
@@ -62,7 +62,7 @@ async fn session(store: &PgSessionsStore, ws: &WorkspaceId, archived_at: Option<
         serde_json::from_str(include_str!("../../../../conformance/fixtures/session.create.json")).unwrap();
     s.id = SessionId::generate();
     s.archived_at = archived_at;
-    store.insert(ws, s.clone()).await.unwrap();
+    store.insert(ws, s.clone(), &[]).await.unwrap();
     s
 }
 
@@ -95,9 +95,7 @@ async fn concurrent_appends_to_one_session_are_read_in_commit_order_each_once() 
                     let mut sent = Vec::new();
                     for _ in 0..20 {
                         let e = message();
-                        log.append_events(&ws, &id, std::slice::from_ref(&e), Wake::No, Append::Always)
-                            .await
-                            .unwrap();
+                        log.append_events(&ws, &id, std::slice::from_ref(&e), Wake::No).await.unwrap();
                         sent.push(e.id);
                     }
                     sent
@@ -131,42 +129,59 @@ async fn concurrent_appends_to_one_session_are_read_in_commit_order_each_once() 
 }
 
 #[tokio::test]
-async fn concurrent_appends_into_an_empty_log_land_once_and_none_into_a_log_with_events() {
+async fn a_session_inserted_with_events_lands_them_and_its_step_in_one_commit() {
+    // DS-20: an insert of a taken id lands none of its events.
     if !enabled() {
         return;
     }
-    let store = PgSessionsStore::new(backend().await);
-    let log = Arc::new(PgSessionEventLog::new(backend().await));
-    let ws = uniq_ws("first");
-    let s = session(&store, &ws, None).await;
-    let writers: Vec<_> = (0..8)
-        .map(|_| {
-            let (log, ws, id) = (log.clone(), ws.clone(), s.id.clone());
-            tokio::spawn(async move {
-                let sent = [message(), message()];
-                (
-                    log.append_events(&ws, &id, &sent, Wake::No, Append::IfEmpty).await.unwrap(),
-                    sent.map(|e| e.id),
-                )
-            })
-        })
-        .collect();
-    let mut landed = Vec::new();
-    for w in writers {
-        if let (true, ids) = w.await.unwrap() {
-            landed.push(ids.to_vec());
-        }
+    #[derive(diesel::QueryableByName)]
+    struct Count {
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        n: i64,
     }
-    assert_eq!(landed.len(), 1, "one append landed");
+    let pg = backend().await;
+    let store = PgSessionsStore::new(pg.clone());
+    let log = PgSessionEventLog::new(pg.clone());
+    let ws = uniq_ws("first");
+    let mut s: Session =
+        serde_json::from_str(include_str!("../../../../conformance/fixtures/session.create.json")).unwrap();
+    (s.id, s.status) = (SessionId::generate(), SessionStatus::Running);
+    let sent = [message(), message()];
+    store.insert(&ws, s.clone(), &sent).await.unwrap();
+    let again = store.insert(&ws, s.clone(), &[message()]).await;
+    assert!(matches!(again, Err(StoreError::Conflict)), "the id is taken: {again:?}");
     let logged: Vec<_> = log.events(&ws, &s.id).await.unwrap().into_iter().map(|e| e.id).collect();
-    assert_eq!(logged, landed[0], "its events, in order, once");
-    assert!(
-        !log.append_events(&ws, &s.id, &[message()], Wake::No, Append::IfEmpty).await.unwrap(),
-        "the log has events"
-    );
-    let missing = SessionId::generate();
-    let refused = log.append_events(&ws, &missing, &[message()], Wake::No, Append::IfEmpty).await;
-    assert!(matches!(refused, Err(StoreError::NotFound)), "no session, no events: {refused:?}");
+    assert_eq!(logged, sent.map(|e| e.id), "the first insert's events, in order, once");
+    assert_eq!(store.get(&ws, &s.id).await.unwrap().status, SessionStatus::Running);
+    let mut conn = pg.diesel.get().await.unwrap();
+    let steps: Count = diesel_async::RunQueryDsl::get_result(
+        diesel::sql_query(
+            "SELECT count(*) AS n FROM loop_steps WHERE workspace_id = $1 AND session_id = $2 AND thread_id = ''",
+        )
+        .bind::<diesel::sql_types::Text, _>(ws.as_str())
+        .bind::<diesel::sql_types::Text, _>(s.id.as_str()),
+        &mut *conn,
+    )
+    .await
+    .unwrap();
+    assert_eq!(steps.n, 1, "the session's step is due");
+
+    // The events insert after the row fails (two events with one id): the row rolls back with it.
+    let mut lost = s.clone();
+    lost.id = SessionId::generate();
+    let twice = message();
+    let failed = store.insert(&ws, lost.clone(), &[twice.clone(), twice]).await;
+    assert!(matches!(failed, Err(StoreError::Conflict)), "the event id is taken: {failed:?}");
+    assert!(matches!(store.get(&ws, &lost.id).await, Err(StoreError::NotFound)), "no session row");
+    let steps: Count = diesel_async::RunQueryDsl::get_result(
+        diesel::sql_query("SELECT count(*) AS n FROM loop_steps WHERE workspace_id = $1 AND session_id = $2")
+            .bind::<diesel::sql_types::Text, _>(ws.as_str())
+            .bind::<diesel::sql_types::Text, _>(lost.id.as_str()),
+        &mut *conn,
+    )
+    .await
+    .unwrap();
+    assert_eq!(steps.n, 0, "no step");
 }
 
 #[tokio::test]
@@ -181,15 +196,9 @@ async fn a_stamp_takes_only_the_unprocessed_events_it_names_once() {
     let ws = uniq_ws("stamp");
     let s = session(&store, &ws, None).await;
     let (a, b, unread, status) = (message(), message(), message(), idle());
-    log.append_events(
-        &ws,
-        &s.id,
-        &[a.clone(), b.clone(), status.clone(), unread.clone()],
-        Wake::No,
-        Append::Always,
-    )
-    .await
-    .unwrap();
+    log.append_events(&ws, &s.id, &[a.clone(), b.clone(), status.clone(), unread.clone()], Wake::No)
+        .await
+        .unwrap();
     let named = [a.id.clone(), b.id.clone(), status.id.clone()];
     let (t1, t2) = (now(), ago(-1));
     let (first, second) = tokio::join!(
@@ -225,9 +234,7 @@ async fn the_tail_reads_after_its_cursor_with_its_pending_events_until_the_sessi
         Some(Tail { archived: false, events: vec![] })
     );
     let (a, b, c) = (message(), message(), message());
-    log.append_events(&ws, &s.id, &[a.clone(), b.clone(), c.clone()], Wake::No, Append::Always)
-        .await
-        .unwrap();
+    log.append_events(&ws, &s.id, &[a.clone(), b.clone(), c.clone()], Wake::No).await.unwrap();
     let all = log.tail(&ws, &s.id, Pos::default(), &[], 10).await.unwrap().unwrap();
     let poss: Vec<Pos> = all.events.iter().map(|(pos, _)| *pos).collect();
     let seqs: Vec<i64> = poss.iter().map(|p| p.seq).collect();
@@ -237,7 +244,7 @@ async fn the_tail_reads_after_its_cursor_with_its_pending_events_until_the_sessi
     );
     assert_eq!(log.head(&ws, &s.id).await.unwrap(), Head { pos: poss[2], queued: seqs.clone() });
     log.update_processed_at(&ws, &s.id, std::slice::from_ref(&b.id), now()).await.unwrap();
-    log.append_events(&ws, &s.id, &[idle()], Wake::No, Append::Always).await.unwrap();
+    log.append_events(&ws, &s.id, &[idle()], Wake::No).await.unwrap();
     let head = log.head(&ws, &s.id).await.unwrap();
     assert_eq!(head.queued, vec![seqs[0], seqs[2]], "the client events still queued, not a status event");
     assert!(head.pos > poss[2]);
@@ -359,9 +366,9 @@ async fn deleting_logs_removes_each_named_session_s_events_and_no_other() {
     );
     let e = message();
     for s in [&one, &two, &kept] {
-        log.append_events(&ws, &s.id, &[message()], Wake::No, Append::Always).await.unwrap();
+        log.append_events(&ws, &s.id, &[message()], Wake::No).await.unwrap();
     }
-    log.append_events(&ws, &kept.id, std::slice::from_ref(&e), Wake::No, Append::Always).await.unwrap();
+    log.append_events(&ws, &kept.id, std::slice::from_ref(&e), Wake::No).await.unwrap();
     log.delete_events_of(&[(ws.clone(), one.id.clone()), (ws.clone(), two.id.clone())]).await.unwrap();
     assert_eq!(log.events(&ws, &one.id).await.unwrap(), vec![]);
     assert_eq!(log.events(&ws, &two.id).await.unwrap(), vec![]);
@@ -386,10 +393,7 @@ fn retention(pg: &PgBackend, days: u64) -> Retention {
 async fn archived(pg: &PgBackend, ws: &WorkspaceId, at: Timestamp) -> SessionId {
     let store = PgSessionsStore::new(pg.clone());
     let s = session(&store, ws, Some(at)).await;
-    PgSessionEventLog::new(pg.clone())
-        .append_events(ws, &s.id, &[message()], Wake::No, Append::Always)
-        .await
-        .unwrap();
+    PgSessionEventLog::new(pg.clone()).append_events(ws, &s.id, &[message()], Wake::No).await.unwrap();
     s.id
 }
 

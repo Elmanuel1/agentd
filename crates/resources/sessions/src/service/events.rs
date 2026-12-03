@@ -3,7 +3,7 @@ use shared::{ApiError, AuthContext, Pagination};
 
 use super::{SessionsService, map_store, parse_id};
 use crate::events::{Event, EventPayload, UserEvent};
-use crate::store::{Append, EventFilter, Wake};
+use crate::store::{EventFilter, Wake};
 use crate::types::{OutcomeId, Session};
 
 impl SessionsService {
@@ -21,28 +21,9 @@ impl SessionsService {
         if out.is_empty() {
             return Ok(out);
         }
-        let appended =
-            self.events.append_events(&ctx.workspace, &session.id, &out, Wake::Step, Append::Always);
-        appended.await.map_err(map_store)?;
+        self.events.append_events(&ctx.workspace, &session.id, &out, Wake::Step).await.map_err(map_store)?;
         self.publish(&ctx.workspace, &session.id).await;
         Ok(out)
-    }
-
-    pub(super) async fn send_initial(
-        &self,
-        ctx: &AuthContext,
-        session: &Session,
-        initial: &[EventPayload],
-    ) -> Result<(), ApiError> {
-        if initial.is_empty() || session.takes_events().is_err() {
-            return Ok(());
-        }
-        let (ws, id) = (&ctx.workspace, &session.id);
-        let events = queued(initial.to_vec());
-        if self.events.append_events(ws, id, &events, Wake::Step, Append::IfEmpty).await.map_err(map_store)? {
-            self.publish(ws, id).await;
-        }
-        Ok(())
     }
 
     pub(super) async fn sendable(
@@ -74,7 +55,7 @@ impl SessionsService {
     }
 }
 
-fn queued(payloads: Vec<EventPayload>) -> Vec<Event> {
+pub(super) fn queued(payloads: Vec<EventPayload>) -> Vec<Event> {
     // define_outcome gets its server-assigned outcome id on echo.
     let stamped = payloads.into_iter().map(|p| match p {
         EventPayload::User(UserEvent::DefineOutcome {

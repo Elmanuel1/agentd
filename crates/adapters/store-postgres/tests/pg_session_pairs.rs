@@ -53,7 +53,7 @@ async fn a_session_id_reads_its_workspace_and_environment() {
         serde_json::from_str(include_str!("../../../../conformance/fixtures/session.create.json")).unwrap();
     s.id = SessionId::generate();
     s.environment_id = format!("env_pairs{micros}");
-    PgSessionsStore::new(pg.clone()).insert(&ws, s.clone()).await.unwrap();
+    PgSessionsStore::new(pg.clone()).insert(&ws, s.clone(), &[]).await.unwrap();
 
     let mut conn = pg.diesel.get().await.unwrap();
     let pair: Pair = diesel::sql_query(

@@ -7,6 +7,8 @@
 mod common;
 #[path = "agent_loop/compact.rs"]
 mod compact;
+#[path = "agent_loop/created.rs"]
+mod created;
 #[path = "agent_loop/mcp.rs"]
 mod mcp;
 #[path = "agent_loop/outcome.rs"]
@@ -247,8 +249,13 @@ impl NativeSessionReplace for Unreadable {
 }
 
 impl NativeSessionsStore for Unreadable {
-    async fn insert(&self, ws: &WorkspaceId, s: Session) -> Result<(), StoreError> {
-        self.0.insert(ws, s).await
+    async fn insert(
+        &self,
+        ws: &WorkspaceId,
+        s: Session,
+        initial: &[sessions::Event],
+    ) -> Result<(), StoreError> {
+        self.0.insert(ws, s, initial).await
     }
 
     async fn get(&self, _: &WorkspaceId, _: &SessionId) -> Result<Session, StoreError> {

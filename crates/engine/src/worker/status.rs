@@ -1,5 +1,5 @@
 //! A thread's state as its lifecycle events in the log say it: working,
-//! mid-turn, or parked on what it waits for.
+//! mid-turn, or parked on what it waits for; and whether the session's run is open.
 
 use std::collections::HashSet;
 
@@ -17,6 +17,21 @@ fn status<'a>(log: &'a [Event], thread: &ThreadId) -> Option<Option<&'a StopReas
         EventPayload::Session(SessionEvent::ThreadStatusIdle { stop_reason, .. }) => Some(Some(stop_reason)),
         _ => None,
     })
+}
+
+/// The session's last status event in `log` is `session.status_running`: a
+/// run is under way. A session created with events is stored `running` before
+/// its first step writes the event.
+pub(super) fn run_open(log: &[Event]) -> bool {
+    log.iter().rev().find_map(|e| match &e.payload {
+        EventPayload::Session(SessionEvent::StatusRunning {}) => Some(true),
+        EventPayload::Session(
+            SessionEvent::StatusIdle { .. }
+            | SessionEvent::StatusRescheduled {}
+            | SessionEvent::StatusTerminated {},
+        ) => Some(false),
+        _ => None,
+    }) == Some(true)
 }
 
 /// How a thread's last turn stopped, while it is idle.
@@ -123,4 +138,24 @@ pub(super) fn arrived_for(thread: &Thread, read: &[Event], later: &[Event]) -> b
     let all: Vec<Event> = read.iter().cloned().chain(fresh.iter().cloned()).collect();
     let scope = (!thread.primary).then(|| thread.id.clone());
     thread_events(&all, scope.as_ref()).iter().any(|e| fresh.iter().any(|f| f.id == e.id))
+}
+
+#[cfg(test)]
+mod tests {
+    use sessions::events::{Event, SessionEvent, StopReason};
+
+    use super::run_open;
+
+    #[test]
+    fn a_run_is_open_from_session_status_running_until_the_session_s_next_status() {
+        let at = |payload: SessionEvent| Event::new(payload.into());
+        let running = || at(SessionEvent::StatusRunning {});
+        let thread = || at(SessionEvent::ThreadStatusRunning { agent_name: "a".into() });
+        let idle = || at(SessionEvent::StatusIdle { stop_reason: StopReason::EndTurn {} });
+        assert!(!run_open(&[]), "a session created running opens its run at its first step");
+        assert!(run_open(&[running(), thread()]));
+        assert!(!run_open(&[running(), thread(), idle()]));
+        assert!(run_open(&[running(), idle(), running()]));
+        assert!(!run_open(&[running(), at(SessionEvent::StatusRescheduled {})]));
+    }
 }

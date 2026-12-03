@@ -11,7 +11,7 @@ use shared::BackendError;
 
 use super::Loop;
 use super::settle::{quiet, round};
-use super::status::{busy, held, unfinished};
+use super::status::{busy, held, run_open, unfinished};
 use super::take::{Interrupt, Taken, cut_off};
 use super::team::Thread;
 use super::turn::{batch, opening, thread_idle};
@@ -61,7 +61,7 @@ impl Loop {
         let mut rest = answers;
         let (wake, end) = match due.is_empty() {
             false => {
-                if session.status != SessionStatus::Running {
+                if !run_open(log) {
                     running.push(primary.event(SessionEvent::StatusRunning {}));
                     session.status = SessionStatus::Running;
                 }
