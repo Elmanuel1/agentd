@@ -6,6 +6,8 @@ use std::sync::Arc;
 use aws_common::MskAuthToken;
 use changes_kafka::{KafkaChanges, KafkaClient};
 use opentelemetry::metrics::Meter;
+use sessions::live::LiveStreams;
+use sessions::live_feed::{LiveEnds, LiveEvents};
 use shared::ports::SchedulerPort;
 use shared::ports::changes::ChangeHandler;
 use shared::ports::fire::FireRegistry;
@@ -22,21 +24,27 @@ use crate::telemetry;
 const WEBHOOK_RETRY: std::time::Duration = std::time::Duration::from_secs(31);
 
 /// Start the feed `streams` selects, its handlers the schedule outbox (applying to
-/// `schedules`) and the webhook sender for `hooks`, with its slot's lag measured on `meter`.
+/// `schedules`), the webhook sender for `hooks` and the appends to `live`, with its
+/// slot's lag measured on `meter`.
 pub(crate) async fn start(
     streams: &StreamsConfig,
     valkey: &Valkey,
     pg: &PgBackend,
     schedules: Arc<dyn SchedulerPort>,
     hooks: Arc<Webhooks>,
+    live: Arc<dyn LiveStreams>,
     meter: &Meter,
 ) -> Result<ChangeFeed, BootError> {
     let feed = ChangeFeed::from_config(streams, valkey).await;
     let sender = WebhookSender::new(hooks, PgDeliveryMarks::new(pg.clone()), WEBHOOK_RETRY)
         .map_err(BootError::Signals)?;
     drop(telemetry::feed::watch(meter, pg.diesel.clone(), &streams.changes_slot));
-    let handlers: Vec<Arc<dyn ChangeHandler>> =
-        vec![Arc::new(ScheduleOutbox::new(schedules)), Arc::new(sender)];
+    let handlers: Vec<Arc<dyn ChangeHandler>> = vec![
+        Arc::new(ScheduleOutbox::new(schedules)),
+        Arc::new(sender),
+        Arc::new(LiveEvents(live.clone())),
+        Arc::new(LiveEnds(live)),
+    ];
     drop(feed.spawn(handlers));
     feed.trim_unread(&store_postgres::tracked_tables(pg).await?);
     Ok(feed)

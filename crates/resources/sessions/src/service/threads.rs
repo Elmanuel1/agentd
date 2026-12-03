@@ -63,7 +63,6 @@ impl SessionsService {
                 .append_events(ws, session, std::slice::from_ref(&ev), Wake::No)
                 .await
                 .map_err(map_store)?;
-            self.publish(ws, session).await;
         }
         self.thread(ctx, raw_id, tid).await
     }

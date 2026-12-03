@@ -1,5 +1,5 @@
-//! The session event log over live Postgres: ordered appends, a session inserted with its events, stamps, the
-//! stream's tail read, the session delete, the archive's lock order, retention, and the overload gate.
+//! The session event log over live Postgres: ordered appends, a session inserted with its events, stamps, a
+//! stream's fill read, the session delete, the archive's lock order, retention, and the overload gate.
 //! Gated by `AGENTD_PG_TESTS=1` + `DATABASE_URL`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
@@ -7,15 +7,13 @@
 mod org;
 
 use std::collections::{BTreeMap, HashSet};
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
 use sessions::events::{Event, EventPayload, SessionEvent, StopReason, UserEvent};
 use sessions::retention::{ArchivedCursor, ArchivedSessions, Retention, RunLock};
 use sessions::store::{
-    DatabaseLoad, Head, Pos, SessionEventLog, SessionEventReads, SessionReplace, SessionsStore, StoreError,
-    Tail, Wake,
+    DatabaseLoad, SessionEventLog, SessionEventReads, SessionReplace, SessionsStore, StoreError, Wake,
 };
 use sessions::types::{Session, SessionId, SessionStatus};
 use shared::{OrgId, Timestamp, WorkspaceId};
@@ -74,58 +72,6 @@ fn idle() -> Event {
     let mut e = Event::new(SessionEvent::StatusIdle { stop_reason: StopReason::EndTurn {} }.into());
     e.processed_at = Some(ago(5));
     e
-}
-
-#[tokio::test]
-async fn concurrent_appends_to_one_session_are_read_in_commit_order_each_once() {
-    // F-1: a tail reading by position while writers race never skips an
-    // event that commits late.
-    if !enabled() {
-        return;
-    }
-    let store = PgSessionsStore::new(backend().await);
-    let log = Arc::new(PgSessionEventLog::new(backend().await));
-    for _ in 0..5 {
-        let ws = uniq_ws("order");
-        let s = session(&store, &ws, None).await;
-        let writers: Vec<_> = (0..8)
-            .map(|_| {
-                let (log, ws, id) = (log.clone(), ws.clone(), s.id.clone());
-                tokio::spawn(async move {
-                    let mut sent = Vec::new();
-                    for _ in 0..20 {
-                        let e = message();
-                        log.append_events(&ws, &id, std::slice::from_ref(&e), Wake::No).await.unwrap();
-                        sent.push(e.id);
-                    }
-                    sent
-                })
-            })
-            .collect();
-        let (mut cursor, mut seen) = (Pos::default(), Vec::new());
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-        while seen.len() < 160 {
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "the tail skipped an event: {} of 160",
-                seen.len()
-            );
-            let read = log.tail(&ws, &s.id, cursor, &[], 1000).await.unwrap().unwrap();
-            for (pos, e) in read.events {
-                assert!(pos > cursor, "positions only grow");
-                cursor = pos;
-                seen.push(e.id);
-            }
-        }
-        let mut sent = HashSet::new();
-        for w in writers {
-            sent.extend(w.await.unwrap());
-        }
-        assert_eq!(seen.iter().cloned().collect::<HashSet<_>>(), sent, "every event, none skipped");
-        assert_eq!(seen.len(), 160, "each once");
-        let logged: Vec<_> = log.events(&ws, &s.id).await.unwrap().into_iter().map(|e| e.id).collect();
-        assert_eq!(seen, logged, "in the log's order");
-    }
 }
 
 #[tokio::test]
@@ -219,53 +165,30 @@ async fn a_stamp_takes_only_the_unprocessed_events_it_names_once() {
 }
 
 #[tokio::test]
-async fn the_tail_reads_after_its_cursor_with_its_pending_events_until_the_session_goes() {
-    // F-1, F-2, F-3: what a stream's tail reads.
+async fn a_fill_reads_the_events_processed_since_a_time_oldest_first_until_the_session_goes() {
+    // LS-7: what a stream's fill reads.
     if !enabled() {
         return;
     }
     let store = PgSessionsStore::new(backend().await);
     let log = PgSessionEventLog::new(backend().await);
-    let ws = uniq_ws("tail");
+    let ws = uniq_ws("since");
     let s = session(&store, &ws, None).await;
-    assert_eq!(log.head(&ws, &s.id).await.unwrap(), Head::default());
+    let processed = |seconds| Event { processed_at: Some(ago(seconds)), ..message() };
+    let (old, later, earlier, queued) = (processed(60), processed(2), processed(3), message());
+    let all = [old, later.clone(), earlier.clone(), queued];
+    log.append_events(&ws, &s.id, &all, Wake::No).await.unwrap();
     assert_eq!(
-        log.tail(&ws, &s.id, Pos::default(), &[], 10).await.unwrap(),
-        Some(Tail { archived: false, events: vec![] })
+        log.processed_since(&ws, &s.id, ago(10), 0, 10).await.unwrap(),
+        vec![earlier.clone(), later.clone()],
+        "by processed_at, none older, none queued"
     );
-    let (a, b, c) = (message(), message(), message());
-    log.append_events(&ws, &s.id, &[a.clone(), b.clone(), c.clone()], Wake::No).await.unwrap();
-    let all = log.tail(&ws, &s.id, Pos::default(), &[], 10).await.unwrap().unwrap();
-    let poss: Vec<Pos> = all.events.iter().map(|(pos, _)| *pos).collect();
-    let seqs: Vec<i64> = poss.iter().map(|p| p.seq).collect();
-    assert_eq!(
-        all.events.iter().map(|(_, e)| e.clone()).collect::<Vec<_>>(),
-        vec![a.clone(), b.clone(), c.clone()]
-    );
-    assert_eq!(log.head(&ws, &s.id).await.unwrap(), Head { pos: poss[2], queued: seqs.clone() });
-    log.update_processed_at(&ws, &s.id, std::slice::from_ref(&b.id), now()).await.unwrap();
-    log.append_events(&ws, &s.id, &[idle()], Wake::No).await.unwrap();
-    let head = log.head(&ws, &s.id).await.unwrap();
-    assert_eq!(head.queued, vec![seqs[0], seqs[2]], "the client events still queued, not a status event");
-    assert!(head.pos > poss[2]);
-    let b = Event { processed_at: log.events(&ws, &s.id).await.unwrap()[1].processed_at, ..b };
-    // After b, with a pending: a and c. The limit counts only events after the cursor.
-    let read = log.tail(&ws, &s.id, poss[1], &[seqs[0]], 1).await.unwrap().unwrap();
-    assert_eq!(read, Tail { archived: false, events: vec![(poss[0], a.clone()), (poss[2], c)] });
-    let read = log.tail(&ws, &s.id, Pos::default(), &[], 2).await.unwrap().unwrap();
-    assert_eq!(read.events, vec![(poss[0], a), (poss[1], b)], "a full page");
-
-    let mut archived = s.clone();
-    archived.archived_at = Some(now());
-    store.replace(&ws, &s, archived.clone(), &[]).await.unwrap();
-    assert_eq!(
-        log.tail(&ws, &s.id, head.pos, &[], 10).await.unwrap(),
-        Some(Tail { archived: true, events: vec![] })
-    );
+    assert_eq!(log.processed_since(&ws, &s.id, ago(10), 0, 1).await.unwrap(), vec![earlier]);
+    assert_eq!(log.processed_since(&ws, &s.id, ago(10), 1, 1).await.unwrap(), vec![later], "the next page");
     store.delete(&ws, &s.id).await.unwrap();
     assert_eq!(
-        log.tail(&ws, &s.id, Pos::default(), &[], 10).await.unwrap(),
-        None,
+        log.processed_since(&ws, &s.id, ago(10), 0, 10).await,
+        Err(StoreError::NotFound),
         "a deleted session reads as gone"
     );
 }

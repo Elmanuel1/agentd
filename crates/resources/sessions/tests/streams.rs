@@ -1,5 +1,6 @@
-//! A session's tail on one replica over a scripted log: what each read sends
-//! to the session's streams, and when they end.
+//! A session's tail on one replica over an in-process live stream and a log
+//! that counts its reads: what each entry sends to the session's streams,
+//! when a gap is read from the live stream or the log, and when streams end.
 
 #![allow(
     clippy::unwrap_used,
@@ -11,31 +12,38 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use opentelemetry::KeyValue;
+use opentelemetry::metrics::MeterProvider as _;
+use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData};
+use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
 use parking_lot::Mutex;
-use sessions::events::{AgentEvent, Event, EventId, EventPayload, SessionEvent, UserEvent};
-use sessions::signals::{LocalSignals, Signal, Signals};
+use sessions::events::{AgentEvent, Event, EventId, EventPayload, SessionEvent};
+use sessions::live::{LiveEntry, LiveItem, LiveStreams, LocalLive, Mark, NativeLiveStreams, Notice};
+use sessions::signals::LocalSignals;
 use sessions::store::{
-    AnswerCheck, DatabaseLoad, EventFilter, Head, NativeSessionEventLog, NativeSessionEventReads,
-    NativeSessionReplace, NativeSessionsStore, Pos, SessionFilter, StoreError, Tail, Wake,
+    AnswerCheck, DatabaseLoad, EventFilter, NativeSessionEventLog, NativeSessionEventReads,
+    NativeSessionReplace, NativeSessionsStore, SessionFilter, StoreError, Wake,
 };
 use sessions::{NativeSessionDeps, SessionId, SessionsService, Streams, Subscription};
 use shared::limits::ModelCatalog;
 use shared::{ApiError, AuthContext, BackendError, ErrorType, OrgId, Pagination, Timestamp, WorkspaceId};
+use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
 
-/// The log as the tail reads it: `head`, then each scripted read in turn,
-/// then empty reads.
-struct Scripted {
-    head: Mutex<Result<Head, StoreError>>,
-    reads: Mutex<VecDeque<Result<Option<Tail>, StoreError>>>,
-    asked: Mutex<Vec<(i64, Vec<i64>)>>,
+/// The log as a fill reads it: each scripted page in turn, then empty pages.
+/// Any other read fails the test: an open stream reads no event.
+#[derive(Default)]
+struct Filled {
+    pages: Mutex<VecDeque<Result<Vec<Event>, StoreError>>>,
+    asked: Mutex<Vec<(Timestamp, usize)>>,
 }
 
-impl sessions::store::NativeEngineReads for Scripted {}
+impl sessions::store::NativeEngineReads for Filled {}
 
-impl NativeSessionEventReads for Scripted {
+impl NativeSessionEventReads for Filled {
     async fn events(&self, _: &WorkspaceId, _: &SessionId) -> Result<Vec<Event>, StoreError> {
         unimplemented!()
     }
@@ -51,23 +59,20 @@ impl NativeSessionEventReads for Scripted {
     ) -> Result<Vec<Event>, StoreError> {
         unimplemented!()
     }
-    async fn tail(
+    async fn processed_since(
         &self,
         _: &WorkspaceId,
         _: &SessionId,
-        after: Pos,
-        pending: &[i64],
+        since: Timestamp,
+        skip: usize,
         _: usize,
-    ) -> Result<Option<Tail>, StoreError> {
-        self.asked.lock().push((after.seq, pending.to_vec()));
-        self.reads.lock().pop_front().unwrap_or(Ok(Some(Tail::default())))
-    }
-    async fn head(&self, _: &WorkspaceId, _: &SessionId) -> Result<Head, StoreError> {
-        self.head.lock().clone()
+    ) -> Result<Vec<Event>, StoreError> {
+        self.asked.lock().push((since, skip));
+        self.pages.lock().pop_front().unwrap_or(Ok(Vec::new()))
     }
 }
 
-impl NativeSessionEventLog for Scripted {
+impl NativeSessionEventLog for Filled {
     async fn append_events(
         &self,
         _: &WorkspaceId,
@@ -164,37 +169,80 @@ impl DatabaseLoad for Quiet {
     }
 }
 
+/// The process's live streams, whose `mark` fails while `down` is set; it
+/// counts the sessions listened to.
+#[derive(Default)]
+struct Flaky {
+    local: LocalLive,
+    down: AtomicBool,
+    listening: Mutex<i64>,
+}
+
+impl NativeLiveStreams for Flaky {
+    async fn append(&self, ws: &WorkspaceId, id: &SessionId, items: &[LiveItem]) -> Result<(), BackendError> {
+        NativeLiveStreams::append(&self.local, ws, id, items).await
+    }
+    async fn listen(&self, _: &WorkspaceId, _: &SessionId) -> Result<(), BackendError> {
+        *self.listening.lock() += 1;
+        Ok(())
+    }
+    fn unlisten(&self, _: &WorkspaceId, _: &SessionId) {
+        *self.listening.lock() -= 1;
+    }
+    async fn mark(&self, ws: &WorkspaceId, id: &SessionId) -> Result<Option<Mark>, BackendError> {
+        if self.down.load(Ordering::SeqCst) {
+            return Err(BackendError::new(std::io::Error::other("down")));
+        }
+        NativeLiveStreams::mark(&self.local, ws, id).await
+    }
+    async fn history(
+        &self,
+        ws: &WorkspaceId,
+        id: &SessionId,
+        epoch: &str,
+        after: u64,
+    ) -> Result<Option<Vec<LiveEntry>>, BackendError> {
+        NativeLiveStreams::history(&self.local, ws, id, epoch, after).await
+    }
+    fn notices(&self) -> broadcast::Receiver<Notice> {
+        NativeLiveStreams::notices(&self.local)
+    }
+}
+
 struct Rig {
-    log: Arc<Scripted>,
-    signals: Arc<LocalSignals>,
+    log: Arc<Filled>,
+    live: Arc<Flaky>,
     session: sessions::Session,
     ctx: AuthContext,
     service: SessionsService,
+    meters: SdkMeterProvider,
+    metric_out: InMemoryMetricExporter,
 }
 
-fn rig(head: Head, archived: bool, reads: Vec<Result<Option<Tail>, StoreError>>) -> Rig {
+fn rig(archived: bool) -> Rig {
     let mut session: sessions::Session =
         serde_json::from_str(include_str!("../../../../conformance/fixtures/session.create.json")).unwrap();
     session.archived_at = archived.then(Timestamp::now);
-    let log = Arc::new(Scripted {
-        head: Mutex::new(Ok(head)),
-        reads: Mutex::new(reads.into()),
-        asked: Mutex::default(),
-    });
-    let signals = Arc::new(LocalSignals::default());
+    let (log, flaky) = (Arc::new(Filled::default()), Arc::new(Flaky::default()));
+    let metric_out = InMemoryMetricExporter::default();
+    let meters =
+        SdkMeterProvider::builder().with_reader(PeriodicReader::builder(metric_out.clone()).build()).build();
+    let live: Arc<dyn LiveStreams> = flaky.clone();
+    let streams =
+        Streams::new(live, Arc::new(LocalSignals::default()), Arc::new(Quiet), &meters.meter("test"));
     let service = SessionsService::new(
         Arc::new(OneSession(session.clone())),
         log.clone(),
         Arc::new(NoDeps),
         ModelCatalog::default_catalog(),
     )
-    .with_streams(Streams::new(signals.clone(), Arc::new(Quiet)));
+    .with_streams(streams);
     let ctx = AuthContext {
         org: OrgId::new("org_t"),
         workspace: WorkspaceId::new("wrkspc_t"),
         api_key_id: "k".into(),
     };
-    Rig { log, signals, session, ctx, service }
+    Rig { log, live: flaky, session, ctx, service, meters, metric_out }
 }
 
 impl Rig {
@@ -202,88 +250,220 @@ impl Rig {
         self.service.subscribe(&self.ctx, self.session.id.as_str(), None).await.unwrap()
     }
 
-    /// Signal the session, then let its tail read: signals that arrive
-    /// before it reads coalesce into one read.
-    async fn signal(&self) {
-        let signal = Signal { workspace: self.ctx.workspace.clone(), session: self.session.id.clone() };
-        self.signals.publish(&signal).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(100)).await;
+    /// Append as the change feed does.
+    async fn append(&self, items: &[LiveItem]) {
+        NativeLiveStreams::append(self.live.as_ref(), &self.ctx.workspace, &self.session.id, items)
+            .await
+            .unwrap();
+    }
+
+    /// Append as the change feed does, the push lost on the way here.
+    fn unheard(&self, items: &[LiveItem]) {
+        self.live.local.append_unheard(&self.ctx.workspace, &self.session.id, items);
+    }
+
+    fn expire(&self) {
+        self.live.local.expire(&self.ctx.workspace, &self.session.id);
+    }
+
+    /// The fills counted from `source`.
+    fn fills(&self, source: &str) -> u64 {
+        self.meters.force_flush().unwrap();
+        let all = self.metric_out.get_finished_metrics().unwrap();
+        let metrics = all.last().into_iter().flat_map(|rm| rm.scope_metrics()).flat_map(|s| s.metrics());
+        metrics
+            .filter(|m| m.name() == "agentd.stream.fills")
+            .filter_map(|m| match m.data() {
+                AggregatedMetrics::U64(MetricData::Sum(sum)) => Some(
+                    sum.data_points()
+                        .filter(|p| {
+                            p.attributes().any(|kv| kv == &KeyValue::new("source", source.to_owned()))
+                        })
+                        .map(|p| p.value())
+                        .sum::<u64>(),
+                ),
+                _ => None,
+            })
+            .sum()
+    }
+
+    /// The delivery lags recorded.
+    fn lags(&self) -> u64 {
+        self.meters.force_flush().unwrap();
+        let all = self.metric_out.get_finished_metrics().unwrap();
+        let metrics = all.last().into_iter().flat_map(|rm| rm.scope_metrics()).flat_map(|s| s.metrics());
+        metrics
+            .filter(|m| m.name() == "agentd.stream.delivery_lag")
+            .filter_map(|m| match m.data() {
+                AggregatedMetrics::F64(MetricData::Histogram(h)) => {
+                    Some(h.data_points().map(|p| p.count()).sum::<u64>())
+                }
+                _ => None,
+            })
+            .sum()
+    }
+
+    /// Until no tail listens, or 2 s.
+    async fn stopped_listening(&self) -> bool {
+        let deadline = tokio::time::Instant::now() + SOON;
+        while *self.live.listening.lock() != 0 {
+            if tokio::time::Instant::now() > deadline {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        true
     }
 }
 
-/// Inside the 5 s fallback timer, so only a signal explains the read.
 const SOON: Duration = Duration::from_secs(2);
 
 async fn next(sub: &mut Subscription) -> Result<Event, RecvError> {
     tokio::time::timeout(SOON, sub.recv()).await.expect("an event or the end in time")
 }
 
-fn message() -> Event {
-    Event::new(EventPayload::User(UserEvent::Interrupt {}))
+async fn quiet(sub: &mut Subscription) -> bool {
+    tokio::time::timeout(Duration::from_millis(300), sub.recv()).await.is_err()
 }
 
-fn processed(e: &Event) -> Event {
-    Event { processed_at: Some(Timestamp::now()), ..e.clone() }
+fn agent() -> Event {
+    let e = Event::new(EventPayload::Agent(AgentEvent::Message { content: vec![] }));
+    Event { processed_at: Some(Timestamp::now()), ..e }
 }
 
-fn read(archived: bool, events: Vec<(i64, Event)>) -> Result<Option<Tail>, StoreError> {
-    let events = events.into_iter().map(|(seq, e)| (Pos { xid: 0, seq }, e)).collect();
-    Ok(Some(Tail { archived, events }))
-}
-
-#[tokio::test]
-async fn a_client_event_is_sent_once_when_processed_and_never_queued() {
-    let (queued, early) = (message(), processed(&message()));
-    let done = processed(&queued);
-    let reads = vec![
-        read(false, vec![(1, queued.clone()), (2, early.clone())]),
-        read(false, vec![(1, done.clone())]),
-    ];
-    let rig = rig(Head::default(), false, reads);
-    let mut sub = rig.subscribe().await;
-    rig.signal().await;
-    assert_eq!(next(&mut sub).await.unwrap(), early, "one already processed is sent at once");
-    rig.signal().await;
-    assert_eq!(next(&mut sub).await.unwrap(), done, "the queued one only once processed");
-    rig.signal().await;
-    assert!(tokio::time::timeout(Duration::from_millis(300), sub.recv()).await.is_err(), "and never again");
-    assert_eq!(rig.log.asked.lock()[..3], [(0, vec![]), (2, vec![1]), (2, vec![])]);
+fn entry(e: &Event) -> LiveItem {
+    LiveItem::Event { event: Box::new(e.clone()), committed_at: Timestamp::now() }
 }
 
 #[tokio::test]
-async fn a_client_event_queued_before_the_stream_opened_is_sent_once_processed() {
-    let e = message();
-    let done = processed(&e);
-    let head = Head { pos: Pos { xid: 0, seq: 7 }, queued: vec![7] };
-    let rig = rig(head, false, vec![read(false, vec![(7, e.clone())]), read(false, vec![(7, done.clone())])]);
+async fn an_entry_reaches_every_stream_of_its_session_in_order_with_no_log_read() {
+    // LS-4
+    let rig = rig(false);
+    let (mut a, mut b) = (rig.subscribe().await, rig.subscribe().await);
+    let (one, two, three) = (agent(), agent(), agent());
+    rig.append(&[entry(&one), entry(&two)]).await;
+    rig.append(&[entry(&three)]).await;
+    for sub in [&mut a, &mut b] {
+        for e in [&one, &two, &three] {
+            assert_eq!(&next(sub).await.unwrap(), e);
+        }
+    }
+    assert!(rig.log.asked.lock().is_empty(), "no read of the log");
+}
+
+#[tokio::test]
+async fn a_stream_starts_after_the_latest_entry_with_no_log_read() {
+    // LS-5
+    let rig = rig(false);
+    let (before, after) = (agent(), agent());
+    rig.append(&[entry(&before)]).await;
     let mut sub = rig.subscribe().await;
-    rig.signal().await;
-    rig.signal().await;
-    assert_eq!(next(&mut sub).await.unwrap(), done, "only its processed form");
-    assert_eq!(rig.log.asked.lock()[..2], [(7, vec![7]), (7, vec![7])]);
+    rig.append(&[entry(&after)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), after, "no replay");
+    assert!(rig.log.asked.lock().is_empty());
+}
+
+#[tokio::test]
+async fn a_skipped_number_is_read_from_the_history() {
+    // LS-6, LS-11
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let (missed, heard) = (agent(), agent());
+    rig.unheard(&[entry(&missed)]);
+    rig.append(&[entry(&heard)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), missed);
+    assert_eq!(next(&mut sub).await.unwrap(), heard);
+    assert_eq!(rig.fills("history"), 1);
+    assert!(rig.log.asked.lock().is_empty());
+}
+
+#[tokio::test]
+async fn a_reconnect_reads_the_history() {
+    // LS-6
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let (first, missed) = (agent(), agent());
+    rig.append(&[entry(&first)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), first);
+    rig.unheard(&[entry(&missed)]);
+    rig.live.local.miss(None);
+    assert_eq!(next(&mut sub).await.unwrap(), missed);
+}
+
+#[tokio::test]
+async fn a_trimmed_history_fills_from_the_log_each_event_once() {
+    // LS-7, LS-10, LS-11
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let (one, two, three, four) = (agent(), agent(), agent(), agent());
+    rig.append(&[entry(&one)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), one);
+    rig.unheard(&[entry(&two), entry(&three)]);
+    rig.live.local.trim(&rig.ctx.workspace, &rig.session.id, 1);
+    rig.log.pages.lock().push_back(Ok(vec![one.clone(), two.clone(), three.clone(), four.clone()]));
+    rig.append(&[entry(&four)]).await;
+    for e in [&two, &three, &four] {
+        assert_eq!(&next(&mut sub).await.unwrap(), e);
+    }
+    assert!(quiet(&mut sub).await, "each event once");
+    let since = one.processed_at.unwrap().earlier_by(Duration::from_secs(5));
+    assert_eq!(*rig.log.asked.lock(), [(since, 0)], "since 5 s before the last one sent");
+    assert_eq!(rig.fills("postgres"), 1);
+}
+
+#[tokio::test]
+async fn a_new_epoch_fills_from_the_log() {
+    // LS-7
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let (one, two) = (agent(), agent());
+    rig.append(&[entry(&one)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), one);
+    rig.expire();
+    rig.log.pages.lock().push_back(Ok(vec![one.clone(), two.clone()]));
+    rig.append(&[entry(&two)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), two);
+    assert!(quiet(&mut sub).await);
+    assert_eq!(rig.fills("postgres"), 1);
+}
+
+#[tokio::test]
+async fn a_repeated_entry_is_sent_once() {
+    // LS-10: the feed delivers at least once.
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let e = agent();
+    rig.append(&[entry(&e)]).await;
+    rig.append(&[entry(&e)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), e);
+    assert!(quiet(&mut sub).await);
 }
 
 #[tokio::test]
 async fn archiving_ends_a_stream_opened_before_it_and_not_one_opened_after() {
-    let rig_open = rig(Head::default(), false, vec![read(true, vec![])]);
+    // LS-8
+    let rig_open = rig(false);
     let mut sub = rig_open.subscribe().await;
-    rig_open.signal().await;
+    let last = agent();
+    rig_open.log.pages.lock().push_back(Ok(vec![last.clone()]));
+    rig_open.append(&[LiveItem::Archived]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), last, "the log's last events, then the end");
     assert!(matches!(next(&mut sub).await, Err(RecvError::Closed)));
+    assert!(rig_open.stopped_listening().await);
 
-    let agent = Event::new(EventPayload::Agent(AgentEvent::Message { content: vec![] }));
-    let rig_archived =
-        rig(Head::default(), true, vec![read(true, vec![]), read(true, vec![(1, agent.clone())])]);
+    let rig_archived = rig(true);
     let mut sub = rig_archived.subscribe().await;
-    rig_archived.signal().await;
-    rig_archived.signal().await;
-    assert_eq!(next(&mut sub).await.unwrap(), agent, "still open after an archived read");
+    let e = agent();
+    rig_archived.append(&[LiveItem::Archived, entry(&e)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), e, "still open after the archived end");
 }
 
 #[tokio::test]
-async fn a_session_gone_ends_its_streams_with_session_deleted() {
-    let rig = rig(Head::default(), false, vec![Ok(None)]);
+async fn a_deleted_end_sends_session_deleted_and_ends_the_stream() {
+    // LS-9
+    let rig = rig(false);
     let mut sub = rig.subscribe().await;
-    rig.signal().await;
+    rig.append(&[LiveItem::Deleted]).await;
     let last = next(&mut sub).await.unwrap();
     assert!(matches!(last.payload, EventPayload::Session(SessionEvent::Deleted {})));
     assert!(last.processed_at.is_some());
@@ -291,84 +471,56 @@ async fn a_session_gone_ends_its_streams_with_session_deleted() {
 }
 
 #[tokio::test]
-async fn a_failed_read_sends_nothing_and_the_next_signal_reads_again() {
-    let e = processed(&message());
-    let failed = Err(StoreError::Backend(BackendError::new(std::io::Error::other("down"))));
-    let rig = rig(Head::default(), false, vec![failed, read(false, vec![(1, e.clone())])]);
+async fn a_session_gone_during_a_fill_ends_its_streams_with_session_deleted() {
+    let rig = rig(false);
     let mut sub = rig.subscribe().await;
-    rig.signal().await;
-    rig.signal().await;
-    assert_eq!(next(&mut sub).await.unwrap(), e);
-    assert_eq!(
-        rig.log.asked.lock()[..2],
-        [(0, vec![]), (0, vec![])],
-        "the cursor did not move on the failure"
-    );
-}
-
-#[tokio::test]
-async fn missed_signals_wake_every_tail() {
-    let e = processed(&message());
-    let rig = rig(Head::default(), false, vec![read(false, vec![(1, e.clone())])]);
-    let mut sub = rig.subscribe().await;
-    let other = Signal { workspace: rig.ctx.workspace.clone(), session: SessionId::generate() };
-    for _ in 0..sessions::signals::CAPACITY + 10 {
-        rig.signals.publish(&other).await.unwrap();
-    }
-    assert_eq!(next(&mut sub).await.unwrap(), e, "the lagged listener woke this session's tail");
+    let one = agent();
+    rig.append(&[entry(&one)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), one);
+    rig.expire();
+    rig.log.pages.lock().push_back(Err(StoreError::NotFound));
+    rig.append(&[entry(&agent())]).await;
+    let last = next(&mut sub).await.unwrap();
+    assert!(matches!(last.payload, EventPayload::Session(SessionEvent::Deleted {})));
+    assert!(matches!(next(&mut sub).await, Err(RecvError::Closed)));
 }
 
 #[tokio::test]
 async fn a_second_stream_of_a_session_shares_its_tail_until_both_leave() {
-    let (one, two) = (processed(&message()), processed(&message()));
-    let rig = rig(
-        Head::default(),
-        false,
-        vec![read(false, vec![(1, one.clone())]), read(false, vec![(2, two.clone())])],
-    );
+    let rig = rig(false);
     let (mut a, mut b) = (rig.subscribe().await, rig.subscribe().await);
-    rig.signal().await;
+    assert_eq!(*rig.live.listening.lock(), 1, "one tail listens for both");
+    let (one, two) = (agent(), agent());
+    rig.append(&[entry(&one)]).await;
     assert_eq!((next(&mut a).await.unwrap(), next(&mut b).await.unwrap()), (one.clone(), one));
     drop(a);
-    rig.signal().await;
+    rig.append(&[entry(&two)]).await;
     assert_eq!(next(&mut b).await.unwrap(), two, "the tail stays while one stream is open");
-    assert_eq!(rig.log.asked.lock().len(), 2, "one tail read the log, for both streams");
     drop(b);
-    rig.signal().await;
-    assert_eq!(rig.log.asked.lock().len(), 2, "the tail went with its last stream");
+    assert!(rig.stopped_listening().await, "the tail went with its last stream");
 }
 
 #[tokio::test]
-async fn a_failed_head_read_refuses_the_stream_and_the_next_one_starts_its_own_tail() {
-    let e = processed(&message());
-    let rig = rig(Head::default(), false, vec![read(false, vec![(1, e.clone())])]);
-    *rig.log.head.lock() = Err(StoreError::Backend(BackendError::new(std::io::Error::other("down"))));
-    let refused = rig.service.subscribe(&rig.ctx, rig.session.id.as_str(), None).await;
-    let err = refused.unwrap_err();
-    let shown = (err.status, err.error_type, err.message.as_str(), err.extra.is_empty());
-    assert_eq!(shown, (500, ErrorType::Api, "down", true));
-    *rig.log.head.lock() = Ok(Head::default());
+async fn a_failed_mark_refuses_the_stream_and_the_next_one_starts_its_own_tail() {
+    let rig = rig(false);
+    rig.live.down.store(true, Ordering::SeqCst);
+    let err = rig.service.subscribe(&rig.ctx, rig.session.id.as_str(), None).await.unwrap_err();
+    assert_eq!((err.status, err.error_type, err.message.as_str()), (500, ErrorType::Api, "down"));
+    assert_eq!(*rig.live.listening.lock(), 0, "the refused stream stopped listening");
+    rig.live.down.store(false, Ordering::SeqCst);
     let mut sub = rig.subscribe().await;
-    rig.signal().await;
+    let e = agent();
+    rig.append(&[entry(&e)]).await;
     assert_eq!(next(&mut sub).await.unwrap(), e);
 }
 
 #[tokio::test]
-async fn an_archived_stream_sends_every_page_before_it_ends() {
-    let agent = || Event::new(EventPayload::Agent(AgentEvent::Message { content: vec![] }));
-    let page: Vec<(i64, Event)> = (1..=1000).map(|seq| (seq, agent())).collect();
-    let last = agent();
-    // Open before the session is archived, so its stream ends on the archive.
-    let rig = rig(Head::default(), false, vec![read(true, page), read(true, vec![(1001, last.clone())])]);
+async fn a_sent_event_records_its_delivery_lag() {
+    // LS-13
+    let rig = rig(false);
     let mut sub = rig.subscribe().await;
-    rig.signal().await;
-    let mut seen = false;
-    loop {
-        match next(&mut sub).await {
-            Ok(e) => seen |= e == last,
-            Err(RecvError::Lagged(_)) => {}
-            Err(RecvError::Closed) => break,
-        }
-    }
-    assert!(seen, "the page after a full one is sent before the stream ends");
+    let e = agent();
+    rig.append(&[entry(&e)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), e);
+    assert_eq!(rig.lags(), 1);
 }

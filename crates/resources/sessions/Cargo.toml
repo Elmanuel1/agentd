@@ -20,8 +20,10 @@ tokio = { workspace = true }
 futures = { workspace = true }
 tracing = { workspace = true }
 rand = { workspace = true }
+opentelemetry = { workspace = true }
 
 [dev-dependencies]
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tower = { workspace = true }
 http-body-util = { workspace = true }
 http = { workspace = true }

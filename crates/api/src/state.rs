@@ -68,6 +68,7 @@ impl AppState {
             extra_models,
             metrics,
             signals,
+            live,
             load,
             role,
             guard,
@@ -93,7 +94,7 @@ impl AppState {
             }),
             catalog,
         )
-        .with_streams(Streams::new(signals, load))
+        .with_streams(Streams::new(live, signals, load, &opentelemetry::global::meter("agentd")))
         .with_webhooks(webhooks)
         .with_list_reads(stores.session_event_list);
         let cloud = CloudVariables { source: reach.clone(), proxy: system.proxy_url };

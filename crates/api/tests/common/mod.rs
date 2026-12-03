@@ -16,6 +16,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use blobs_s3::{BlobStore, S3BlobStore, S3Config};
 use http_body_util::BodyExt;
+use sessions::live::{LiveStreams, LocalLive};
 use sessions::signals::{LocalSignals, Signals};
 use sessions::store::DatabaseLoad;
 use shared::ports::fire::FireRegistry;
@@ -57,8 +58,9 @@ impl DatabaseLoad for Unloaded {
     }
 }
 
-/// How one app replica streams: its signals and the load it reads.
+/// How one app replica streams: its live streams, its signals and the load it reads.
 pub struct Streaming {
+    pub live: Arc<dyn LiveStreams>,
     pub signals: Arc<dyn Signals>,
     pub load: Arc<dyn DatabaseLoad>,
     pub role: Role,
@@ -69,9 +71,10 @@ pub struct Streaming {
 }
 
 impl Default for Streaming {
-    /// Signals in this app alone, never overloaded, reaching no internal address.
+    /// Live streams and signals in this app alone, never overloaded, reaching no internal address.
     fn default() -> Self {
         Self {
+            live: Arc::new(LocalLive::default()),
             signals: Arc::new(LocalSignals::default()),
             load: Arc::new(Unloaded),
             role: Role::All,
@@ -103,6 +106,7 @@ fn app(
         extra_models: Vec::new(),
         metrics: Arc::new(api::telemetry::Metrics::global()),
         signals: streaming.signals,
+        live: streaming.live,
         load: streaming.load,
         role: streaming.role,
         guard: streaming.guard,

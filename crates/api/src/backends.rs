@@ -20,6 +20,7 @@ use crate::telemetry::Metrics;
 use crate::telemetry::ports::Observed;
 use crate::telemetry::scheduler::SchedulerMetrics;
 use api_keys::{AdminKeysService, ApiKeysService, EnvironmentKeysService};
+use sessions::live::LiveStreams;
 use sessions::signals::Signals;
 use sessions::store::DatabaseLoad;
 use shared::hash::KeyRing;
@@ -27,7 +28,7 @@ use shared::ports::blobs::BlobStore;
 use shared::ports::fire::FireRegistry;
 use shared::ports::keys::{AdminKeySource, EnvironmentKeySource, KeySource, PepperRing};
 use shared::ports::secrets::SecretError;
-use signals_valkey::{Valkey, ValkeySignals};
+use signals_valkey::{Valkey, ValkeyLive, ValkeySignals};
 use store_postgres::{PgError, PgFireClaims};
 
 use crate::config::{BlobsConfig, Config, Role, StoreConfig, WorkConfig};
@@ -53,8 +54,10 @@ pub struct Backends {
     pub extra_models: Vec<String>,
     /// The instruments every boundary records into.
     pub metrics: Arc<Metrics>,
-    /// How replicas tell each other a session changed.
+    /// How replicas tell each other a session has client events.
     pub signals: Arc<dyn Signals>,
+    /// The sessions' live streams, which the change feed appends to.
+    pub live: Arc<dyn LiveStreams>,
     /// The database's load, which new streams wait on.
     pub load: Arc<dyn DatabaseLoad>,
     /// What this replica runs; a `loop` replica serves no route.
@@ -137,6 +140,8 @@ impl Backends {
         let valkey =
             Valkey::open_trusting(&streams.valkey_url, streams.valkey_cluster, streams.valkey_ca.as_deref())
                 .map_err(|e| BootError::Signals(e.to_string()))?;
+        let live: Arc<dyn LiveStreams> =
+            Arc::new(ValkeyLive::connect(&valkey).map_err(|e| BootError::Signals(e.to_string()))?);
         let (stores, load, keys, fires, sources) = match &config.store {
             store @ StoreConfig::Postgres { .. } => {
                 let retention = config.streams.retention.filter(|_| role.serves_api());
@@ -150,7 +155,9 @@ impl Backends {
                 let registry = FireRegistry::new(Arc::new(queue.clone()));
                 let fires = Arc::new(registry.counting_enqueued(move |n| delivered.enqueued(n)));
                 let sink = scheduler::Sink::connect(&config.scheduler, &pg.backend).await?;
-                let feed = feed::start(streams, &valkey, &pg.backend, sink.port(), hooks, &meter).await?;
+                let feed =
+                    feed::start(streams, &valkey, &pg.backend, sink.port(), hooks, live.clone(), &meter)
+                        .await?;
                 let keys = ApiKeysService::new(pg.stores.api_keys.clone(), peppers.clone());
                 let keys: Arc<dyn KeySource> = Arc::new(Observed::new(Arc::new(keys), metrics.clone()));
                 (pg.stores, pg.load, keys, fires, FireSources::new(sink, feed, queue, scheduling))
@@ -179,6 +186,7 @@ impl Backends {
             extra_models,
             metrics,
             signals,
+            live,
             load,
             role,
             guard: shared::net::Guard::default(),
