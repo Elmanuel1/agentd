@@ -79,16 +79,13 @@ def test_a_create_with_initial_events_streams_its_turn_to_idle(client) -> None:
     stream = client.beta.sessions.events.stream(session.id)
     seen = {e.id: e for e in client.beta.sessions.events.list(session.id, limit=1000)}
 
-    def idle() -> bool:
-        return any(e.type == "session.status_idle" for e in seen.values())
-
     def tail() -> None:
         for event in stream:
             seen.setdefault(event.id, event)
             if event.type == "session.status_idle":
                 return
 
-    if not idle():
+    if not any(e.type == "session.status_idle" for e in seen.values()):
         reader = threading.Thread(target=tail, daemon=True)
         reader.start()
         reader.join(timeout=120)
