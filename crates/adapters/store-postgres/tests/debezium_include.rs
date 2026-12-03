@@ -1,4 +1,5 @@
-//! Debezium's include list names every tracked table: each table with a `_history_stamp` trigger.
+//! Debezium's include list names every tracked table (each table with a `_history_stamp` trigger) and
+//! the session events the live streams carry, keyed by session.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -30,4 +31,19 @@ fn debezium_reads_every_tracked_table() {
     assert_eq!(tables.len(), 20);
     let missing: Vec<&String> = tables.iter().filter(|t| !included.contains(&t.as_str())).collect();
     assert_eq!(missing, Vec::<&String>::new());
+}
+
+#[test]
+fn debezium_keys_session_events_by_session_with_records_up_to_32_mib() {
+    // LS-12
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docker/debezium/application.properties");
+    let properties = std::fs::read_to_string(path).unwrap();
+    let value = |key: &str| properties.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('='));
+    let list = value("debezium.source.table.include.list").unwrap();
+    assert!(list.split(',').any(|t| t == "public.session_events"), "{list}");
+    assert_eq!(
+        value("debezium.source.message.key.columns"),
+        Some("public.session_events:workspace_id,session_id")
+    );
+    assert_eq!(value("debezium.sink.kafka.producer.max.request.size"), Some("33554432"));
 }
