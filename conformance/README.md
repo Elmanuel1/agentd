@@ -21,7 +21,7 @@ export AGENTD_TEST_ADMIN_KEY=$(agentd admin-keys create --org org_sdk --name sdk
 (cd conformance/java && ./gradlew test)
 ```
 
-The Python case that runs a turn to `idle` (`test_a_create_with_initial_events_runs_its_turn_to_idle`) needs a
+The Python case that runs a turn to `idle` (`test_a_create_with_initial_events_streams_its_turn_to_idle`) needs a
 served model: its agent uses `AGENTD_TEST_MODEL`, `claude-sonnet-5-5` unless set, and CI sets `mock/scripted`.
 
 The Python runtime cases (`test_runtime.py`) also need the loop on the scripted model and the official

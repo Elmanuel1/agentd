@@ -66,7 +66,7 @@ def test_create_takes_budget_initial_events_and_overrides(client, setup) -> None
     assert user_events(client.beta.sessions.events.list(session.id)) == ["user.message"]
 
 
-def test_a_create_with_initial_events_runs_its_turn_to_idle(client) -> None:
+def test_a_create_with_initial_events_streams_its_turn_to_idle(client) -> None:
     agent = client.beta.agents.create(name=name("sdk-sess-run"), model=os.environ.get("AGENTD_TEST_MODEL", "claude-sonnet-5-5"))
     env = client.beta.environments.create(name=name("sdk-sess-env"))
     session = client.beta.sessions.create(
@@ -74,12 +74,29 @@ def test_a_create_with_initial_events_runs_its_turn_to_idle(client) -> None:
         initial_events=[{"type": "user.message", "content": [{"type": "text", "text": "Reply with the single word pong."}]}],
     )
     assert session.status == "running"
-    deadline = time.monotonic() + 120
-    while client.beta.sessions.retrieve(session.id).status != "idle":
-        assert time.monotonic() < deadline, "the turn did not end within 120 s"
-        time.sleep(1)
-    events = list(client.beta.sessions.events.list(session.id, limit=1000))
-    assert "agent.message" in [e.type for e in events]
+    # The stream carries only events after it opens; the turn may have started,
+    # so the history is listed once the stream is open and the stream adds the rest.
+    stream = client.beta.sessions.events.stream(session.id)
+    seen = {e.id: e for e in client.beta.sessions.events.list(session.id, limit=1000)}
+
+    def idle() -> bool:
+        return any(e.type == "session.status_idle" for e in seen.values())
+
+    def tail() -> None:
+        for event in stream:
+            seen.setdefault(event.id, event)
+            if event.type == "session.status_idle":
+                return
+
+    if not idle():
+        reader = threading.Thread(target=tail, daemon=True)
+        reader.start()
+        reader.join(timeout=120)
+    stream.close()
+    events = list(seen.values())
+    types = [e.type for e in events]
+    assert "session.status_idle" in types, f"the turn did not end within 120 s: {types}"
+    assert types.count("user.message") == 1 and "session.status_running" in types and "agent.message" in types
     assert [e for e in events if e.type == "session.status_idle"][-1].stop_reason.type == "end_turn"
 
 
