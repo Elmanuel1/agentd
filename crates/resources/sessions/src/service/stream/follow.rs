@@ -110,10 +110,18 @@ impl Follow {
             None => 0,
             // The key was made again: entries of the last epoch may be lost.
             Some(_) => {
-                return match self.fill().await {
-                    Next::Go => self.ending(entries),
-                    next => next,
-                };
+                if let next @ (Next::Archived | Next::End) = self.fill().await {
+                    return next;
+                }
+                // The fill sent what the log holds; an end among the entries still ends the stream.
+                for entry in entries {
+                    match entry.item {
+                        LiveItem::Archived if self.ends_on_archive => return Next::End,
+                        LiveItem::Deleted => return self.deleted(),
+                        LiveItem::Event { .. } | LiveItem::Archived => {}
+                    }
+                }
+                return Next::Go;
             }
         };
         let fresh: Vec<LiveEntry> = entries.iter().filter(|e| e.n > top).cloned().collect();
@@ -152,18 +160,6 @@ impl Follow {
                 Next::Go
             }
         }
-    }
-
-    /// How `entries` end the stream, their events sent from the log.
-    fn ending(&mut self, entries: &[LiveEntry]) -> Next {
-        for entry in entries {
-            match entry.item {
-                LiveItem::Archived if self.ends_on_archive => return Next::Archived,
-                LiveItem::Deleted => return self.deleted(),
-                LiveItem::Event { .. } | LiveItem::Archived => {}
-            }
-        }
-        Next::Go
     }
 
     fn apply(&mut self, epoch: &str, entries: Vec<LiveEntry>) -> Next {

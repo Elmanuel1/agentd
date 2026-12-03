@@ -1,7 +1,7 @@
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc};
 
-use super::{Tails, listed};
+use super::Tails;
 use crate::events::Event;
 use crate::live::Notice;
 use crate::types::SessionId;
@@ -27,7 +27,8 @@ impl Subscription {
 impl Drop for Subscription {
     fn drop(&mut self) {
         let mut tails = self.tails.lock();
-        if !listed(&tails, &self.id, &self.inbox) {
+        // Only the tail this listener joined, not one that replaced it.
+        if !tails.get(&self.id).is_some_and(|t| t.inbox.same_channel(&self.inbox)) {
             return;
         }
         // Counted under the lock, so two last listeners leaving at once still take the tail off.

@@ -1,7 +1,7 @@
 #!/bin/sh
 # A single-node Kafka (KRaft) on localhost:9092 for CI and local tests, with
 # topics created on first write, but the session events' topic: its records
-# carry a whole event, up to 32 MiB, and are kept an hour.
+# carry a whole event, up to 72 MiB, and are kept an hour.
 set -eu
 docker run -d --name kafka -p 9092:9092 apache/kafka:3.9.1 >/dev/null
 topics="docker exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092"

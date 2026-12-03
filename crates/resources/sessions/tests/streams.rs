@@ -12,7 +12,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use opentelemetry::KeyValue;
@@ -171,13 +171,16 @@ impl DatabaseLoad for Quiet {
 
 /// The rig's one session's live stream: a test appends to it unheard, trims
 /// it or expires it; `listen` fails while `deaf` is set and `mark` while
-/// `down` is; it counts the tails listening.
+/// `down` is; it counts the tails listening; a history read counts itself in
+/// `reading`, then waits while a test holds `held`, returning what it read first.
 struct TestLive {
     kept: Mutex<Option<Kept>>,
     notices: broadcast::Sender<Notice>,
     deaf: AtomicBool,
     down: AtomicBool,
     listening: Mutex<i64>,
+    held: tokio::sync::RwLock<()>,
+    reading: AtomicUsize,
 }
 
 struct Kept {
@@ -194,6 +197,8 @@ impl Default for TestLive {
             deaf: AtomicBool::default(),
             down: AtomicBool::default(),
             listening: Mutex::default(),
+            held: tokio::sync::RwLock::default(),
+            reading: AtomicUsize::default(),
         }
     }
 }
@@ -249,9 +254,14 @@ impl NativeLiveStreams for TestLive {
         epoch: &str,
         after: u64,
     ) -> Result<Option<Vec<LiveEntry>>, BackendError> {
-        let kept = self.kept.lock();
-        let Some(kept) = kept.as_ref().filter(|k| k.epoch == epoch) else { return Ok(None) };
-        Ok(whole(kept.entries.iter().filter(|e| e.n > after).cloned().collect(), after))
+        let read = {
+            let kept = self.kept.lock();
+            let Some(kept) = kept.as_ref().filter(|k| k.epoch == epoch) else { return Ok(None) };
+            whole(kept.entries.iter().filter(|e| e.n > after).cloned().collect(), after)
+        };
+        self.reading.fetch_add(1, Ordering::SeqCst);
+        drop(self.held.read().await);
+        Ok(read)
     }
     fn notices(&self) -> broadcast::Receiver<Notice> {
         self.notices.subscribe()
@@ -520,6 +530,65 @@ async fn an_archived_end_in_a_new_epoch_fills_from_the_log_then_ends() {
     rig.append(&[LiveItem::Archived]).await;
     assert_eq!(next(&mut sub).await.unwrap(), last);
     assert!(matches!(next(&mut sub).await, Err(RecvError::Closed)));
+}
+
+#[tokio::test]
+async fn an_archived_end_in_a_new_epoch_leaves_a_stream_opened_after_the_archive_open() {
+    // LS-7, LS-8
+    let rig = rig(true);
+    let mut sub = rig.subscribe().await;
+    let (one, two) = (agent(), agent());
+    rig.append(&[entry(&one)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), one);
+    rig.expire();
+    rig.log.pages.lock().push_back(Ok(vec![two.clone()]));
+    rig.append(&[LiveItem::Archived, entry(&two)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), two);
+    assert!(quiet(&mut sub).await, "still open");
+}
+
+#[tokio::test]
+async fn a_deleted_end_in_a_new_epoch_fills_from_the_log_then_sends_session_deleted() {
+    // LS-7, LS-9
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let (one, last) = (agent(), agent());
+    rig.append(&[entry(&one)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), one);
+    rig.expire();
+    rig.log.pages.lock().push_back(Ok(vec![one.clone(), last.clone()]));
+    rig.append(&[LiveItem::Deleted]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), last);
+    let end = next(&mut sub).await.unwrap();
+    assert!(matches!(end.payload, EventPayload::Session(SessionEvent::Deleted {})));
+    assert!(matches!(next(&mut sub).await, Err(RecvError::Closed)));
+}
+
+#[tokio::test]
+async fn a_tail_past_its_held_notices_reads_what_it_missed() {
+    // LS-6: a tail held up in a history read keeps 64 notices and drops the rest.
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let first = agent();
+    rig.append(&[entry(&first)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), first);
+    let held = rig.live.held.write().await;
+    let (skipped, gap) = (agent(), agent());
+    rig.unheard(&[entry(&skipped)]);
+    rig.append(&[entry(&gap)]).await;
+    while rig.live.reading.load(Ordering::SeqCst) == 0 {
+        tokio::task::yield_now().await;
+    }
+    let later: Vec<Event> = (0..80).map(|_| agent()).collect();
+    for e in &later {
+        rig.append(&[entry(e)]).await;
+        tokio::task::yield_now().await;
+    }
+    drop(held);
+    for e in [&skipped, &gap].into_iter().chain(&later) {
+        assert_eq!(&next(&mut sub).await.unwrap(), e);
+    }
+    assert!(quiet(&mut sub).await);
 }
 
 #[tokio::test]

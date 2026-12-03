@@ -155,11 +155,6 @@ impl SessionsService {
     }
 }
 
-/// `inbox` is the tail listed for `id`, not one that replaced it.
-fn listed(tails: &HashMap<SessionId, Tail>, id: &SessionId, inbox: &mpsc::Sender<Notice>) -> bool {
-    tails.get(id).is_some_and(|t| t.inbox.same_channel(inbox))
-}
-
 /// Give `notice` to `tail`, never waiting: a full tail is marked behind instead.
 fn hand(tail: &Tail, notice: Notice) {
     if let Err(mpsc::error::TrySendError::Full(_)) = tail.inbox.try_send(notice) {
