@@ -11,7 +11,7 @@ use tokio::sync::{broadcast, mpsc};
 use super::metrics::{Source, StreamMetrics};
 use super::sent::Sent;
 use super::{Streams, Tails};
-use crate::events::{Event, SessionEvent};
+use crate::events::Event;
 use crate::live::{LiveEntry, LiveItem, LiveStreams, Mark, Notice};
 use crate::store::SessionEventLog;
 use crate::types::SessionId;
@@ -23,14 +23,14 @@ pub(super) struct Follow {
     pub(super) metrics: StreamMetrics,
     pub(super) ws: WorkspaceId,
     pub(super) id: SessionId,
-    tx: broadcast::Sender<Event>,
+    pub(super) tx: broadcast::Sender<Event>,
     /// The session was not archived when its first stream here opened.
     ends_on_archive: bool,
     /// Notices were dropped while this tail was full.
     behind: Arc<AtomicBool>,
     /// Where the tail stands in the live stream; `None` while the stream had no key.
     pub(super) at: Option<Mark>,
-    sent: Sent,
+    pub(super) sent: Sent,
     /// When the stream opened, then the latest `processed_at` sent.
     pub(super) since: Timestamp,
     pub(super) sent_any: bool,
@@ -177,30 +177,6 @@ impl Follow {
             }
         }
         Next::Go
-    }
-
-    /// Send `event` unless it was sent; `committed_at` measures its delivery.
-    pub(super) fn send(&mut self, event: Event, committed_at: Option<Timestamp>) {
-        if !self.sent.insert(&event.id) {
-            return;
-        }
-        if let Some(at) = event.processed_at.filter(|at| !self.sent_any || *at > self.since) {
-            self.since = at;
-        }
-        self.sent_any = true;
-        if let Some(committed_at) = committed_at {
-            self.metrics.delivered(committed_at);
-        }
-        // No receiver is not an error: the last subscriber is leaving.
-        let _ = self.tx.send(event);
-    }
-
-    /// The session is gone: its streams get `session.deleted` last.
-    pub(super) fn deleted(&mut self) -> Next {
-        let mut last = Event::new(SessionEvent::Deleted {}.into());
-        last.processed_at = Some(Timestamp::now());
-        let _ = self.tx.send(last);
-        Next::End
     }
 
     /// Take the tail off the list, unless another replaced it.
