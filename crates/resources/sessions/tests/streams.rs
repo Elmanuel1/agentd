@@ -844,17 +844,31 @@ async fn an_archived_stream_whose_fill_keeps_failing_stops_when_its_last_stream_
     // LS-8
     let rig = rig(false);
     let sub = rig.subscribe().await;
-    rig.log.pages.lock().extend((0..10).map(|_| Err(store_down())));
+    rig.log.pages.lock().extend([Err(store_down()), Err(store_down())]);
     rig.append(&[LiveItem::Archived]).await;
     while rig.log.asked.lock().is_empty() {
         tokio::task::yield_now().await;
     }
     drop(sub);
-    let stopped = async {
-        while *rig.live.listening.lock() != 0 {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(4), stopped).await.expect("the tail stops after its next retry");
-    assert!(rig.log.asked.lock().len() < 10, "no retry after the last stream left");
+    assert!(rig.stopped_listening().await, "the tail stops at its next retry");
+    assert_eq!(rig.log.asked.lock().len(), 1, "no read after the last stream left");
+}
+
+#[tokio::test]
+async fn a_stream_opened_while_an_archived_stream_retries_its_fill_stays_open() {
+    // LS-8: a stream opened after the archive ignores it.
+    let rig = rig(false);
+    let mut before = rig.subscribe().await;
+    let last = agent();
+    rig.log.pages.lock().extend([Err(store_down()), Ok(vec![last.clone()])]);
+    rig.append(&[LiveItem::Archived]).await;
+    while rig.log.asked.lock().is_empty() {
+        tokio::task::yield_now().await;
+    }
+    let mut after = rig.subscribe().await;
+    assert_eq!(retried(&mut before).await.unwrap(), last);
+    assert!(matches!(next(&mut before).await, Err(RecvError::Closed)));
+    let e = agent();
+    rig.append(&[entry(&e)]).await;
+    assert_eq!(next(&mut after).await.unwrap(), e, "no replay, and still open");
 }

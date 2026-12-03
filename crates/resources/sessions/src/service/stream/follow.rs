@@ -118,10 +118,15 @@ impl Follow {
             match next {
                 Next::Go => {}
                 Next::Archived => {
+                    // A stream opened from here on ignores the archive, so it starts its own tail.
+                    self.unlist();
                     self.fill().await;
                     // The stream ends after the log's last events, once they are read.
-                    while self.failed && !inbox.is_closed() {
+                    while self.failed {
                         tokio::time::sleep(wait).await;
+                        if inbox.is_closed() {
+                            break;
+                        }
                         wait = (wait * 2).min(RETRY_MOST);
                         self.fill().await;
                     }
@@ -140,24 +145,18 @@ impl Follow {
             None => 0,
             // The key was made again: entries of the last epoch may be lost.
             Some(_) => {
+                // An archived end fills once, as the stream ends.
+                if self.ends_on_archive && entries.iter().any(|e| matches!(e.item, LiveItem::Archived)) {
+                    return Next::Archived;
+                }
                 if let next @ (Next::Archived | Next::End) = self.fill().await {
                     return next;
                 }
-                // The fill sent what the log holds; an end among the entries still ends the stream.
-                for entry in entries {
-                    match entry.item {
-                        // A failed fill is read again before the stream ends.
-                        LiveItem::Archived if self.ends_on_archive => {
-                            return match self.failed {
-                                true => Next::Archived,
-                                false => Next::End,
-                            };
-                        }
-                        LiveItem::Deleted => return self.deleted(),
-                        LiveItem::Event { .. } | LiveItem::Archived => {}
-                    }
-                }
-                return Next::Go;
+                // The fill sent what the log holds; a deleted end among the entries still ends the stream.
+                return match entries.iter().any(|e| matches!(e.item, LiveItem::Deleted)) {
+                    true => self.deleted(),
+                    false => Next::Go,
+                };
             }
         };
         let fresh: Vec<LiveEntry> = entries.iter().filter(|e| e.n > top).cloned().collect();
