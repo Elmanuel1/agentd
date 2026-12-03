@@ -121,7 +121,7 @@ impl SessionsService {
         });
         let key = (id.clone(), session.archived_at.is_none());
         let (sub, mut started) = {
-            let mut map = streams.tails.lock();
+            let (mut map, mut starting) = (streams.tails.lock(), None);
             if !map.contains_key(&key) {
                 let (tx, (notices, inbox), (ready, started)) =
                     (broadcast::channel(BUFFER).0, mpsc::channel(HELD), watch::channel(None));
@@ -130,11 +130,15 @@ impl SessionsService {
                 let follow = Follow::new(events, store, live, streams, ws, id.clone(), tx.clone());
                 let follow = follow.ends_on_archive(key.1).behind(&behind);
                 map.insert(key.clone(), Tail { tx, inbox: notices, behind, subscribers: 0, started });
-                drop(tokio::spawn(start(follow, inbox, ready)));
+                starting = Some(start(follow, inbox, ready));
             }
             let tail = map.get_mut(&key).ok_or_else(|| ApiError::internal("the tail was not listed"))?;
             tail.subscribers += 1;
             let (rx, inbox, tails) = (tail.tx.subscribe(), tail.inbox.clone(), streams.tails.clone());
+            // Started once its first stream listens, which hears even an end the start finds.
+            if let Some(starting) = starting {
+                drop(tokio::spawn(starting));
+            }
             (Subscription { rx, inbox, tails, key }, tail.started.clone())
         };
         // A stream is open once its tail follows the live stream, however many requests wait on the start.
@@ -163,8 +167,10 @@ impl SessionsService {
 
 /// Give `notice` to `tail`, never waiting: a full tail is marked behind instead.
 fn hand(tail: &Tail, notice: Notice) {
-    if let Err(mpsc::error::TrySendError::Full(_)) = tail.inbox.try_send(notice) {
+    if let Err(mpsc::error::TrySendError::Full(notice)) = tail.inbox.try_send(notice) {
         tail.behind.store(true, Ordering::Relaxed);
+        // The tail may have emptied its inbox before the mark: a notice that now fits wakes it to see it.
+        let _ = tail.inbox.try_send(notice);
     }
 }
 

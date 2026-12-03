@@ -5,7 +5,7 @@
 use shared::BackendError;
 use tokio::sync::{mpsc, watch};
 
-use super::follow::Follow;
+use super::follow::{Follow, Next};
 use crate::live::Notice;
 
 /// `None` while the tail starts; then whether it follows its live stream.
@@ -14,16 +14,25 @@ pub(super) type Started = Option<Result<(), BackendError>>;
 /// Listen, read where the live stream stands, then follow it. The stream
 /// has no replay: it starts after the latest live entry, heard from before
 /// that entry is read so none falls between.
-pub(super) async fn start(follow: Follow, inbox: mpsc::Receiver<Notice>, ready: watch::Sender<Started>) {
+pub(super) async fn start(mut follow: Follow, inbox: mpsc::Receiver<Notice>, ready: watch::Sender<Started>) {
     let (ws, id, live) = (follow.ws.clone(), follow.id.clone(), follow.live.clone());
     let mark = match live.listen(&ws, &id).await {
         Ok(()) => live.mark(&ws, &id).await.inspect_err(|_| live.unlisten(&ws, &id)),
         Err(e) => Err(e),
     };
-    match mark {
-        Ok(mark) => {
+    // An end committed after the stream's session read lies before the mark:
+    // the session read after the mark finds it.
+    let started = match mark {
+        Ok(mark) => follow.ended().await.map(|end| (mark, end)).map_err(|e| {
+            live.unlisten(&ws, &id);
+            BackendError::new(e)
+        }),
+        Err(e) => Err(e),
+    };
+    match started {
+        Ok((mark, end)) => {
             ready.send_replace(Some(Ok(())));
-            follow.run(inbox, mark).await;
+            follow.run(inbox, mark, end.unwrap_or(Next::Go)).await;
         }
         Err(e) => {
             // The next stream lists a tail of its own.

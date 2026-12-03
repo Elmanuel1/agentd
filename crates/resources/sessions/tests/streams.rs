@@ -107,8 +107,12 @@ impl NativeSessionEventLog for Filled {
     }
 }
 
-/// One session, archived or not, until a test archives it.
-struct OneSession(Mutex<sessions::Session>);
+/// One session as each read finds it: a test archives it, deletes it, fails
+/// its reads, or changes it after the next read.
+struct OneSession {
+    now: Mutex<Result<sessions::Session, StoreError>>,
+    then: Mutex<Option<Result<sessions::Session, StoreError>>>,
+}
 
 impl NativeSessionReplace for OneSession {
     async fn replace(
@@ -127,7 +131,12 @@ impl NativeSessionsStore for OneSession {
         unimplemented!()
     }
     async fn get(&self, _: &WorkspaceId, _: &SessionId) -> Result<sessions::Session, StoreError> {
-        Ok(self.0.lock().clone())
+        let mut now = self.now.lock();
+        let read = now.clone();
+        if let Some(then) = self.then.lock().take() {
+            *now = then;
+        }
+        read
     }
     async fn delete(&self, _: &WorkspaceId, _: &SessionId) -> Result<sessions::Session, StoreError> {
         unimplemented!()
@@ -287,7 +296,7 @@ fn rig(archived: bool) -> Rig {
         serde_json::from_str(include_str!("../../../../conformance/fixtures/session.create.json")).unwrap();
     session.archived_at = archived.then(Timestamp::now);
     let (log, test_live) = (Arc::new(Filled::default()), Arc::new(TestLive::default()));
-    let store = Arc::new(OneSession(Mutex::new(session.clone())));
+    let store = Arc::new(OneSession { now: Mutex::new(Ok(session.clone())), then: Mutex::default() });
     let metric_out = InMemoryMetricExporter::default();
     let meters =
         SdkMeterProvider::builder().with_reader(PeriodicReader::builder(metric_out.clone()).build()).build();
@@ -324,7 +333,11 @@ impl Rig {
 
     /// Archive the session in the store, before the change feed appends its archived end.
     fn archive(&self) {
-        self.store.0.lock().archived_at = Some(Timestamp::now());
+        *self.store.now.lock() = Ok(self.archived());
+    }
+
+    fn archived(&self) -> sessions::Session {
+        sessions::Session { archived_at: Some(Timestamp::now()), ..self.session.clone() }
     }
 
     fn expire(&self) {
@@ -756,15 +769,16 @@ async fn a_fill_reads_the_next_page_after_a_full_one() {
 }
 
 #[tokio::test]
-async fn a_resubscribe_before_any_entry_reads_the_history_from_its_start() {
-    // LS-6: the stream had no key when it opened.
+async fn a_catch_up_before_any_entry_reads_the_log() {
+    // LS-7: with no position, the epoch the tail sees may not be its first.
     let rig = rig(false);
     let mut sub = rig.subscribe().await;
     let missed = agent();
     rig.unheard(&[entry(&missed)]);
+    rig.log.pages.lock().push_back(Ok(vec![missed.clone()]));
     let _ = rig.live.notices.send(Notice::Missed(None));
     assert_eq!(next(&mut sub).await.unwrap(), missed);
-    assert!(rig.log.asked.lock().is_empty());
+    assert_eq!(rig.fills("postgres"), 1);
 }
 
 #[tokio::test]
@@ -835,7 +849,7 @@ async fn a_failed_history_read_is_read_again_with_no_notice() {
 
 #[tokio::test]
 async fn a_failed_mark_is_read_again_with_no_notice() {
-    // LS-6: the stream had no key when it opened, so a catch-up reads the mark first.
+    // LS-7: the stream had no key when it opened, so a catch-up reads the mark, then the log.
     let rig = rig(false);
     let mut sub = rig.subscribe().await;
     rig.live.down.store(true, Ordering::SeqCst);
@@ -843,6 +857,7 @@ async fn a_failed_mark_is_read_again_with_no_notice() {
     rig.unheard(&[entry(&missed)]);
     let _ = rig.live.notices.send(Notice::Missed(None));
     assert!(quiet(&mut sub).await);
+    rig.log.pages.lock().push_back(Ok(vec![missed.clone()]));
     rig.live.down.store(false, Ordering::SeqCst);
     assert_eq!(retried(&mut sub).await.unwrap(), missed);
 }
@@ -947,4 +962,110 @@ async fn an_event_processed_long_before_the_stream_opened_is_sent_once() {
     rig.append(&[entry(&last)]).await;
     assert_eq!(next(&mut sub).await.unwrap(), last);
     assert!(quiet(&mut sub).await);
+}
+
+fn store_failing() -> StoreError {
+    StoreError::Backend(BackendError::new(std::io::Error::other("store down")))
+}
+
+#[tokio::test]
+async fn a_catch_up_after_the_key_was_made_again_reads_the_expired_epoch_from_the_log() {
+    // LS-7: a tail that started with no key cannot tell its first epoch.
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let (lost, later, after) = (agent(), agent(), agent());
+    rig.unheard(&[entry(&lost)]);
+    rig.expire();
+    rig.unheard(&[entry(&later)]);
+    rig.log.pages.lock().push_back(Ok(vec![lost.clone(), later.clone()]));
+    let _ = rig.live.notices.send(Notice::Missed(None));
+    assert_eq!(next(&mut sub).await.unwrap(), lost);
+    assert_eq!(next(&mut sub).await.unwrap(), later);
+    rig.append(&[entry(&after)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), after, "from the new epoch's mark");
+}
+
+#[tokio::test]
+async fn a_gap_read_that_finds_the_session_gone_sends_session_deleted_once() {
+    // LS-9
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let one = agent();
+    rig.append(&[entry(&one)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), one);
+    rig.expire();
+    *rig.store.now.lock() = Err(StoreError::NotFound);
+    rig.append(&[entry(&agent())]).await;
+    let last = next(&mut sub).await.unwrap();
+    assert!(matches!(last.payload, EventPayload::Session(SessionEvent::Deleted {})));
+    assert!(matches!(next(&mut sub).await, Err(RecvError::Closed)));
+    assert!(rig.log.asked.lock().is_empty());
+}
+
+#[tokio::test]
+async fn a_failed_session_read_is_read_again_with_no_notice() {
+    // LS-7
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let one = agent();
+    rig.append(&[entry(&one)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), one);
+    rig.expire();
+    *rig.store.now.lock() = Err(store_failing());
+    let two = agent();
+    rig.append(&[entry(&two)]).await;
+    assert!(quiet(&mut sub).await);
+    *rig.store.now.lock() = Ok(rig.session.clone());
+    rig.log.pages.lock().push_back(Ok(vec![two.clone()]));
+    assert_eq!(retried(&mut sub).await.unwrap(), two);
+}
+
+#[tokio::test]
+async fn a_new_epoch_on_an_archived_session_ends_a_stream_opened_before_the_archive() {
+    // LS-7, LS-8: the new epoch holds no archived end.
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let one = agent();
+    rig.append(&[entry(&one)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), one);
+    rig.archive();
+    rig.expire();
+    let last = agent();
+    rig.log.pages.lock().push_back(Ok(vec![last.clone()]));
+    rig.append(&[entry(&last)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), last);
+    assert!(matches!(next(&mut sub).await, Err(RecvError::Closed)));
+    assert_eq!(rig.log.asked.lock().len(), 1, "one read of the log");
+}
+
+#[tokio::test]
+async fn an_archive_committed_while_a_stream_starts_ends_it() {
+    // LS-8: the archived end lies before the tail's mark.
+    let rig = rig(false);
+    *rig.store.then.lock() = Some(Ok(rig.archived()));
+    let last = agent();
+    rig.log.pages.lock().push_back(Ok(vec![last.clone()]));
+    let mut sub = rig.subscribe().await;
+    assert_eq!(next(&mut sub).await.unwrap(), last);
+    assert!(matches!(next(&mut sub).await, Err(RecvError::Closed)));
+}
+
+#[tokio::test]
+async fn a_delete_committed_while_a_stream_starts_ends_it_with_session_deleted() {
+    // LS-9: the deleted end lies before the tail's mark.
+    let rig = rig(false);
+    *rig.store.then.lock() = Some(Err(StoreError::NotFound));
+    let mut sub = rig.subscribe().await;
+    let last = next(&mut sub).await.unwrap();
+    assert!(matches!(last.payload, EventPayload::Session(SessionEvent::Deleted {})));
+    assert!(matches!(next(&mut sub).await, Err(RecvError::Closed)));
+}
+
+#[tokio::test]
+async fn a_failed_session_read_at_the_start_refuses_the_stream() {
+    let rig = rig(false);
+    *rig.store.then.lock() = Some(Err(store_failing()));
+    let err = rig.service.subscribe(&rig.ctx, rig.session.id.as_str(), None).await.unwrap_err();
+    assert_eq!(err.status, 500);
+    assert_eq!(*rig.live.listening.lock(), 0, "the refused stream stopped listening");
 }

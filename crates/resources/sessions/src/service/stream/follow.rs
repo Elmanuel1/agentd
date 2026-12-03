@@ -92,10 +92,27 @@ impl Follow {
     }
 
     /// Follow from `mark` until the session ends or its last subscriber here leaves.
-    pub(super) async fn run(mut self, mut inbox: mpsc::Receiver<Notice>, mark: Option<Mark>) {
+    pub(super) async fn run(mut self, mut inbox: mpsc::Receiver<Notice>, mark: Option<Mark>, first: Next) {
         self.at = mark;
-        let mut wait = RETRY;
+        let (mut next, mut wait) = (first, RETRY);
         loop {
+            match next {
+                Next::Go => {}
+                Next::Archived => {
+                    self.read_log(self.at.clone()).await;
+                    // The stream ends after the log's last events, once they are read.
+                    while self.failed {
+                        tokio::time::sleep(wait).await;
+                        if inbox.is_closed() {
+                            break;
+                        }
+                        wait = (wait * 2).min(RETRY_MOST);
+                        self.read_log(self.at.clone()).await;
+                    }
+                    return self.close();
+                }
+                Next::End => return self.close(),
+            }
             let notice = match self.failed {
                 false => {
                     wait = RETRY;
@@ -111,29 +128,12 @@ impl Follow {
                 },
             };
             let Some(notice) = notice else { break };
-            let mut next = match notice {
+            next = match notice {
                 Notice::Appended { epoch, entries, .. } => self.appended(&epoch, &entries).await,
                 Notice::Missed(_) => self.caught_up().await,
             };
             if matches!(next, Next::Go) && self.behind.swap(false, Ordering::Relaxed) {
                 next = self.caught_up().await;
-            }
-            match next {
-                Next::Go => {}
-                Next::Archived => {
-                    self.fill().await;
-                    // The stream ends after the log's last events, once they are read.
-                    while self.failed {
-                        tokio::time::sleep(wait).await;
-                        if inbox.is_closed() {
-                            break;
-                        }
-                        wait = (wait * 2).min(RETRY_MOST);
-                        self.fill().await;
-                    }
-                    return self.close();
-                }
-                Next::End => return self.close(),
             }
         }
         self.live.unlisten(&self.ws, &self.id);
@@ -142,7 +142,9 @@ impl Follow {
     async fn appended(&mut self, epoch: &str, entries: &[LiveEntry]) -> Next {
         let top = match &self.at {
             Some(at) if at.epoch == epoch => at.top,
-            // No key when the stream started: every entry of the first epoch is after it.
+            // No key when the stream started: every entry of the first epoch is after it,
+            // unless a read is pending, which may have missed an epoch.
+            None if self.failed => return self.recover().await,
             None => 0,
             // The key was made again: entries of the last epoch may be lost.
             Some(_) => {

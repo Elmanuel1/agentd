@@ -5,8 +5,6 @@
 //! `failed`, and it reads again. A gap may hide the archived end, so a tail
 //! whose streams end on the archive reads the session before the log.
 
-use shared::BackendError;
-
 use std::time::Duration;
 
 use super::follow::{Follow, Next};
@@ -21,53 +19,45 @@ const PAGE: usize = 1000;
 pub(super) const MARGIN: Duration = Duration::from_secs(5);
 
 impl Follow {
-    /// Where the live stream stands; a failed read marks the tail failed.
-    async fn read_mark(&mut self) -> Result<Option<Mark>, BackendError> {
-        self.live.mark(&self.ws, &self.id).await.inspect_err(|e| {
-            tracing::warn!(session = %self.id, error = %e, "sessions: could not read the live stream");
-            self.failed = true;
-        })
-    }
-
-    /// The archived end's fill.
-    pub(super) async fn fill(&mut self) -> Next {
-        // Read first: every entry up to it is in the log the fill reads.
-        match self.read_mark().await {
-            Ok(mark) => self.read_log(mark).await,
-            Err(_) => Next::Go,
-        }
-    }
-
     /// A fill for a gap, which may hide the archived end.
     pub(super) async fn recover(&mut self) -> Next {
-        match self.read_mark().await {
-            Ok(mark) => self.recover_from(mark).await,
-            Err(_) => Next::Go,
-        }
-    }
-
-    /// The session after the mark: an archived end past the mark reaches the
-    /// tail live, and one before it was committed before this read.
-    async fn recover_from(&mut self, mark: Option<Mark>) -> Next {
-        if self.ends_on_archive {
-            match self.store.get(&self.ws, &self.id).await {
-                Ok(session) if session.archived_at.is_some() => return Next::Archived,
-                Ok(_) => {}
-                Err(StoreError::NotFound) => {
-                    self.failed = false;
-                    return self.deleted();
-                }
-                Err(e) => {
-                    tracing::warn!(session = %self.id, error = %e, "sessions: could not read the session");
-                    self.failed = true;
-                    return Next::Go;
-                }
+        // The mark first: an end after it reaches the tail live, and one before it
+        // was committed before the session read that follows.
+        let mark = match self.live.mark(&self.ws, &self.id).await {
+            Ok(mark) => mark,
+            Err(e) => {
+                tracing::warn!(session = %self.id, error = %e, "sessions: could not read the live stream");
+                self.failed = true;
+                return Next::Go;
+            }
+        };
+        match self.ended().await {
+            Ok(None) => self.read_log(mark).await,
+            Ok(Some(next)) => {
+                self.failed = false;
+                next
+            }
+            Err(e) => {
+                tracing::warn!(session = %self.id, error = %e, "sessions: could not read the session");
+                self.failed = true;
+                Next::Go
             }
         }
-        self.read_log(mark).await
     }
 
-    async fn read_log(&mut self, mark: Option<Mark>) -> Next {
+    /// For a tail whose streams end on the archive: the session's end, once it was archived or deleted.
+    pub(super) async fn ended(&mut self) -> Result<Option<Next>, StoreError> {
+        if !self.ends_on_archive {
+            return Ok(None);
+        }
+        match self.store.get(&self.ws, &self.id).await {
+            Ok(session) => Ok(session.archived_at.map(|_| Next::Archived)),
+            Err(StoreError::NotFound) => Ok(Some(self.deleted())),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub(super) async fn read_log(&mut self, mark: Option<Mark>) -> Next {
         // From before the stream opened too: the writer's clock may run behind the reader's.
         let since = self.since.earlier_by(MARGIN);
         let mut skip = 0;
@@ -99,15 +89,8 @@ impl Follow {
 
     /// Read what the subscription may have missed.
     pub(super) async fn caught_up(&mut self) -> Next {
-        let at = match self.at.clone() {
-            Some(at) => at,
-            None => match self.read_mark().await {
-                Ok(Some(mark)) => Mark { top: 0, ..mark },
-                // The key may have expired with what was missed in it.
-                Ok(None) => return self.recover_from(None).await,
-                Err(_) => return Next::Go,
-            },
-        };
+        // With no position, the epoch the tail sees may not be its first: the log holds what it missed.
+        let Some(at) = self.at.clone() else { return self.recover().await };
         self.read_history(&at.epoch, at.top).await
     }
 
