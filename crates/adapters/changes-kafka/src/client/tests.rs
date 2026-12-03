@@ -47,7 +47,9 @@ async fn ask(context: &Context) -> Result<String, String> {
     context.generate_oauth_token(None).map(|t| t.token).map_err(|e| e.to_string())
 }
 
-#[tokio::test(flavor = "multi_thread")]
+// One thread: the fetch an ask spawns runs only once the test waits, so the
+// ask that spawned it cannot see its token.
+#[tokio::test(flavor = "current_thread")]
 async fn with_no_token_an_ask_is_refused_and_the_next_one_has_the_fetched_token() {
     let context = context(Flaky { failing: 0, asked: AtomicUsize::new(0) }, None);
     assert_eq!(ask(&context).await, Err("no OAUTHBEARER token yet".into()));
