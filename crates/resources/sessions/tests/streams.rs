@@ -1069,3 +1069,23 @@ async fn a_failed_session_read_at_the_start_refuses_the_stream() {
     assert_eq!(err.status, 500);
     assert_eq!(*rig.live.listening.lock(), 0, "the refused stream stopped listening");
 }
+
+#[tokio::test]
+async fn an_entry_while_a_keyless_tail_s_read_is_pending_reads_the_log() {
+    // LS-7: the entry's epoch may not be the tail's first.
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let (lost, two) = (agent(), agent());
+    rig.unheard(&[entry(&lost)]);
+    rig.live.down.store(true, Ordering::SeqCst);
+    let _ = rig.live.notices.send(Notice::Missed(None));
+    assert!(quiet(&mut sub).await);
+    rig.expire();
+    rig.live.down.store(false, Ordering::SeqCst);
+    rig.log.pages.lock().push_back(Ok(vec![lost.clone(), two.clone()]));
+    rig.append(&[entry(&two)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), lost);
+    assert_eq!(next(&mut sub).await.unwrap(), two);
+    assert!(quiet(&mut sub).await);
+    assert_eq!(rig.fills("postgres"), 1);
+}

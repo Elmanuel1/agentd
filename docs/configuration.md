@@ -776,17 +776,19 @@ a delete a deleted end. A live stream is the Valkey stream `agentd:live:{<worksp
 `agentd:live:{<workspace>:<session>}:meta` (its epoch and last entry number), with the sorted set
 `agentd:live:{<workspace>:<session>}:known` of the items it stored (event ids, `archived`, `deleted`) by number.
 An item already known keeps its number and is not stored again, so a change the feed delivers twice is stored
-once, while the set still holds it: a repeat after 100 newer items of the session is stored again. It keeps
-about the latest 100 entries and as many known items, and expires 5 minutes after its last append; a new key
-starts a new epoch. Each append, a known item's included, is pushed on the channel of the same name:
-`SPUBLISH` on a cluster, `PUBLISH` on a standalone Valkey.
+once, while the set still holds it: a repeat after 100 newer items of the session is stored again, and a
+stream gets it again once the tail's 5 s of sent ids passed it. It keeps about the latest 100 entries and as
+many known items, and expires 5 minutes after its last append; a new key starts a new epoch. Each append, a
+known item's included, is pushed on the channel of the same name: `SPUBLISH` on a cluster, `PUBLISH` on a
+standalone Valkey.
 
 Each replica runs up to two tails per session it streams: one for streams opened before the session was
 archived, which end on its archived end, and one for streams opened after, which ignore it. A tail subscribes
 to the session's channel, reads the last entry number, and sends each entry after it to the session's streams
 on that replica; a stream starts after the latest entry, with no replay. A skipped number or a resubscribe
-reads the gap from the Valkey stream; a tail that started with no key reads it from Postgres, since the epoch
-it sees may not be its first. A gap the Valkey stream no longer holds, or a new epoch, reads the session's
+reads the gap from the Valkey stream; a tail with no position yet (no key when it started, and no entry since)
+reads it from Postgres, since the epoch it sees may not be its first, and so does an entry that reaches it
+while such a read is pending. A gap the Valkey stream no longer holds, or a new epoch, reads the session's
 events processed since 5 s before the last one sent (or before the stream opened) from Postgres, in pages of
 1000, in `processed_at` order, and sends the ones not sent: a tail keeps the ids it sent for the same 5 s.
 Such a gap may hide the archived end, so a tail whose streams end on it reads the session, after the last
