@@ -13,6 +13,12 @@ def name(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:8]}"
 
 
+def user_events(page) -> list[str]:
+    # A server whose loop serves the agent's model starts a turn, and its
+    # status and span events interleave with the client's (ordered by processed_at).
+    return [e.type for e in page.data if e.type.startswith("user.")]
+
+
 @pytest.fixture
 def setup(client: anthropic.Anthropic):
     agent = client.beta.agents.create(name=name("sdk-sess-agent"), model="claude-sonnet-4-6")
@@ -55,8 +61,7 @@ def test_create_takes_budget_initial_events_and_overrides(client, setup) -> None
     )
     assert session.agent.system == "override"
     assert session.budget.max_list_cost.amount == "500"
-    events = client.beta.sessions.events.list(session.id)
-    assert [e.type for e in events.data] == ["user.message"]
+    assert user_events(client.beta.sessions.events.list(session.id)) == ["user.message"]
 
 
 def test_update_merges_metadata_and_clears_on_null(client, setup) -> None:
@@ -114,7 +119,7 @@ def test_events_take_the_runner_limit_and_filters(client, setup) -> None:
     page = client.beta.sessions.events.list(session.id, limit=1000, types=["user.interrupt"])
     assert [e.type for e in page.data] == ["user.interrupt"]
     newest = client.beta.sessions.events.list(session.id, order="desc")
-    assert [e.type for e in newest.data] == ["user.interrupt", "user.message"]
+    assert user_events(newest) == ["user.interrupt", "user.message"]
 
 
 def test_tool_results_and_rich_content_are_accepted(client, setup) -> None:
