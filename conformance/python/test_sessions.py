@@ -1,6 +1,7 @@
 """Sessions, events, the stream and resources through the SDK."""
 
 import io
+import os
 import threading
 import time
 import uuid
@@ -59,9 +60,27 @@ def test_create_takes_budget_initial_events_and_overrides(client, setup) -> None
         budget={"type": "limit", "max_list_cost": {"amount": "500", "currency": "USD"}},
         initial_events=[{"type": "user.message", "content": [{"type": "text", "text": "start"}]}],
     )
+    assert session.status == "running"
     assert session.agent.system == "override"
     assert session.budget.max_list_cost.amount == "500"
     assert user_events(client.beta.sessions.events.list(session.id)) == ["user.message"]
+
+
+def test_a_create_with_initial_events_runs_its_turn_to_idle(client) -> None:
+    agent = client.beta.agents.create(name=name("sdk-sess-run"), model=os.environ.get("AGENTD_TEST_MODEL", "claude-sonnet-5-5"))
+    env = client.beta.environments.create(name=name("sdk-sess-env"))
+    session = client.beta.sessions.create(
+        agent=agent.id, environment_id=env.id,
+        initial_events=[{"type": "user.message", "content": [{"type": "text", "text": "Reply with the single word pong."}]}],
+    )
+    assert session.status == "running"
+    deadline = time.monotonic() + 120
+    while client.beta.sessions.retrieve(session.id).status != "idle":
+        assert time.monotonic() < deadline, "the turn did not end within 120 s"
+        time.sleep(1)
+    events = list(client.beta.sessions.events.list(session.id, limit=1000))
+    assert "agent.message" in [e.type for e in events]
+    assert [e for e in events if e.type == "session.status_idle"][-1].stop_reason.type == "end_turn"
 
 
 def test_update_merges_metadata_and_clears_on_null(client, setup) -> None:
