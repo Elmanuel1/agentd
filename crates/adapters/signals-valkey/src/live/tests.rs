@@ -71,6 +71,27 @@ async fn entries_are_numbered_one_after_another_within_an_epoch() {
 }
 
 #[tokio::test]
+async fn an_item_appended_again_keeps_its_number_and_is_pushed_again() {
+    for valkey in test_valkeys() {
+        let (writer, reader) = (ValkeyLive::connect(&valkey).unwrap(), ValkeyLive::connect(&valkey).unwrap());
+        let (ws, id) = session();
+        let (first, again) = (event(), event());
+        writer.append(&ws, &id, &[first.clone(), LiveItem::Archived]).await.unwrap();
+        let mut rx = reader.notices();
+        reader.listen(&ws, &id).await.unwrap();
+        writer.append(&ws, &id, &[first, again.clone(), LiveItem::Archived]).await.unwrap();
+        let Notice::Appended { entries, .. } = heard(&mut rx, &id).await else { panic!("an append") };
+        assert_eq!(entries.iter().map(|e| e.n).collect::<Vec<_>>(), [1, 2, 3], "in number order");
+        let mark = writer.mark(&ws, &id).await.unwrap().unwrap();
+        assert_eq!(mark.top, 3, "only the new item is stored");
+        let all = writer.history(&ws, &id, &mark.epoch, 0).await.unwrap().unwrap();
+        assert_eq!(all.iter().map(|e| e.n).collect::<Vec<_>>(), [1, 2, 3]);
+        assert_eq!(all[2].item, again);
+        reader.unlisten(&ws, &id);
+    }
+}
+
+#[tokio::test]
 async fn a_new_key_starts_a_new_epoch() {
     for valkey in test_valkeys() {
         let live = ValkeyLive::connect(&valkey).unwrap();
@@ -102,7 +123,9 @@ async fn the_stream_keeps_about_a_hundred_and_expires() {
         let len: usize = conn.xlen(&key).await.unwrap();
         assert!((KEPT..300).contains(&len), "{len}");
         assert_eq!(live.history(&ws, &id, &mark.epoch, 0).await.unwrap(), None, "trimmed");
-        for k in [key.clone(), format!("{key}:meta")] {
+        let known: usize = conn.zcard(format!("{key}:known")).await.unwrap();
+        assert_eq!(known, KEPT, "as many known items as entries kept");
+        for k in [key.clone(), format!("{key}:meta"), format!("{key}:known")] {
             let ttl: i64 = conn.pttl(&k).await.unwrap();
             assert!(ttl > 0 && ttl <= TTL.as_millis() as i64, "{k}: {ttl}");
         }

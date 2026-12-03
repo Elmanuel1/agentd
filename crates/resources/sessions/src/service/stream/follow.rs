@@ -4,17 +4,22 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use shared::{Timestamp, WorkspaceId};
 use tokio::sync::{broadcast, mpsc};
 
-use super::metrics::{Source, StreamMetrics};
+use super::metrics::StreamMetrics;
 use super::sent::Sent;
 use super::{Streams, Tails};
 use crate::events::Event;
 use crate::live::{LiveEntry, LiveItem, LiveStreams, Mark, Notice};
 use crate::store::SessionEventLog;
 use crate::types::SessionId;
+
+/// How long a tail waits before it reads again after a failed read, doubling up to [`RETRY_MOST`].
+const RETRY: Duration = Duration::from_secs(1);
+const RETRY_MOST: Duration = Duration::from_secs(30);
 
 pub(super) struct Follow {
     pub(super) events: Arc<dyn SessionEventLog>,
@@ -28,6 +33,8 @@ pub(super) struct Follow {
     ends_on_archive: bool,
     /// Notices were dropped while this tail was full.
     behind: Arc<AtomicBool>,
+    /// A read of the live stream or the log failed, and is tried again.
+    pub(super) failed: bool,
     /// Where the tail stands in the live stream; `None` while the stream had no key.
     pub(super) at: Option<Mark>,
     pub(super) sent: Sent,
@@ -63,6 +70,7 @@ impl Follow {
             tx,
             ends_on_archive: false,
             behind: Arc::default(),
+            failed: false,
             at: None,
             sent: Sent::default(),
             since: Timestamp::now(),
@@ -83,7 +91,23 @@ impl Follow {
     /// Follow from `mark` until the session ends or its last subscriber here leaves.
     pub(super) async fn run(mut self, mut inbox: mpsc::Receiver<Notice>, mark: Option<Mark>) {
         self.at = mark;
-        while let Some(notice) = inbox.recv().await {
+        let mut wait = RETRY;
+        loop {
+            let notice = match self.failed {
+                false => {
+                    wait = RETRY;
+                    inbox.recv().await
+                }
+                // A failed read is tried again on its own: an idle session sends no notice.
+                true => match tokio::time::timeout(wait, inbox.recv()).await {
+                    Ok(notice) => notice,
+                    Err(_) => {
+                        wait = (wait * 2).min(RETRY_MOST);
+                        Some(Notice::Missed(None))
+                    }
+                },
+            };
+            let Some(notice) = notice else { break };
             let mut next = match notice {
                 Notice::Appended { epoch, entries, .. } => self.appended(&epoch, &entries).await,
                 Notice::Missed(_) => self.caught_up().await,
@@ -95,6 +119,12 @@ impl Follow {
                 Next::Go => {}
                 Next::Archived => {
                     self.fill().await;
+                    // The stream ends after the log's last events, once they are read.
+                    while self.failed && !inbox.is_closed() {
+                        tokio::time::sleep(wait).await;
+                        wait = (wait * 2).min(RETRY_MOST);
+                        self.fill().await;
+                    }
                     return self.close();
                 }
                 Next::End => return self.close(),
@@ -125,44 +155,17 @@ impl Follow {
             }
         };
         let fresh: Vec<LiveEntry> = entries.iter().filter(|e| e.n > top).cloned().collect();
-        match fresh.first() {
-            None => Next::Go,
-            Some(first) if first.n == top + 1 => self.apply(epoch, fresh),
-            Some(_) => self.read_history(epoch, top).await,
+        if fresh.is_empty() {
+            return Next::Go;
+        }
+        // The numbers after `top` with none skipped, or the gap is read from the history.
+        match fresh.iter().zip(top + 1..).all(|(e, n)| e.n == n) {
+            true => self.apply(epoch, fresh),
+            false => self.read_history(epoch, top).await,
         }
     }
 
-    /// Read what the subscription may have missed.
-    async fn caught_up(&mut self) -> Next {
-        let at = match self.at.clone() {
-            Some(at) => at,
-            None => match self.live.mark(&self.ws, &self.id).await {
-                Ok(Some(mark)) => Mark { top: 0, ..mark },
-                Ok(None) => return Next::Go,
-                Err(e) => {
-                    tracing::warn!(session = %self.id, error = %e, "sessions: could not read the live stream");
-                    return Next::Go;
-                }
-            },
-        };
-        self.read_history(&at.epoch, at.top).await
-    }
-
-    async fn read_history(&mut self, epoch: &str, after: u64) -> Next {
-        match self.live.history(&self.ws, &self.id, epoch, after).await {
-            Ok(Some(entries)) => {
-                self.metrics.filled(Source::History);
-                self.apply(epoch, entries)
-            }
-            Ok(None) => self.fill().await,
-            Err(e) => {
-                tracing::warn!(session = %self.id, error = %e, "sessions: could not read the live stream's history");
-                Next::Go
-            }
-        }
-    }
-
-    fn apply(&mut self, epoch: &str, entries: Vec<LiveEntry>) -> Next {
+    pub(super) fn apply(&mut self, epoch: &str, entries: Vec<LiveEntry>) -> Next {
         for entry in entries {
             self.at = Some(Mark { epoch: epoch.to_owned(), top: entry.n });
             match entry.item {

@@ -658,6 +658,75 @@ async fn a_sent_event_records_its_delivery_lag() {
     assert_eq!(rig.lags(), 1);
 }
 
+fn store_down() -> StoreError {
+    StoreError::Backend(BackendError::new(std::io::Error::other("down")))
+}
+
+#[tokio::test]
+async fn a_failed_fill_is_read_again_with_no_notice() {
+    // LS-7: an idle session sends no notice, so the tail tries again on its own.
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let one = agent();
+    rig.append(&[entry(&one)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), one);
+    rig.expire();
+    let last = agent();
+    rig.log.pages.lock().extend([Err(store_down()), Ok(vec![last.clone()])]);
+    rig.append(&[entry(&last)]).await;
+    let again = tokio::time::timeout(Duration::from_secs(4), sub.recv()).await.expect("read again in time");
+    assert_eq!(again.unwrap(), last);
+    assert_eq!(rig.log.asked.lock().len(), 2);
+}
+
+#[tokio::test]
+async fn an_archived_stream_ends_once_its_failed_fill_is_read_again() {
+    // LS-8
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let last = agent();
+    rig.log.pages.lock().extend([Err(store_down()), Ok(vec![last.clone()])]);
+    rig.append(&[LiveItem::Archived]).await;
+    let again = tokio::time::timeout(Duration::from_secs(4), sub.recv()).await.expect("read again in time");
+    assert_eq!(again.unwrap(), last);
+    assert!(matches!(next(&mut sub).await, Err(RecvError::Closed)));
+}
+
+#[tokio::test]
+async fn a_first_fill_reads_from_5_s_before_the_stream_opened() {
+    // LS-7: the writer's clock may run behind the reader's.
+    let rig = rig(false);
+    rig.append(&[entry(&agent())]).await;
+    let opened = Timestamp::now();
+    let mut sub = rig.subscribe().await;
+    rig.expire();
+    let e = agent();
+    rig.log.pages.lock().push_back(Ok(vec![e.clone()]));
+    rig.append(&[entry(&e)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), e);
+    let (since, ..) = rig.log.asked.lock()[0];
+    assert!(since >= opened.earlier_by(Duration::from_secs(5)), "{since:?}");
+    assert!(since <= Timestamp::now().earlier_by(Duration::from_secs(5)), "{since:?}");
+}
+
+#[tokio::test]
+async fn an_event_a_fill_reads_again_after_a_thousand_others_is_sent_once() {
+    // LS-10: sent ids are kept for the fill's margin, however many.
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let many: Vec<Event> = (0..1001).map(|_| agent()).collect();
+    for e in &many {
+        rig.append(&[entry(e)]).await;
+        assert_eq!(&next(&mut sub).await.unwrap(), e);
+    }
+    rig.expire();
+    let last = agent();
+    rig.log.pages.lock().push_back(Ok(many.iter().cloned().chain([last.clone()]).collect()));
+    rig.append(&[entry(&last)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), last);
+    assert!(quiet(&mut sub).await);
+}
+
 #[tokio::test]
 async fn a_fill_reads_the_next_page_after_a_full_one() {
     // LS-7: pages of 1000.

@@ -1,8 +1,9 @@
 //! [`LiveStreams`](sessions::live::LiveStreams) over Valkey. Per session, one
 //! hash tag: the stream `agentd:live:{<ws>:<session>}` of numbered entries,
-//! its hash `...:meta` (`epoch`, `top`), both expiring [`TTL`] after the last
-//! append, and the channel of the stream's name, which each append's entries
-//! are pushed on (`SPUBLISH` on a cluster).
+//! its hash `...:meta` (`epoch`, `top`), the sorted set `...:known` of the
+//! items stored, by number, all expiring [`TTL`] after the last append, and
+//! the channel of the stream's name, which each append's entries are pushed
+//! on (`SPUBLISH` on a cluster).
 
 use std::time::Duration;
 
@@ -66,16 +67,18 @@ impl NativeLiveStreams for ValkeyLive {
     async fn append(&self, ws: &WorkspaceId, id: &SessionId, items: &[LiveItem]) -> Result<(), BackendError> {
         let key = channel(ws, id);
         let mut call = redis::cmd("EVAL");
-        call.arg(APPEND).arg(2).arg(&key).arg(format!("{key}:meta"));
+        call.arg(APPEND).arg(3).arg(&key).arg(format!("{key}:meta")).arg(format!("{key}:known"));
         call.arg(new_epoch()).arg(TTL.as_millis() as u64).arg(KEPT);
         for item in items {
-            call.arg(serde_json::to_string(item).map_err(BackendError::new)?);
+            call.arg(known_as(item)).arg(serde_json::to_string(item).map_err(BackendError::new)?);
         }
         let mut conn = self.shared.get().await.map_err(BackendError::new)?;
-        let (epoch, top): (String, u64) = call.query_async(&mut conn).await.map_err(BackendError::new)?;
-        let first = top + 1 - items.len() as u64;
-        let entries =
-            items.iter().zip(first..).map(|(item, n)| LiveEntry { n, item: item.clone() }).collect();
+        let (epoch, numbers): (String, Vec<u64>) =
+            call.query_async(&mut conn).await.map_err(BackendError::new)?;
+        // An item stored before is pushed again: its first push may be the one that failed.
+        let mut entries: Vec<LiveEntry> =
+            items.iter().zip(numbers).map(|(item, n)| LiveEntry { n, item: item.clone() }).collect();
+        entries.sort_by_key(|e| e.n);
         let pushed = serde_json::to_string(&Pushed { epoch, entries }).map_err(BackendError::new)?;
         // A cluster's sharded channel lives on the keys' slot, so the push stays on their node.
         let publish = match self.shared {
@@ -147,6 +150,15 @@ impl NativeLiveStreams for ValkeyLive {
 
     fn notices(&self) -> broadcast::Receiver<Notice> {
         self.notices.subscribe()
+    }
+}
+
+/// What an append knows an item by: a session has one archived end and one deleted end.
+fn known_as(item: &LiveItem) -> &str {
+    match item {
+        LiveItem::Event { event, .. } => event.id.as_str(),
+        LiveItem::Archived => "archived",
+        LiveItem::Deleted => "deleted",
     }
 }
 

@@ -1,34 +1,34 @@
-//! The ids of the events a tail sent last, so it sends each once: the feed
+//! The ids of the events a tail sent, so it sends each once: the feed
 //! delivers at least once, and a fill reads again what may have been sent.
 
 use std::collections::{HashSet, VecDeque};
 
 use shared::Timestamp;
 
+use super::fill::MARGIN;
 use super::follow::{Follow, Next};
 use crate::events::{Event, EventId, SessionEvent};
 
-/// The event ids a tail remembers.
-const REMEMBERED: usize = 1000;
-
-/// The ids of the latest events sent.
+/// The ids of the events sent, each kept while a fill may read it again:
+/// until it was processed more than the fill's margin before the latest sent.
 #[derive(Default)]
 pub(super) struct Sent {
-    order: VecDeque<EventId>,
+    order: VecDeque<(Timestamp, EventId)>,
     ids: HashSet<EventId>,
 }
 
 impl Sent {
-    /// Remember `id`; false when it was sent already.
-    pub(super) fn insert(&mut self, id: &EventId) -> bool {
+    /// Remember `id`, processed `at`, and forget the ids processed before
+    /// `floor`; false when it was sent already.
+    pub(super) fn insert(&mut self, id: &EventId, at: Timestamp, floor: Timestamp) -> bool {
         if !self.ids.insert(id.clone()) {
             return false;
         }
-        self.order.push_back(id.clone());
-        if self.order.len() > REMEMBERED
-            && let Some(old) = self.order.pop_front()
-        {
-            self.ids.remove(&old);
+        self.order.push_back((at, id.clone()));
+        while self.order.front().is_some_and(|(at, _)| *at < floor) {
+            if let Some((_, old)) = self.order.pop_front() {
+                self.ids.remove(&old);
+            }
         }
         true
     }
@@ -37,7 +37,8 @@ impl Sent {
 impl Follow {
     /// Send `event` unless it was sent; `committed_at` measures its delivery.
     pub(super) fn send(&mut self, event: Event, committed_at: Option<Timestamp>) {
-        if !self.sent.insert(&event.id) {
+        let (at, floor) = (event.processed_at.unwrap_or(self.since), self.since.earlier_by(MARGIN));
+        if !self.sent.insert(&event.id, at, floor) {
             return;
         }
         if let Some(at) = event.processed_at.filter(|at| !self.sent_any || *at > self.since) {
