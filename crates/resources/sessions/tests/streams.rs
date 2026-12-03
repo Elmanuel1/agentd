@@ -107,8 +107,8 @@ impl NativeSessionEventLog for Filled {
     }
 }
 
-/// One session, archived or not.
-struct OneSession(sessions::Session);
+/// One session, archived or not, until a test archives it.
+struct OneSession(Mutex<sessions::Session>);
 
 impl NativeSessionReplace for OneSession {
     async fn replace(
@@ -127,7 +127,7 @@ impl NativeSessionsStore for OneSession {
         unimplemented!()
     }
     async fn get(&self, _: &WorkspaceId, _: &SessionId) -> Result<sessions::Session, StoreError> {
-        Ok(self.0.clone())
+        Ok(self.0.lock().clone())
     }
     async fn delete(&self, _: &WorkspaceId, _: &SessionId) -> Result<sessions::Session, StoreError> {
         unimplemented!()
@@ -273,6 +273,7 @@ impl NativeLiveStreams for TestLive {
 
 struct Rig {
     log: Arc<Filled>,
+    store: Arc<OneSession>,
     live: Arc<TestLive>,
     session: sessions::Session,
     ctx: AuthContext,
@@ -286,25 +287,22 @@ fn rig(archived: bool) -> Rig {
         serde_json::from_str(include_str!("../../../../conformance/fixtures/session.create.json")).unwrap();
     session.archived_at = archived.then(Timestamp::now);
     let (log, test_live) = (Arc::new(Filled::default()), Arc::new(TestLive::default()));
+    let store = Arc::new(OneSession(Mutex::new(session.clone())));
     let metric_out = InMemoryMetricExporter::default();
     let meters =
         SdkMeterProvider::builder().with_reader(PeriodicReader::builder(metric_out.clone()).build()).build();
     let live: Arc<dyn LiveStreams> = test_live.clone();
     let streams =
         Streams::new(live, Arc::new(LocalSignals::default()), Arc::new(Quiet), &meters.meter("test"));
-    let service = SessionsService::new(
-        Arc::new(OneSession(session.clone())),
-        log.clone(),
-        Arc::new(NoDeps),
-        ModelCatalog::default_catalog(),
-    )
-    .with_streams(streams);
+    let service =
+        SessionsService::new(store.clone(), log.clone(), Arc::new(NoDeps), ModelCatalog::default_catalog())
+            .with_streams(streams);
     let ctx = AuthContext {
         org: OrgId::new("org_t"),
         workspace: WorkspaceId::new("wrkspc_t"),
         api_key_id: "k".into(),
     };
-    Rig { log, live: test_live, session, ctx, service, meters, metric_out }
+    Rig { log, store, live: test_live, session, ctx, service, meters, metric_out }
 }
 
 impl Rig {
@@ -322,6 +320,11 @@ impl Rig {
     /// Append as the change feed does, the push lost on the way here.
     fn unheard(&self, items: &[LiveItem]) {
         self.live.keep(&self.session.id, items);
+    }
+
+    /// Archive the session in the store, before the change feed appends its archived end.
+    fn archive(&self) {
+        self.store.0.lock().archived_at = Some(Timestamp::now());
     }
 
     fn expire(&self) {
@@ -876,4 +879,23 @@ async fn a_stream_opened_while_an_archived_stream_retries_its_fill_stays_open() 
     let e = agent();
     rig.append(&[entry(&e)]).await;
     assert_eq!(next(&mut after).await.unwrap(), e, "no replay, and still open");
+}
+
+#[tokio::test]
+async fn a_stream_opened_after_the_archive_but_before_its_archived_end_arrives_stays_open() {
+    // LS-8: the change feed brings the archived end after the archive commits.
+    let rig = rig(false);
+    let mut before = rig.subscribe().await;
+    rig.archive();
+    let mut after = rig.subscribe().await;
+    assert_eq!(
+        *rig.live.listening.lock(),
+        2,
+        "a tail for the streams that end on the archive, one for the rest"
+    );
+    rig.append(&[LiveItem::Archived]).await;
+    assert!(matches!(next(&mut before).await, Err(RecvError::Closed)));
+    let e = agent();
+    rig.append(&[entry(&e)]).await;
+    assert_eq!(next(&mut after).await.unwrap(), e, "no fill, and still open");
 }

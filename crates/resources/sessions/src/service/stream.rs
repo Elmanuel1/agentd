@@ -1,8 +1,9 @@
-//! Live streams. Per replica, one tail per streamed session listens on the
-//! session's live stream, which the change feed appends to in commit order,
-//! and sends each event to the session's subscribers here. An open stream
-//! reads nothing from Postgres; only a gap the live stream no longer holds is
-//! read from the log.
+//! Live streams. Per replica, a tail per streamed session (two, while streams
+//! opened before and after its archive are open) listens on the session's
+//! live stream, which the change feed appends to in commit order, and sends
+//! each event to the session's subscribers here. An open stream reads nothing
+//! from Postgres; only a gap the live stream no longer holds is read from the
+//! log.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,7 +49,10 @@ struct Tail {
     started: watch::Receiver<Started>,
 }
 
-type Tails = Arc<Mutex<HashMap<SessionId, Tail>>>;
+/// A session's tails here, by whether their streams end on its archive: a
+/// stream opened before the archive ends on it, one opened after ignores it.
+type TailMap = HashMap<(SessionId, bool), Tail>;
+type Tails = Arc<Mutex<TailMap>>;
 
 /// How this replica hears the live streams, signals the engine, and whether it takes new streams.
 pub struct Streams {
@@ -115,21 +119,22 @@ impl SessionsService {
         streams.listening.call_once(|| {
             drop(tokio::spawn(dispatch(streams.live.notices(), Arc::downgrade(&streams.tails))));
         });
+        let key = (id.clone(), session.archived_at.is_none());
         let (sub, mut started) = {
             let mut map = streams.tails.lock();
-            if !map.contains_key(&id) {
+            if !map.contains_key(&key) {
                 let (tx, (notices, inbox), (ready, started)) =
                     (broadcast::channel(BUFFER).0, mpsc::channel(HELD), watch::channel(None));
                 let (ws, live, behind) = (ctx.workspace.clone(), streams.live.clone(), Arc::default());
                 let follow = Follow::new(self.events.clone(), live, streams, ws, id.clone(), tx.clone());
-                let follow = follow.ends_on_archive(session.archived_at.is_none()).behind(&behind);
-                map.insert(id.clone(), Tail { tx, inbox: notices, behind, subscribers: 0, started });
+                let follow = follow.ends_on_archive(key.1).behind(&behind);
+                map.insert(key.clone(), Tail { tx, inbox: notices, behind, subscribers: 0, started });
                 drop(tokio::spawn(start(follow, inbox, ready)));
             }
-            let tail = map.get_mut(&id).ok_or_else(|| ApiError::internal("the tail was not listed"))?;
+            let tail = map.get_mut(&key).ok_or_else(|| ApiError::internal("the tail was not listed"))?;
             tail.subscribers += 1;
             let (rx, inbox, tails) = (tail.tx.subscribe(), tail.inbox.clone(), streams.tails.clone());
-            (Subscription { rx, inbox, tails, id }, tail.started.clone())
+            (Subscription { rx, inbox, tails, key }, tail.started.clone())
         };
         // A stream is open once its tail follows the live stream, however many requests wait on the start.
         let failed = match started.wait_for(Option::is_some).await {
@@ -163,14 +168,15 @@ fn hand(tail: &Tail, notice: Notice) {
 }
 
 /// Hand each notice to its session's tail here.
-async fn dispatch(mut rx: broadcast::Receiver<Notice>, tails: Weak<Mutex<HashMap<SessionId, Tail>>>) {
+async fn dispatch(mut rx: broadcast::Receiver<Notice>, tails: Weak<Mutex<TailMap>>) {
     loop {
         let notice = rx.recv().await;
         let Some(tails) = tails.upgrade() else { return };
         let tails = tails.lock();
         match &notice {
             Ok(n @ (Notice::Appended { session: id, .. } | Notice::Missed(Some(id)))) => {
-                tails.get(id).iter().for_each(|t| hand(t, n.clone()));
+                let both = [true, false].map(|ends| tails.get(&(id.clone(), ends)));
+                both.into_iter().flatten().for_each(|t| hand(t, n.clone()));
             }
             // Notices were missed: every tail reads what it missed.
             Ok(Notice::Missed(None)) | Err(RecvError::Lagged(_)) => {

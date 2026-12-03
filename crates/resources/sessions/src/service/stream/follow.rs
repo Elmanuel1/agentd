@@ -185,9 +185,9 @@ impl Follow {
 
     /// Take the tail off the list, unless another replaced it.
     pub(super) fn unlist(&self) {
-        let mut tails = self.tails.lock();
-        if tails.get(&self.id).is_some_and(|t| t.tx.same_channel(&self.tx)) {
-            tails.remove(&self.id);
+        let (mut tails, key) = (self.tails.lock(), (self.id.clone(), self.ends_on_archive));
+        if tails.get(&key).is_some_and(|t| t.tx.same_channel(&self.tx)) {
+            tails.remove(&key);
         }
     }
 

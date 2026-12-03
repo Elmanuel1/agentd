@@ -14,7 +14,7 @@ pub struct Subscription {
     /// Keeps the tail running while this listener is.
     pub(super) inbox: mpsc::Sender<Notice>,
     pub(super) tails: Tails,
-    pub(super) id: SessionId,
+    pub(super) key: (SessionId, bool),
 }
 
 impl Subscription {
@@ -28,17 +28,17 @@ impl Drop for Subscription {
     fn drop(&mut self) {
         let mut tails = self.tails.lock();
         // Only the tail this listener joined, not one that replaced it.
-        if !tails.get(&self.id).is_some_and(|t| t.inbox.same_channel(&self.inbox)) {
+        if !tails.get(&self.key).is_some_and(|t| t.inbox.same_channel(&self.inbox)) {
             return;
         }
         // Counted under the lock, so two last listeners leaving at once still take the tail off.
-        let last = tails.get_mut(&self.id).is_some_and(|t| {
+        let last = tails.get_mut(&self.key).is_some_and(|t| {
             t.subscribers -= 1;
             t.subscribers == 0
         });
         if last {
             // With the listed sender gone too, the tail's inbox closes and it stops.
-            tails.remove(&self.id);
+            tails.remove(&self.key);
         }
     }
 }
