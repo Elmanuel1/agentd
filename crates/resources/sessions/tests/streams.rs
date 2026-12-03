@@ -38,7 +38,7 @@ use tokio::sync::broadcast::error::RecvError;
 #[derive(Default)]
 struct Filled {
     pages: Mutex<VecDeque<Result<Vec<Event>, StoreError>>>,
-    asked: Mutex<Vec<(Timestamp, usize)>>,
+    asked: Mutex<Vec<(Timestamp, usize, usize)>>,
 }
 
 impl sessions::store::NativeEngineReads for Filled {}
@@ -65,9 +65,9 @@ impl NativeSessionEventReads for Filled {
         _: &SessionId,
         since: Timestamp,
         skip: usize,
-        _: usize,
+        limit: usize,
     ) -> Result<Vec<Event>, StoreError> {
-        self.asked.lock().push((since, skip));
+        self.asked.lock().push((since, skip, limit));
         self.pages.lock().pop_front().unwrap_or(Ok(Vec::new()))
     }
 }
@@ -456,7 +456,7 @@ async fn a_trimmed_history_fills_from_the_log_each_event_once() {
     }
     assert!(quiet(&mut sub).await, "each event once");
     let since = one.processed_at.unwrap().earlier_by(Duration::from_secs(5));
-    assert_eq!(*rig.log.asked.lock(), [(since, 0)], "since 5 s before the last one sent");
+    assert_eq!(*rig.log.asked.lock(), [(since, 0, 1000)], "since 5 s before the last one sent");
     assert_eq!(rig.fills("postgres"), 1);
 }
 
@@ -505,6 +505,21 @@ async fn archiving_ends_a_stream_opened_before_it_and_not_one_opened_after() {
     let e = agent();
     rig_archived.append(&[LiveItem::Archived, entry(&e)]).await;
     assert_eq!(next(&mut sub).await.unwrap(), e, "still open after the archived end");
+}
+
+#[tokio::test]
+async fn an_archived_end_in_a_new_epoch_fills_from_the_log_then_ends() {
+    // LS-7, LS-8
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let (one, last) = (agent(), agent());
+    rig.append(&[entry(&one)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), one);
+    rig.expire();
+    rig.log.pages.lock().push_back(Ok(vec![one.clone(), last.clone()]));
+    rig.append(&[LiveItem::Archived]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), last);
+    assert!(matches!(next(&mut sub).await, Err(RecvError::Closed)));
 }
 
 #[tokio::test]
@@ -590,7 +605,7 @@ async fn a_fill_reads_the_next_page_after_a_full_one() {
         assert_eq!(&next(&mut sub).await.unwrap(), e);
     }
     let since = one.processed_at.unwrap().earlier_by(Duration::from_secs(5));
-    assert_eq!(*rig.log.asked.lock(), [(since, 0), (since, 1000)]);
+    assert_eq!(*rig.log.asked.lock(), [(since, 0, 1000), (since, 1000, 1000)]);
 }
 
 #[tokio::test]

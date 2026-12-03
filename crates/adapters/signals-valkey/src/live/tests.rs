@@ -43,6 +43,13 @@ fn a_channel_names_its_session() {
     assert_eq!(number("0-42"), Some(42));
 }
 
+#[test]
+fn a_push_that_does_not_decode_is_a_missed_notice() {
+    let (ws, id) = session();
+    let heard = Heard::Message { channel: channel(&ws, &id), payload: "{\"epoch\": 7}".into() };
+    assert!(matches!(notice(heard), Some(Notice::Missed(Some(missed))) if missed == id));
+}
+
 #[tokio::test]
 async fn entries_are_numbered_one_after_another_within_an_epoch() {
     for valkey in test_valkeys() {

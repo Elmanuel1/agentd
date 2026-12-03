@@ -5,13 +5,14 @@
 //! read from the log.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Once, Weak};
 
 use opentelemetry::metrics::Meter;
 use parking_lot::Mutex;
-use shared::{ApiError, AuthContext, ErrorType, WorkspaceId};
+use shared::{ApiError, AuthContext, BackendError, ErrorType, WorkspaceId};
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 
 use super::{SessionsService, map_store, parse_id};
 use crate::events::Event;
@@ -24,18 +25,27 @@ mod fill;
 mod follow;
 mod metrics;
 mod sent;
+mod start;
+mod subscription;
 
 use self::follow::Follow;
 use self::metrics::StreamMetrics;
+use self::start::{Started, start};
+pub use self::subscription::Subscription;
 
 /// Events a subscriber holds before it falls behind and its stream ends.
 const BUFFER: usize = 1024;
+/// Notices a tail holds; past them it is marked behind and reads what it missed.
+const HELD: usize = 64;
 
 /// A session's tail as its subscribers and the notices reach it.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct Tail {
     tx: broadcast::Sender<Event>,
-    inbox: mpsc::UnboundedSender<Notice>,
+    inbox: mpsc::Sender<Notice>,
+    behind: Arc<AtomicBool>,
+    subscribers: usize,
+    started: watch::Receiver<Started>,
 }
 
 type Tails = Arc<Mutex<HashMap<SessionId, Tail>>>;
@@ -105,42 +115,34 @@ impl SessionsService {
         streams.listening.call_once(|| {
             drop(tokio::spawn(dispatch(streams.live.notices(), Arc::downgrade(&streams.tails))));
         });
-        let (tail, rx, inbox) = {
+        let (sub, mut started) = {
             let mut map = streams.tails.lock();
-            let inbox = (!map.contains_key(&id)).then(|| {
-                let (tx, inbox) = mpsc::unbounded_channel();
-                map.insert(id.clone(), Tail { tx: broadcast::channel(BUFFER).0, inbox: tx });
-                inbox
-            });
-            let tail = map.get(&id).cloned().ok_or_else(|| ApiError::internal("the tail was not listed"))?;
-            let rx = tail.tx.subscribe();
-            (tail, rx, inbox)
-        };
-        let sub =
-            Subscription { rx, inbox: tail.inbox.clone(), tails: streams.tails.clone(), id: id.clone() };
-        let Some(inbox) = inbox else { return Ok(sub) };
-        // The stream has no replay: it starts after the latest live entry,
-        // heard from before that entry is read so none falls between.
-        let (ws, live) = (&ctx.workspace, &streams.live);
-        let listened = live.listen(ws, &id).await;
-        let mark = match listened {
-            Ok(()) => live.mark(ws, &id).await.inspect_err(|_| live.unlisten(ws, &id)),
-            Err(e) => Err(e),
-        };
-        let mark = match mark {
-            Ok(mark) => mark,
-            Err(e) => {
-                // No tail runs for it: the next stream lists its own.
-                let mut map = streams.tails.lock();
-                if listed(&map, &id, &tail.inbox) {
-                    map.remove(&id);
-                }
-                return Err(map_store(StoreError::Backend(e)));
+            if !map.contains_key(&id) {
+                let (tx, (notices, inbox), (ready, started)) =
+                    (broadcast::channel(BUFFER).0, mpsc::channel(HELD), watch::channel(None));
+                let (ws, live, behind) = (ctx.workspace.clone(), streams.live.clone(), Arc::default());
+                let follow = Follow::new(self.events.clone(), live, streams, ws, id.clone(), tx.clone());
+                let follow = follow.ends_on_archive(session.archived_at.is_none()).behind(&behind);
+                map.insert(id.clone(), Tail { tx, inbox: notices, behind, subscribers: 0, started });
+                drop(tokio::spawn(start(follow, inbox, ready)));
             }
+            let tail = map.get_mut(&id).ok_or_else(|| ApiError::internal("the tail was not listed"))?;
+            tail.subscribers += 1;
+            let (rx, inbox, tails) = (tail.tx.subscribe(), tail.inbox.clone(), streams.tails.clone());
+            (Subscription { rx, inbox, tails, id }, tail.started.clone())
         };
-        let follow = Follow::new(self.events.clone(), live.clone(), streams, ws.clone(), id, tail.tx);
-        drop(tokio::spawn(follow.ends_on_archive(session.archived_at.is_none()).run(inbox, mark)));
-        Ok(sub)
+        // A stream is open once its tail follows the live stream, however many requests wait on the start.
+        let failed = match started.wait_for(Option::is_some).await {
+            Ok(state) => match &*state {
+                Some(Err(e)) => Some(e.clone()),
+                _ => None,
+            },
+            Err(_) => Some(BackendError::new(std::io::Error::other("the stream's tail stopped"))),
+        };
+        match failed {
+            Some(e) => Err(map_store(StoreError::Backend(e))),
+            None => Ok(sub),
+        }
     }
 
     /// Tell the engine on every replica the session has client events. A
@@ -154,8 +156,15 @@ impl SessionsService {
 }
 
 /// `inbox` is the tail listed for `id`, not one that replaced it.
-fn listed(tails: &HashMap<SessionId, Tail>, id: &SessionId, inbox: &mpsc::UnboundedSender<Notice>) -> bool {
+fn listed(tails: &HashMap<SessionId, Tail>, id: &SessionId, inbox: &mpsc::Sender<Notice>) -> bool {
     tails.get(id).is_some_and(|t| t.inbox.same_channel(inbox))
+}
+
+/// Give `notice` to `tail`, never waiting: a full tail is marked behind instead.
+fn hand(tail: &Tail, notice: Notice) {
+    if let Err(mpsc::error::TrySendError::Full(_)) = tail.inbox.try_send(notice) {
+        tail.behind.store(true, Ordering::Relaxed);
+    }
 }
 
 /// Hand each notice to its session's tail here.
@@ -166,44 +175,32 @@ async fn dispatch(mut rx: broadcast::Receiver<Notice>, tails: Weak<Mutex<HashMap
         let tails = tails.lock();
         match &notice {
             Ok(n @ (Notice::Appended { session: id, .. } | Notice::Missed(Some(id)))) => {
-                tails.get(id).iter().for_each(|t| drop(t.inbox.send(n.clone())));
+                tails.get(id).iter().for_each(|t| hand(t, n.clone()));
             }
             // Notices were missed: every tail reads what it missed.
             Ok(Notice::Missed(None)) | Err(RecvError::Lagged(_)) => {
-                tails.values().for_each(|t| drop(t.inbox.send(Notice::Missed(None))));
+                tails.values().for_each(|t| hand(t, Notice::Missed(None)));
             }
             Err(RecvError::Closed) => return,
         }
     }
 }
 
-/// One listener on a session's events; the session's tail goes when its
-/// last listener does.
-#[derive(Debug)]
-pub struct Subscription {
-    rx: broadcast::Receiver<Event>,
-    /// Keeps the tail running while this listener is.
-    inbox: mpsc::UnboundedSender<Notice>,
-    tails: Tails,
-    id: SessionId,
-}
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
 
-impl Subscription {
-    /// The next event; an error ends the stream (archived, deleted, or fell behind).
-    pub async fn recv(&mut self) -> Result<Event, RecvError> {
-        self.rx.recv().await
-    }
-}
+    use super::*;
 
-impl Drop for Subscription {
-    fn drop(&mut self) {
-        let mut tails = self.tails.lock();
-        // This receiver is still counted while it drops.
-        let last = listed(&tails, &self.id, &self.inbox)
-            && tails.get(&self.id).is_some_and(|t| t.tx.receiver_count() <= 1);
-        if last {
-            // With the listed sender gone too, the tail's inbox closes and it stops.
-            tails.remove(&self.id);
-        }
+    #[test]
+    fn a_full_tail_is_marked_behind_and_the_dispatcher_does_not_wait() {
+        let ((inbox, mut held), (_, started)) = (mpsc::channel(1), watch::channel(None));
+        let tx = broadcast::channel(1).0;
+        let tail = Tail { tx, inbox, behind: Arc::default(), subscribers: 1, started };
+        hand(&tail, Notice::Missed(None));
+        assert!(!tail.behind.load(Ordering::Relaxed));
+        hand(&tail, Notice::Missed(None));
+        assert!(tail.behind.load(Ordering::Relaxed), "the second notice did not fit");
+        assert!(matches!(held.try_recv().unwrap(), Notice::Missed(None)));
     }
 }

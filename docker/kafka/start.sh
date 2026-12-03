@@ -8,7 +8,7 @@ topics="docker exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server loca
 for _ in $(seq 1 60); do
   if $topics --list >/dev/null 2>&1; then
     $topics --create --if-not-exists --topic agentd.public.session_events \
-      --config max.message.bytes=33554432 --config retention.ms=3600000 >/dev/null
+      --config max.message.bytes=75497472 --config retention.ms=3600000 >/dev/null
     exit 0
   fi
   sleep 2

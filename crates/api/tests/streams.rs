@@ -255,30 +255,6 @@ async fn while_overloaded_a_new_stream_gets_529_and_an_open_one_keeps_streaming(
     // F-5, with the gate forced.
     let Some(rig) = Rig::new().await else { return };
     let gate = Arc::new(Switch(AtomicBool::new(false)));
-    let signals: Arc<dyn Signals> = Arc::new(LocalSignals::default());
-    let app = rig.replica(
-        &rig.stores,
-        Streaming { load: gate.clone(), signals: signals.clone(), ..Streaming::default() },
-    );
-    let env = rig.environment("cloud").await;
-    let session = rig.session(&env, json!({})).await;
-    let mut open = Sse::open(&app, &session).await;
-    gate.0.store(true, Ordering::Relaxed);
-    let stream = format!("/v1/sessions/{session}/events/stream");
-    let (st, refused) = send_to(&app, request("GET", &stream, Auth::Key(KEY), None)).await;
-    assert_eq!(st.as_u16(), 529);
-    assert_eq!(refused["error"], json!({"type": "overloaded_error", "message": "Overloaded"}), "{refused}");
-    let events = format!("/v1/sessions/{session}/events");
-    let (_, sent) = send_to(&app, request("POST", &events, Auth::Key(KEY), Some(message("still")))).await;
-    take(signals.as_ref(), &rig, &session).await;
-    assert_eq!(as_sent(open.event(SIGNALLED).await), sent["data"][0]);
-}
-
-#[tokio::test]
-async fn while_overloaded_a_new_stream_gets_529_and_an_open_one_keeps_streaming() {
-    // F-5, with the gate forced.
-    let Some(rig) = Rig::new().await else { return };
-    let gate = Arc::new(Switch(AtomicBool::new(false)));
     let live: Arc<dyn LiveStreams> = Arc::new(LocalLive::default());
     let app = rig.replica(&rig.stores, Streaming { load: gate.clone(), ..streaming(&live) });
     let env = rig.environment("cloud").await;

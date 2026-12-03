@@ -3,6 +3,7 @@
 //! gap, and ends on an archive or a delete.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use shared::{Timestamp, WorkspaceId};
 use tokio::sync::{broadcast, mpsc};
@@ -25,6 +26,8 @@ pub(super) struct Follow {
     tx: broadcast::Sender<Event>,
     /// The session was not archived when its first stream here opened.
     ends_on_archive: bool,
+    /// Notices were dropped while this tail was full.
+    behind: Arc<AtomicBool>,
     /// Where the tail stands in the live stream; `None` while the stream had no key.
     pub(super) at: Option<Mark>,
     sent: Sent,
@@ -59,6 +62,7 @@ impl Follow {
             id,
             tx,
             ends_on_archive: false,
+            behind: Arc::default(),
             at: None,
             sent: Sent::default(),
             since: Timestamp::now(),
@@ -71,14 +75,22 @@ impl Follow {
         self
     }
 
+    pub(super) fn behind(mut self, behind: &Arc<AtomicBool>) -> Self {
+        self.behind = behind.clone();
+        self
+    }
+
     /// Follow from `mark` until the session ends or its last subscriber here leaves.
-    pub(super) async fn run(mut self, mut inbox: mpsc::UnboundedReceiver<Notice>, mark: Option<Mark>) {
+    pub(super) async fn run(mut self, mut inbox: mpsc::Receiver<Notice>, mark: Option<Mark>) {
         self.at = mark;
         while let Some(notice) = inbox.recv().await {
-            let next = match notice {
+            let mut next = match notice {
                 Notice::Appended { epoch, entries, .. } => self.appended(&epoch, &entries).await,
                 Notice::Missed(_) => self.caught_up().await,
             };
+            if matches!(next, Next::Go) && self.behind.swap(false, Ordering::Relaxed) {
+                next = self.caught_up().await;
+            }
             match next {
                 Next::Go => {}
                 Next::Archived => {
@@ -97,13 +109,18 @@ impl Follow {
             // No key when the stream started: every entry of the first epoch is after it.
             None => 0,
             // The key was made again: entries of the last epoch may be lost.
-            Some(_) => return self.fill().await,
+            Some(_) => {
+                return match self.fill().await {
+                    Next::Go => self.ending(entries),
+                    next => next,
+                };
+            }
         };
         let fresh: Vec<LiveEntry> = entries.iter().filter(|e| e.n > top).cloned().collect();
         match fresh.first() {
             None => Next::Go,
             Some(first) if first.n == top + 1 => self.apply(epoch, fresh),
-            Some(_) => self.from_history(epoch, top).await,
+            Some(_) => self.read_history(epoch, top).await,
         }
     }
 
@@ -120,10 +137,10 @@ impl Follow {
                 }
             },
         };
-        self.from_history(&at.epoch, at.top).await
+        self.read_history(&at.epoch, at.top).await
     }
 
-    async fn from_history(&mut self, epoch: &str, after: u64) -> Next {
+    async fn read_history(&mut self, epoch: &str, after: u64) -> Next {
         match self.live.history(&self.ws, &self.id, epoch, after).await {
             Ok(Some(entries)) => {
                 self.metrics.filled(Source::History);
@@ -135,6 +152,18 @@ impl Follow {
                 Next::Go
             }
         }
+    }
+
+    /// How `entries` end the stream, their events sent from the log.
+    fn ending(&mut self, entries: &[LiveEntry]) -> Next {
+        for entry in entries {
+            match entry.item {
+                LiveItem::Archived if self.ends_on_archive => return Next::Archived,
+                LiveItem::Deleted => return self.deleted(),
+                LiveItem::Event { .. } | LiveItem::Archived => {}
+            }
+        }
+        Next::Go
     }
 
     fn apply(&mut self, epoch: &str, entries: Vec<LiveEntry>) -> Next {
@@ -174,15 +203,18 @@ impl Follow {
         Next::End
     }
 
+    /// Take the tail off the list, unless another replaced it.
+    pub(super) fn unlist(&self) {
+        let mut tails = self.tails.lock();
+        if tails.get(&self.id).is_some_and(|t| t.tx.same_channel(&self.tx)) {
+            tails.remove(&self.id);
+        }
+    }
+
     /// End every stream of the session here: they end once the tail's
     /// senders are gone.
     fn close(self) {
-        {
-            let mut tails = self.tails.lock();
-            if tails.get(&self.id).is_some_and(|t| t.tx.same_channel(&self.tx)) {
-                tails.remove(&self.id);
-            }
-        }
+        self.unlist();
         self.live.unlisten(&self.ws, &self.id);
     }
 }

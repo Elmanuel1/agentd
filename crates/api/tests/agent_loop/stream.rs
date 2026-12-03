@@ -1,5 +1,5 @@
-//! The loop's events in the order a session stream sends them: the log's
-//! commit order, which the change feed carries to the stream.
+//! The loop's events in the order the session's events list returns them:
+//! the log's commit order.
 
 use serde_json::json;
 

@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use redis::{ErrorKind, RedisError, Script};
+use redis::{ErrorKind, RedisError};
 use serde::{Deserialize, Serialize};
 use sessions::live::{KEPT, LiveEntry, LiveItem, Mark, NOTICES, NativeLiveStreams, Notice, new_epoch, whole};
 use sessions::types::SessionId;
@@ -26,9 +26,10 @@ pub struct ValkeyLive {
     shared: valkey::Shared,
     listener: Listener,
     notices: broadcast::Sender<Notice>,
-    append: Script,
-    history: Script,
 }
+
+const APPEND: &str = include_str!("live/append.lua");
+const HISTORY: &str = include_str!("live/history.lua");
 
 impl std::fmt::Debug for ValkeyLive {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -57,26 +58,21 @@ impl ValkeyLive {
                 }
             }),
         );
-        Ok(Self {
-            shared: valkey.shared()?,
-            listener,
-            notices,
-            append: Script::new(include_str!("live/append.lua")),
-            history: Script::new(include_str!("live/history.lua")),
-        })
+        Ok(Self { shared: valkey.shared()?, listener, notices })
     }
 }
 
 impl NativeLiveStreams for ValkeyLive {
     async fn append(&self, ws: &WorkspaceId, id: &SessionId, items: &[LiveItem]) -> Result<(), BackendError> {
         let key = channel(ws, id);
-        let mut call = self.append.prepare_invoke();
-        call.key(&key).key(format!("{key}:meta")).arg(new_epoch()).arg(TTL.as_millis() as u64).arg(KEPT);
+        let mut call = redis::cmd("EVAL");
+        call.arg(APPEND).arg(2).arg(&key).arg(format!("{key}:meta"));
+        call.arg(new_epoch()).arg(TTL.as_millis() as u64).arg(KEPT);
         for item in items {
             call.arg(serde_json::to_string(item).map_err(BackendError::new)?);
         }
         let mut conn = self.shared.get().await.map_err(BackendError::new)?;
-        let (epoch, top): (String, u64) = call.invoke_async(&mut conn).await.map_err(BackendError::new)?;
+        let (epoch, top): (String, u64) = call.query_async(&mut conn).await.map_err(BackendError::new)?;
         let first = top + 1 - items.len() as u64;
         let entries =
             items.iter().zip(first..).map(|(item, n)| LiveEntry { n, item: item.clone() }).collect();
@@ -95,8 +91,11 @@ impl NativeLiveStreams for ValkeyLive {
     }
 
     async fn listen(&self, ws: &WorkspaceId, id: &SessionId) -> Result<(), BackendError> {
-        let listened = tokio::time::timeout(WAIT, self.listener.listen(&channel(ws, id)));
-        listened.await.map_err(BackendError::new)?.map_err(BackendError::new)
+        let channel = channel(ws, id);
+        tokio::time::timeout(WAIT, self.listener.listen(&channel))
+            .await
+            .map_err(BackendError::new)?
+            .map_err(BackendError::new)
     }
 
     fn unlisten(&self, ws: &WorkspaceId, id: &SessionId) {
@@ -122,11 +121,11 @@ impl NativeLiveStreams for ValkeyLive {
         after: u64,
     ) -> Result<Option<Vec<LiveEntry>>, BackendError> {
         let key = channel(ws, id);
-        let mut call = self.history.prepare_invoke();
-        call.key(&key).key(format!("{key}:meta")).arg(epoch).arg(after + 1);
+        let mut call = redis::cmd("EVAL");
+        call.arg(HISTORY).arg(2).arg(&key).arg(format!("{key}:meta")).arg(epoch).arg(after + 1);
         let mut conn = self.shared.get().await.map_err(BackendError::new)?;
         let Some(flat) =
-            call.invoke_async::<Option<Vec<String>>>(&mut conn).await.map_err(BackendError::new)?
+            call.query_async::<Option<Vec<String>>>(&mut conn).await.map_err(BackendError::new)?
         else {
             return Ok(None);
         };
@@ -139,7 +138,7 @@ impl NativeLiveStreams for ValkeyLive {
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| {
                 BackendError::new(RedisError::from((
-                    ErrorKind::TypeError,
+                    ErrorKind::UnexpectedReturnType,
                     "a live stream entry does not decode",
                 )))
             })?;
@@ -170,14 +169,18 @@ fn notice(heard: Heard) -> Option<Notice> {
     match heard {
         Heard::Message { channel, payload } => {
             let session = session_of(&channel)?;
-            let pushed: Pushed = serde_json::from_str(&payload)
+            match serde_json::from_str::<Pushed>(&payload) {
+                Ok(pushed) => {
+                    Some(Notice::Appended { session, epoch: pushed.epoch, entries: pushed.entries.into() })
+                }
                 // The error's text may quote event content: log where it failed, not what.
-                .inspect_err(|e| {
+                // The tail reads the entries from the history instead.
+                Err(e) => {
                     let (category, line, column) = (e.classify(), e.line(), e.column());
                     tracing::warn!(?category, line, column, "live: a pushed entry does not decode");
-                })
-                .ok()?;
-            Some(Notice::Appended { session, epoch: pushed.epoch, entries: pushed.entries.into() })
+                    Some(Notice::Missed(Some(session)))
+                }
+            }
         }
         Heard::Missed(None) => Some(Notice::Missed(None)),
         Heard::Missed(Some(channel)) => Some(Notice::Missed(Some(session_of(&channel)?))),

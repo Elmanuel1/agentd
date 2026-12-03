@@ -55,11 +55,30 @@ impl Listener {
     pub(crate) async fn listen(&self, channel: &str) -> RedisResult<()> {
         let (done, confirmed) = oneshot::channel();
         self.0.send(Command::Listen(channel.to_owned(), done)).map_err(|_| stopped())?;
-        confirmed.await.map_err(|_| stopped())?
+        let mut waiting = Waiting { listener: self, channel, confirmed };
+        (&mut waiting.confirmed).await.map_err(|_| stopped())?
     }
 
     pub(crate) fn unlisten(&self, channel: &str) {
         let _ = self.0.send(Command::Unlisten(channel.to_owned()));
+    }
+}
+
+/// A listen its caller may stop waiting for. Once the subscriber counted it,
+/// the caller undoes it; before that, the subscriber does.
+struct Waiting<'a> {
+    listener: &'a Listener,
+    channel: &'a str,
+    confirmed: oneshot::Receiver<RedisResult<()>>,
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        // Closed first, so the subscriber's reply is either here or refused.
+        self.confirmed.close();
+        if let Ok(Ok(())) = self.confirmed.try_recv() {
+            self.listener.unlisten(self.channel);
+        }
     }
 }
 
@@ -143,5 +162,33 @@ async fn subscribed(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_confirmed_listen_nobody_reads_is_undone() {
+        let (tx, mut commands) = mpsc::unbounded_channel();
+        let (listener, (done, confirmed)) = (Listener(tx), oneshot::channel());
+        assert!(done.send(Ok(())).is_ok());
+        drop(Waiting { listener: &listener, channel: "c", confirmed });
+        assert!(matches!(commands.try_recv(), Ok(Command::Unlisten(c)) if c == "c"));
+    }
+
+    #[test]
+    fn a_listen_read_or_refused_is_not_undone_by_its_caller() {
+        let (tx, mut commands) = mpsc::unbounded_channel();
+        let listener = Listener(tx);
+        let (done, confirmed) = oneshot::channel::<RedisResult<()>>();
+        drop(Waiting { listener: &listener, channel: "c", confirmed });
+        assert!(done.send(Ok(())).is_err(), "the subscriber undoes it");
+        let (done, mut confirmed) = oneshot::channel();
+        assert!(done.send(Ok(())).is_ok());
+        assert!(matches!(confirmed.try_recv(), Ok(Ok(()))));
+        drop(Waiting { listener: &listener, channel: "c", confirmed });
+        assert!(commands.try_recv().is_err());
     }
 }

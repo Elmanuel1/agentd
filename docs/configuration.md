@@ -788,9 +788,11 @@ nothing; once it moves, they send what they missed, from Valkey or from Postgres
 
 The feed reads `session_events` keyed by session (`message.key.columns`), so a session's records stay in one
 partition, in commit order; on Kafka a large deployment can give the topic more than one partition, read in
-parallel across replicas. A record carries a whole event, so the topic `agentd.public.session_events` takes
-records up to 32 MiB (`max.message.bytes=33554432`, the brokers' `message.max.bytes` at least that; the
-properties file sets Debezium's `max.request.size`), and a larger one stops Debezium and so the whole feed. It
+parallel across replicas. A record carries a whole event as JSON text that the record escapes again, up to twice
+the API's 32 MiB body, so the topic `agentd.public.session_events` takes records up to 72 MiB
+(`max.message.bytes=75497472`, the brokers' `message.max.bytes` at least that; the properties file sets
+Debezium's `max.request.size` and `buffer.memory` to the same), and a larger one stops Debezium and so the whole
+feed. It
 keeps records an hour (`retention.ms=3600000`): a stream opened later starts after the latest entry anyway.
 Valkey holds, for each session with an event in the last 5 minutes, up to about 100 of its events: size its
 memory for those sessions times 100 times the average event, with `maxmemory-policy noeviction`: an eviction policy

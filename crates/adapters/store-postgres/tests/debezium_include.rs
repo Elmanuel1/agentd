@@ -34,7 +34,7 @@ fn debezium_reads_every_tracked_table() {
 }
 
 #[test]
-fn debezium_keys_session_events_by_session_with_records_up_to_32_mib() {
+fn debezium_keys_session_events_by_session_with_records_up_to_72_mib() {
     // LS-12
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docker/debezium/application.properties");
     let properties = std::fs::read_to_string(path).unwrap();
@@ -45,5 +45,6 @@ fn debezium_keys_session_events_by_session_with_records_up_to_32_mib() {
         value("debezium.source.message.key.columns"),
         Some("public.session_events:workspace_id,session_id")
     );
-    assert_eq!(value("debezium.sink.kafka.producer.max.request.size"), Some("33554432"));
+    assert_eq!(value("debezium.sink.kafka.producer.max.request.size"), Some("75497472"));
+    assert_eq!(value("debezium.sink.kafka.producer.buffer.memory"), Some("75497472"));
 }
