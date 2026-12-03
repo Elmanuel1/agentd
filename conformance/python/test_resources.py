@@ -51,7 +51,7 @@ def test_a_credential_secret_is_stored_and_never_returned(client: anthropic.Anth
 
 
 def test_agents_auto_paginate_across_pages(client: anthropic.Anthropic) -> None:
-    created = {client.beta.agents.create(name=name("sdk-page"), model="claude-sonnet-4-6").id for _ in range(3)}
+    created = {client.beta.agents.create(name=name("sdk-page"), model="claude-sonnet-5-5").id for _ in range(3)}
     seen = {a.id for a in client.beta.agents.list(limit=1)}
     assert created <= seen
 
