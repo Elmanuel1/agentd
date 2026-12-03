@@ -771,7 +771,9 @@ The signals to alarm on, with their thresholds:
 agentd sends each organization's endpoints, from `AGENTD_WEBHOOK_ENDPOINTS`,
 live's webhook events: `session.status_run_started`, `session.status_idled`
 and `session.status_terminated` when a session's status changes (an archive
-terminates the session), the vault and credential lifecycle events
+terminates the session; a session created with `initial_events` starts
+`running`, and its `session.status_run_started` comes with its first
+`session.status_running` event), the vault and credential lifecycle events
 (`vault.created`, `vault.archived` with one `vault_credential.archived` for each
 credential it archives, `vault.deleted` with one `vault_credential.deleted` for
 each of its credentials, archived ones included, `vault_credential.created`,

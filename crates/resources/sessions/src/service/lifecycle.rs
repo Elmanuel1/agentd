@@ -13,7 +13,8 @@ use crate::types::{
 };
 
 impl SessionsService {
-    /// `POST /v1/sessions`. `initial_events` are queued as the first input.
+    /// `POST /v1/sessions`. `initial_events` are queued as the first input,
+    /// and the session starts `running` on them, as on live.
     pub async fn create(&self, ctx: &AuthContext, req: CreateSessionRequest) -> Result<Session, ApiError> {
         self.create_fired(ctx, req).await.map_err(FireRefusal::into_api)
     }
@@ -73,7 +74,7 @@ impl SessionsService {
             outcome_evaluations: vec![],
             resources: req.resources.into_iter().map(|r| r.into_resource(now)).collect(),
             stats: Stats::default(),
-            status: SessionStatus::Idle,
+            status: if initial.is_empty() { SessionStatus::Idle } else { SessionStatus::Running },
             title: req.title,
             tag: SessionTag::Session,
             updated_at: now,

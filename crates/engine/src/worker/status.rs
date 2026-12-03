@@ -1,5 +1,5 @@
 //! A thread's state as its lifecycle events in the log say it: working,
-//! mid-turn, or parked on what it waits for.
+//! mid-turn, or parked on what it waits for; and whether the session's run is open.
 
 use std::collections::HashSet;
 
@@ -17,6 +17,21 @@ fn status<'a>(log: &'a [Event], thread: &ThreadId) -> Option<Option<&'a StopReas
         EventPayload::Session(SessionEvent::ThreadStatusIdle { stop_reason, .. }) => Some(Some(stop_reason)),
         _ => None,
     })
+}
+
+/// The session's last status event in `log` is `session.status_running`: a
+/// run is under way. A session created with events is stored `running` before
+/// its first step writes the event.
+pub(super) fn run_open(log: &[Event]) -> bool {
+    log.iter().rev().find_map(|e| match &e.payload {
+        EventPayload::Session(SessionEvent::StatusRunning {}) => Some(true),
+        EventPayload::Session(
+            SessionEvent::StatusIdle { .. }
+            | SessionEvent::StatusRescheduled {}
+            | SessionEvent::StatusTerminated {},
+        ) => Some(false),
+        _ => None,
+    }) == Some(true)
 }
 
 /// How a thread's last turn stopped, while it is idle.

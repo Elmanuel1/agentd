@@ -7,6 +7,8 @@
 mod common;
 #[path = "agent_loop/compact.rs"]
 mod compact;
+#[path = "agent_loop/created.rs"]
+mod created;
 #[path = "agent_loop/mcp.rs"]
 mod mcp;
 #[path = "agent_loop/outcome.rs"]
