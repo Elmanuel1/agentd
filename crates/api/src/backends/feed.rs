@@ -5,12 +5,42 @@ use std::sync::Arc;
 
 use aws_common::MskAuthToken;
 use changes_kafka::{KafkaChanges, KafkaClient};
+use opentelemetry::metrics::Meter;
+use shared::ports::SchedulerPort;
 use shared::ports::changes::ChangeHandler;
 use shared::ports::fire::FireRegistry;
 use signals_valkey::{Valkey, ValkeyChanges};
+use store_postgres::{PgBackend, PgDeliveryMarks, ScheduleOutbox};
 use tokio::task::JoinHandle;
+use webhooks::{WebhookSender, Webhooks};
 
+use super::BootError;
 use crate::config::{KafkaAuth, StreamsConfig};
+use crate::telemetry;
+
+/// The spacing of a webhook's attempts: live retries about 31 s apart (H-3).
+const WEBHOOK_RETRY: std::time::Duration = std::time::Duration::from_secs(31);
+
+/// Start the feed `streams` selects, its handlers the schedule outbox (applying to
+/// `schedules`) and the webhook sender for `hooks`, with its slot's lag measured on `meter`.
+pub(crate) async fn start(
+    streams: &StreamsConfig,
+    valkey: &Valkey,
+    pg: &PgBackend,
+    schedules: Arc<dyn SchedulerPort>,
+    hooks: Arc<Webhooks>,
+    meter: &Meter,
+) -> Result<ChangeFeed, BootError> {
+    let feed = ChangeFeed::from_config(streams, valkey).await;
+    let sender = WebhookSender::new(hooks, PgDeliveryMarks::new(pg.clone()), WEBHOOK_RETRY)
+        .map_err(BootError::Signals)?;
+    drop(telemetry::feed::watch(meter, pg.diesel.clone(), &streams.changes_slot));
+    let handlers: Vec<Arc<dyn ChangeHandler>> =
+        vec![Arc::new(ScheduleOutbox::new(schedules)), Arc::new(sender)];
+    drop(feed.spawn(handlers));
+    feed.trim_unread(&store_postgres::tracked_tables(pg).await?);
+    Ok(feed)
+}
 
 /// Where the table changes and an external scheduler's fires arrive.
 #[derive(Debug, Clone)]

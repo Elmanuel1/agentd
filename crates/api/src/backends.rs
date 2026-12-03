@@ -16,26 +16,21 @@ mod stores;
 pub use postgres::FireSources;
 pub use stores::Stores;
 
+use crate::telemetry::Metrics;
 use crate::telemetry::ports::Observed;
 use crate::telemetry::scheduler::SchedulerMetrics;
-use crate::telemetry::{self, Metrics};
 use api_keys::{AdminKeysService, ApiKeysService, EnvironmentKeysService};
 use sessions::signals::Signals;
 use sessions::store::DatabaseLoad;
 use shared::hash::KeyRing;
 use shared::ports::blobs::BlobStore;
-use shared::ports::changes::ChangeHandler;
 use shared::ports::fire::FireRegistry;
 use shared::ports::keys::{AdminKeySource, EnvironmentKeySource, KeySource, PepperRing};
 use shared::ports::secrets::SecretError;
 use signals_valkey::{Valkey, ValkeySignals};
-use store_postgres::{PgDeliveryMarks, PgError, PgFireClaims, ScheduleOutbox};
-use webhooks::WebhookSender;
+use store_postgres::{PgError, PgFireClaims};
 
 use crate::config::{BlobsConfig, Config, Role, StoreConfig, WorkConfig};
-
-/// The spacing of a webhook's attempts: live retries about 31 s apart (H-3).
-const WEBHOOK_RETRY: std::time::Duration = std::time::Duration::from_secs(31);
 
 /// One backend per port.
 pub struct Backends {
@@ -155,15 +150,7 @@ impl Backends {
                 let registry = FireRegistry::new(Arc::new(queue.clone()));
                 let fires = Arc::new(registry.counting_enqueued(move |n| delivered.enqueued(n)));
                 let sink = scheduler::Sink::connect(&config.scheduler, &pg.backend).await?;
-                let feed = feed::ChangeFeed::from_config(streams, &valkey).await;
-                let sender =
-                    WebhookSender::new(hooks, PgDeliveryMarks::new(pg.backend.clone()), WEBHOOK_RETRY)
-                        .map_err(BootError::Signals)?;
-                drop(telemetry::feed::watch(&meter, pg.backend.diesel.clone(), &streams.changes_slot));
-                let handlers: Vec<Arc<dyn ChangeHandler>> =
-                    vec![Arc::new(ScheduleOutbox::new(sink.port())), Arc::new(sender)];
-                drop(feed.spawn(handlers));
-                feed.trim_unread(&store_postgres::tracked_tables(&pg.backend).await?);
+                let feed = feed::start(streams, &valkey, &pg.backend, sink.port(), hooks, &meter).await?;
                 let keys = ApiKeysService::new(pg.stores.api_keys.clone(), peppers.clone());
                 let keys: Arc<dyn KeySource> = Arc::new(Observed::new(Arc::new(keys), metrics.clone()));
                 (pg.stores, pg.load, keys, fires, FireSources::new(sink, feed, queue, scheduling))
