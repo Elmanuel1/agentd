@@ -139,3 +139,23 @@ pub(super) fn arrived_for(thread: &Thread, read: &[Event], later: &[Event]) -> b
     let scope = (!thread.primary).then(|| thread.id.clone());
     thread_events(&all, scope.as_ref()).iter().any(|e| fresh.iter().any(|f| f.id == e.id))
 }
+
+#[cfg(test)]
+mod tests {
+    use sessions::events::{Event, SessionEvent, StopReason};
+
+    use super::run_open;
+
+    #[test]
+    fn a_run_is_open_from_session_status_running_until_the_session_s_next_status() {
+        let at = |payload: SessionEvent| Event::new(payload.into());
+        let running = || at(SessionEvent::StatusRunning {});
+        let thread = || at(SessionEvent::ThreadStatusRunning { agent_name: "a".into() });
+        let idle = || at(SessionEvent::StatusIdle { stop_reason: StopReason::EndTurn {} });
+        assert!(!run_open(&[]), "a session created running opens its run at its first step");
+        assert!(run_open(&[running(), thread()]));
+        assert!(!run_open(&[running(), thread(), idle()]));
+        assert!(run_open(&[running(), idle(), running()]));
+        assert!(!run_open(&[running(), at(SessionEvent::StatusRescheduled {})]));
+    }
+}

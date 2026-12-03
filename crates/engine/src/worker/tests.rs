@@ -396,17 +396,3 @@ fn a_turn_an_interrupt_ended_starts_no_grading_round() {
     log.push(ended());
     assert!(super::settle::round(&session, &log).is_some(), "the next turn's reply is graded");
 }
-
-#[test]
-fn a_run_is_open_from_session_status_running_until_the_session_s_next_status() {
-    use sessions::events::{SessionEvent, StopReason};
-    let at = |payload: SessionEvent| Event::new(payload.into());
-    let running = || at(SessionEvent::StatusRunning {});
-    let thread = || at(SessionEvent::ThreadStatusRunning { agent_name: "a".into() });
-    let idle = || at(SessionEvent::StatusIdle { stop_reason: StopReason::EndTurn {} });
-    assert!(!super::status::run_open(&[]), "a session created running opens its run at its first step");
-    assert!(super::status::run_open(&[running(), thread()]));
-    assert!(!super::status::run_open(&[running(), thread(), idle()]));
-    assert!(super::status::run_open(&[running(), idle(), running()]));
-    assert!(!super::status::run_open(&[running(), at(SessionEvent::StatusRescheduled {})]));
-}
