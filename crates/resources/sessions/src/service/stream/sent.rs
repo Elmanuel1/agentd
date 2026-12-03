@@ -37,13 +37,15 @@ impl Sent {
 impl Follow {
     /// Send `event` unless it was sent; `committed_at` measures its delivery.
     pub(super) fn send(&mut self, event: Event, committed_at: Option<Timestamp>) {
-        let (at, floor) = (event.processed_at.unwrap_or(self.since), self.since.earlier_by(MARGIN));
-        if !self.sent.insert(&event.id, at, floor) {
+        let since = match event.processed_at {
+            Some(at) if !self.sent_any || at > self.since => at,
+            _ => self.since,
+        };
+        // Kept from the `since` the next fill reads from, so that fill finds it sent.
+        if !self.sent.insert(&event.id, event.processed_at.unwrap_or(since), since.earlier_by(MARGIN)) {
             return;
         }
-        if let Some(at) = event.processed_at.filter(|at| !self.sent_any || *at > self.since) {
-            self.since = at;
-        }
+        self.since = since;
         self.sent_any = true;
         if let Some(committed_at) = committed_at {
             self.metrics.delivered(committed_at);

@@ -126,7 +126,8 @@ impl SessionsService {
                 let (tx, (notices, inbox), (ready, started)) =
                     (broadcast::channel(BUFFER).0, mpsc::channel(HELD), watch::channel(None));
                 let (ws, live, behind) = (ctx.workspace.clone(), streams.live.clone(), Arc::default());
-                let follow = Follow::new(self.events.clone(), live, streams, ws, id.clone(), tx.clone());
+                let (events, store) = (self.events.clone(), self.store.clone());
+                let follow = Follow::new(events, store, live, streams, ws, id.clone(), tx.clone());
                 let follow = follow.ends_on_archive(key.1).behind(&behind);
                 map.insert(key.clone(), Tail { tx, inbox: notices, behind, subscribers: 0, started });
                 drop(tokio::spawn(start(follow, inbox, ready)));

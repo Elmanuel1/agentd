@@ -14,7 +14,7 @@ use super::sent::Sent;
 use super::{Streams, Tails};
 use crate::events::Event;
 use crate::live::{LiveEntry, LiveItem, LiveStreams, Mark, Notice};
-use crate::store::SessionEventLog;
+use crate::store::{SessionEventLog, SessionsStore};
 use crate::types::SessionId;
 
 /// How long a tail waits before it reads again after a failed read, doubling up to [`RETRY_MOST`].
@@ -23,6 +23,7 @@ const RETRY_MOST: Duration = Duration::from_secs(30);
 
 pub(super) struct Follow {
     pub(super) events: Arc<dyn SessionEventLog>,
+    pub(super) store: Arc<dyn SessionsStore>,
     pub(super) live: Arc<dyn LiveStreams>,
     tails: Tails,
     pub(super) metrics: StreamMetrics,
@@ -30,7 +31,7 @@ pub(super) struct Follow {
     pub(super) id: SessionId,
     pub(super) tx: broadcast::Sender<Event>,
     /// The session was not archived when its first stream here opened.
-    ends_on_archive: bool,
+    pub(super) ends_on_archive: bool,
     /// Notices were dropped while this tail was full.
     behind: Arc<AtomicBool>,
     /// A read of the live stream or the log failed, and is tried again.
@@ -54,6 +55,7 @@ pub(super) enum Next {
 impl Follow {
     pub(super) fn new(
         events: Arc<dyn SessionEventLog>,
+        store: Arc<dyn SessionsStore>,
         live: Arc<dyn LiveStreams>,
         streams: &Streams,
         ws: WorkspaceId,
@@ -62,6 +64,7 @@ impl Follow {
     ) -> Self {
         Self {
             events,
+            store,
             live,
             tails: streams.tails.clone(),
             metrics: streams.metrics.clone(),
@@ -118,8 +121,6 @@ impl Follow {
             match next {
                 Next::Go => {}
                 Next::Archived => {
-                    // A stream opened from here on ignores the archive, so it starts its own tail.
-                    self.unlist();
                     self.fill().await;
                     // The stream ends after the log's last events, once they are read.
                     while self.failed {
@@ -149,8 +150,8 @@ impl Follow {
                 if self.ends_on_archive && entries.iter().any(|e| matches!(e.item, LiveItem::Archived)) {
                     return Next::Archived;
                 }
-                if let Next::End = self.fill().await {
-                    return Next::End;
+                if let next @ (Next::Archived | Next::End) = self.recover().await {
+                    return next;
                 }
                 // The fill sent what the log holds; a deleted end among the entries still ends the stream.
                 return match entries.iter().any(|e| matches!(e.item, LiveItem::Deleted)) {

@@ -873,6 +873,7 @@ async fn a_stream_opened_while_an_archived_stream_retries_its_fill_stays_open() 
     while rig.log.asked.lock().is_empty() {
         tokio::task::yield_now().await;
     }
+    rig.archive();
     let mut after = rig.subscribe().await;
     assert_eq!(retried(&mut before).await.unwrap(), last);
     assert!(matches!(next(&mut before).await, Err(RecvError::Closed)));
@@ -898,4 +899,52 @@ async fn a_stream_opened_after_the_archive_but_before_its_archived_end_arrives_s
     let e = agent();
     rig.append(&[entry(&e)]).await;
     assert_eq!(next(&mut after).await.unwrap(), e, "no fill, and still open");
+}
+
+#[tokio::test]
+async fn an_archived_end_the_live_stream_no_longer_holds_ends_a_stream_opened_before_it() {
+    // LS-8: the gap read finds the session archived.
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let one = agent();
+    rig.append(&[entry(&one)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), one);
+    rig.archive();
+    rig.unheard(&[LiveItem::Archived]);
+    rig.expire();
+    let last = agent();
+    rig.log.pages.lock().push_back(Ok(vec![last.clone()]));
+    let _ = rig.live.notices.send(Notice::Missed(None));
+    assert_eq!(next(&mut sub).await.unwrap(), last);
+    assert!(matches!(next(&mut sub).await, Err(RecvError::Closed)));
+}
+
+#[tokio::test]
+async fn a_tail_that_started_with_no_key_reads_a_missed_entry_from_the_log_once_its_key_expired() {
+    // LS-6, LS-7
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let missed = agent();
+    rig.unheard(&[entry(&missed)]);
+    rig.expire();
+    rig.log.pages.lock().push_back(Ok(vec![missed.clone()]));
+    let _ = rig.live.notices.send(Notice::Missed(None));
+    assert_eq!(next(&mut sub).await.unwrap(), missed);
+    assert_eq!(rig.fills("postgres"), 1);
+}
+
+#[tokio::test]
+async fn an_event_processed_long_before_the_stream_opened_is_sent_once() {
+    // LS-10: its id is kept from the `since` the next fill reads from.
+    let rig = rig(false);
+    let mut sub = rig.subscribe().await;
+    let old = Event { processed_at: Some(Timestamp::now().earlier_by(Duration::from_secs(10))), ..agent() };
+    rig.append(&[entry(&old)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), old);
+    rig.expire();
+    let last = agent();
+    rig.log.pages.lock().push_back(Ok(vec![old.clone(), last.clone()]));
+    rig.append(&[entry(&last)]).await;
+    assert_eq!(next(&mut sub).await.unwrap(), last);
+    assert!(quiet(&mut sub).await);
 }

@@ -780,21 +780,22 @@ once. It keeps about the latest 100 entries and as many known items, and expires
 append; a new key starts a new epoch. Each append, a known item's included, is pushed on the channel of the same
 name: `SPUBLISH` on a cluster, `PUBLISH` on a standalone Valkey.
 
-Each replica runs a tail for each session it streams, and a second one for the session's streams opened after
-it was archived: a stream opened before the archive ends on the session's archived end, and one opened after
-ignores it. A tail subscribes to the session's channel, reads the last entry number, and sends each entry
-after it to the session's streams on that replica; a stream starts after the latest entry, with no replay. A
-skipped number or a resubscribe reads the gap from the Valkey stream. A gap the Valkey stream no longer holds,
-or a new epoch, reads the session's events processed since 5 s before the last one sent (or before the stream
-opened) from Postgres, in pages of 1000, in `processed_at` order, and sends the ones not sent: a tail keeps
-the ids it sent for the same 5 s. Each replica stamps `processed_at` by its own clock, so the 5 s covers clock
-skew between replicas, and a first fill may send events from up to 5 s before the stream opened. A failed read
-of the Valkey stream or of Postgres is read again after 1 s, doubling up to 30 s, until it succeeds or the
-session's last stream on the replica closes; an archived stream ends only after its last read succeeds. A
-stream opened before the session's archive sends the events the log holds and ends on the archived end; a
-stream opened after it ignores it. A deleted end sends `session.deleted` and ends the stream. While the feed
-is stalled, open streams send nothing; once it moves, they send what they missed, from Valkey or from
-Postgres.
+Each replica runs up to two tails per session it streams: one for streams opened before the session was
+archived, which end on its archived end, and one for streams opened after, which ignore it. A tail subscribes
+to the session's channel, reads the last entry number, and sends each entry after it to the session's streams
+on that replica; a stream starts after the latest entry, with no replay. A skipped number or a resubscribe
+reads the gap from the Valkey stream. A gap the Valkey stream no longer holds, or a new epoch, reads the
+session's events processed since 5 s before the last one sent (or before the stream opened) from Postgres, in
+pages of 1000, in `processed_at` order, and sends the ones not sent: a tail keeps the ids it sent for the same
+5 s. Such a gap may hide the archived end, so a tail whose streams end on it reads the session, after the last
+entry number and before the log, and ends them when the session is archived. Each replica stamps
+`processed_at` by its own clock, so the 5 s covers clock skew between replicas, and a first fill may send
+events from up to 5 s before the stream opened. A failed read of the Valkey stream or of Postgres is read
+again after 1 s, doubling up to 30 s, until it succeeds or the session's last stream on the replica closes; an
+archived stream ends only after its last read succeeds. On the archived end, a stream opened before the
+archive sends the events the log holds, then ends. A deleted end sends `session.deleted` and ends the stream.
+While the feed is stalled, open streams send nothing; once it moves, they send what they missed, from Valkey
+or from Postgres.
 
 The feed reads `session_events` keyed by session (`message.key.columns`), so a session's records stay in one
 partition, in commit order; on Kafka a large deployment can give the topic more than one partition, read in
