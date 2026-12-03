@@ -1062,6 +1062,17 @@ async fn a_delete_committed_while_a_stream_starts_ends_it_with_session_deleted()
 }
 
 #[tokio::test]
+async fn a_delete_committed_while_a_stream_on_an_archived_session_starts_ends_it() {
+    // LS-9: a tail that ignores the archive still ends on a delete before its mark.
+    let rig = rig(true);
+    *rig.store.then.lock() = Some(Err(StoreError::NotFound));
+    let mut sub = rig.subscribe().await;
+    let last = next(&mut sub).await.unwrap();
+    assert!(matches!(last.payload, EventPayload::Session(SessionEvent::Deleted {})));
+    assert!(matches!(next(&mut sub).await, Err(RecvError::Closed)));
+}
+
+#[tokio::test]
 async fn a_failed_session_read_at_the_start_refuses_the_stream() {
     let rig = rig(false);
     *rig.store.then.lock() = Some(Err(store_failing()));

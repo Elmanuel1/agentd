@@ -2,8 +2,8 @@
 //! and the log for what the live stream no longer holds (its key expired or
 //! was made again, or the gap was trimmed, or the session was archived and its
 //! last events may come after the archive). A failed read marks the tail
-//! `failed`, and it reads again. A gap may hide the archived end, so a tail
-//! whose streams end on the archive reads the session before the log.
+//! `failed`, and it reads again. A gap may hide the session's end, so a tail
+//! reads the session before the log.
 
 use std::time::Duration;
 
@@ -45,13 +45,10 @@ impl Follow {
         }
     }
 
-    /// For a tail whose streams end on the archive: the session's end, once it was archived or deleted.
+    /// The session's end: deleted, or archived where the tail's streams end on the archive.
     pub(super) async fn ended(&mut self) -> Result<Option<Next>, StoreError> {
-        if !self.ends_on_archive {
-            return Ok(None);
-        }
         match self.store.get(&self.ws, &self.id).await {
-            Ok(session) => Ok(session.archived_at.map(|_| Next::Archived)),
+            Ok(session) => Ok(session.archived_at.filter(|_| self.ends_on_archive).map(|_| Next::Archived)),
             Err(StoreError::NotFound) => Ok(Some(self.deleted())),
             Err(e) => Err(e),
         }

@@ -792,16 +792,16 @@ catch-up after it fell behind, and for an entry that reaches it while a read is 
 sees may not be its first. A gap the Valkey stream no longer holds, or a new epoch, reads the session's events
 processed since 5 s before the last one sent (or before the stream opened) from Postgres, in pages of 1000, in
 `processed_at` order, and sends the ones not sent: a tail keeps the ids it sent for the same 5 s. Such a gap
-may hide the archived end, so a tail whose streams end on it reads the session, after the last entry number
-and before the log, and ends them when the session is archived. It reads the session after the last entry
-number when it starts too, so an archive or delete committed while its first stream opened ends it. Each
-replica stamps `processed_at` by its own clock, so the 5 s covers clock skew between replicas, and a first
-fill may send events from up to 5 s before the stream opened. A failed read of the Valkey stream or of
-Postgres is read again after 1 s, doubling up to 30 s, until it succeeds or the session's last stream on the
-replica closes; an archived stream ends only after its last read succeeds. On the archived end, a stream
-opened before the archive sends the events the log holds, then ends. A deleted end sends `session.deleted` and
-ends the stream. While the feed is stalled, open streams send nothing; once it moves, they send what they
-missed, from Valkey or from Postgres.
+may hide the session's end, so a tail reads the session, after the last entry number and before the log, and
+ends its streams when the session is gone, or archived where they end on the archive. It reads the session
+after the last entry number when it starts too, so a delete committed while its first stream opened ends it,
+and so does an archive where its streams end on it. Each replica stamps `processed_at` by its own clock, so
+the 5 s covers clock skew between replicas, and a first fill may send events from up to 5 s before the stream
+opened. A failed read of the Valkey stream or of Postgres is read again after 1 s, doubling up to 30 s, until
+it succeeds or the session's last stream on the replica closes; an archived stream ends only after its last
+read succeeds. On the archived end, a stream opened before the archive sends the events the log holds, then
+ends. A deleted end sends `session.deleted` and ends the stream. While the feed is stalled, open streams send
+nothing; once it moves, they send what they missed, from Valkey or from Postgres.
 
 The feed reads `session_events` keyed by session (`message.key.columns`), so a session's records stay in one
 partition, in commit order; on Kafka a large deployment can give the topic more than one partition, read in
