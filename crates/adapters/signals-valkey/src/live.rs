@@ -1,0 +1,187 @@
+//! [`LiveStreams`](sessions::live::LiveStreams) over Valkey. Per session, one
+//! hash tag: the stream `agentd:live:{<ws>:<session>}` of numbered entries,
+//! its hash `...:meta` (`epoch`, `top`), both expiring [`TTL`] after the last
+//! append, and the channel of the stream's name, which each append's entries
+//! are pushed on (`SPUBLISH` on a cluster).
+
+use std::time::Duration;
+
+use redis::{ErrorKind, RedisError, Script};
+use serde::{Deserialize, Serialize};
+use sessions::live::{KEPT, LiveEntry, LiveItem, Mark, NOTICES, NativeLiveStreams, Notice, new_epoch, whole};
+use sessions::types::SessionId;
+use shared::{BackendError, WorkspaceId};
+use tokio::sync::broadcast;
+
+use crate::valkey::{self, Heard, Listener, Shared};
+
+const PREFIX: &str = "agentd:live:";
+/// How long a live stream is kept after its last append.
+const TTL: Duration = Duration::from_secs(300);
+/// The longest a stream waits to subscribe, or to read where its live stream stands.
+const WAIT: Duration = Duration::from_secs(2);
+
+/// [`LiveStreams`](sessions::live::LiveStreams) over Valkey.
+#[derive(Clone)]
+pub struct ValkeyLive {
+    shared: valkey::Shared,
+    listener: Listener,
+    notices: broadcast::Sender<Notice>,
+    append: Script,
+    history: Script,
+}
+
+impl std::fmt::Debug for ValkeyLive {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ValkeyLive").finish_non_exhaustive()
+    }
+}
+
+/// What an append pushes on its session's channel.
+#[derive(Serialize, Deserialize)]
+struct Pushed {
+    epoch: String,
+    entries: Vec<LiveEntry>,
+}
+
+impl ValkeyLive {
+    /// Live streams on `valkey`, and this replica's subscriber. Both connect
+    /// when first used, so a replica starts while Valkey is down.
+    pub fn connect(valkey: &valkey::Valkey) -> Result<Self, RedisError> {
+        let notices = broadcast::channel(NOTICES).0;
+        let heard = notices.clone();
+        let listener = Listener::start(
+            valkey,
+            Box::new(move |h| {
+                if let Some(notice) = notice(h) {
+                    let _ = heard.send(notice);
+                }
+            }),
+        );
+        Ok(Self {
+            shared: valkey.shared()?,
+            listener,
+            notices,
+            append: Script::new(include_str!("live/append.lua")),
+            history: Script::new(include_str!("live/history.lua")),
+        })
+    }
+}
+
+impl NativeLiveStreams for ValkeyLive {
+    async fn append(&self, ws: &WorkspaceId, id: &SessionId, items: &[LiveItem]) -> Result<(), BackendError> {
+        let key = channel(ws, id);
+        let mut call = self.append.prepare_invoke();
+        call.key(&key).key(format!("{key}:meta")).arg(new_epoch()).arg(TTL.as_millis() as u64).arg(KEPT);
+        for item in items {
+            call.arg(serde_json::to_string(item).map_err(BackendError::new)?);
+        }
+        let mut conn = self.shared.get().await.map_err(BackendError::new)?;
+        let (epoch, top): (String, u64) = call.invoke_async(&mut conn).await.map_err(BackendError::new)?;
+        let first = top + 1 - items.len() as u64;
+        let entries =
+            items.iter().zip(first..).map(|(item, n)| LiveEntry { n, item: item.clone() }).collect();
+        let pushed = serde_json::to_string(&Pushed { epoch, entries }).map_err(BackendError::new)?;
+        // A cluster's sharded channel lives on the keys' slot, so the push stays on their node.
+        let publish = match self.shared {
+            Shared::Single(..) => "PUBLISH",
+            Shared::Cluster(..) => "SPUBLISH",
+        };
+        redis::cmd(publish)
+            .arg(&key)
+            .arg(pushed)
+            .query_async::<()>(&mut conn)
+            .await
+            .map_err(BackendError::new)
+    }
+
+    async fn listen(&self, ws: &WorkspaceId, id: &SessionId) -> Result<(), BackendError> {
+        let listened = tokio::time::timeout(WAIT, self.listener.listen(&channel(ws, id)));
+        listened.await.map_err(BackendError::new)?.map_err(BackendError::new)
+    }
+
+    fn unlisten(&self, ws: &WorkspaceId, id: &SessionId) {
+        self.listener.unlisten(&channel(ws, id));
+    }
+
+    async fn mark(&self, ws: &WorkspaceId, id: &SessionId) -> Result<Option<Mark>, BackendError> {
+        let meta = format!("{}:meta", channel(ws, id));
+        let read = tokio::time::timeout(WAIT, async {
+            let mut conn = self.shared.get().await?;
+            let cmd = redis::cmd("HMGET").arg(meta).arg("epoch").arg("top").clone();
+            cmd.query_async::<(Option<String>, Option<u64>)>(&mut conn).await
+        });
+        let (epoch, top) = read.await.map_err(BackendError::new)?.map_err(BackendError::new)?;
+        Ok(epoch.zip(top).map(|(epoch, top)| Mark { epoch, top }))
+    }
+
+    async fn history(
+        &self,
+        ws: &WorkspaceId,
+        id: &SessionId,
+        epoch: &str,
+        after: u64,
+    ) -> Result<Option<Vec<LiveEntry>>, BackendError> {
+        let key = channel(ws, id);
+        let mut call = self.history.prepare_invoke();
+        call.key(&key).key(format!("{key}:meta")).arg(epoch).arg(after + 1);
+        let mut conn = self.shared.get().await.map_err(BackendError::new)?;
+        let Some(flat) =
+            call.invoke_async::<Option<Vec<String>>>(&mut conn).await.map_err(BackendError::new)?
+        else {
+            return Ok(None);
+        };
+        let entries = flat
+            .chunks(2)
+            .map(|pair| match pair {
+                [id, item] => Some(LiveEntry { n: number(id)?, item: serde_json::from_str(item).ok()? }),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| {
+                BackendError::new(RedisError::from((
+                    ErrorKind::TypeError,
+                    "a live stream entry does not decode",
+                )))
+            })?;
+        Ok(whole(entries, after))
+    }
+
+    fn notices(&self) -> broadcast::Receiver<Notice> {
+        self.notices.subscribe()
+    }
+}
+
+/// The session's stream key, which is also its channel.
+fn channel(ws: &WorkspaceId, id: &SessionId) -> String {
+    format!("{PREFIX}{{{}:{id}}}", ws.as_str())
+}
+
+/// The session a channel names.
+fn session_of(channel: &str) -> Option<SessionId> {
+    let tag = channel.strip_prefix(PREFIX)?.strip_prefix('{')?.strip_suffix('}')?;
+    SessionId::parse(tag.rsplit_once(':')?.1).ok()
+}
+
+/// An entry id's number: entries are `0-<n>`.
+fn number(id: &str) -> Option<u64> {
+    id.strip_prefix("0-")?.parse().ok()
+}
+
+fn notice(heard: Heard) -> Option<Notice> {
+    match heard {
+        Heard::Message { channel, payload } => {
+            let session = session_of(&channel)?;
+            let pushed: Pushed = serde_json::from_str(&payload)
+                .inspect_err(|e| tracing::warn!(error = %e, "live: a pushed entry does not decode"))
+                .ok()?;
+            Some(Notice::Appended { session, epoch: pushed.epoch, entries: pushed.entries.into() })
+        }
+        Heard::Missed(None) => Some(Notice::Missed(None)),
+        Heard::Missed(Some(channel)) => Some(Notice::Missed(Some(session_of(&channel)?))),
+    }
+}
+
+#[cfg(test)]
+#[path = "live/tests.rs"]
+mod tests;

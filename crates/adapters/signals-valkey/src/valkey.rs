@@ -18,7 +18,9 @@ use redis::{
 };
 
 mod cluster;
+mod pubsub;
 use cluster::Cluster;
+pub(crate) use pubsub::{Hear, Heard, Listener};
 
 /// How long a blocking read's connection waits for an answer: longer than any
 /// block (a change stream's 5 s), so only a hung Valkey times out, not a quiet stream.
