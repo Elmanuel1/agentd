@@ -56,6 +56,7 @@ impl WorkService {
     /// Queue `session`'s work in `environment_id` on `queue`: its item, with
     /// the session's id, `started_at` set at once as on live; a held item is
     /// left as it is.
+    #[tracing::instrument(skip_all, name = "work.service::queue", err(Debug, level = "debug"))]
     pub async fn queue(
         &self,
         ctx: &AuthContext,
@@ -93,6 +94,7 @@ impl WorkService {
     }
 
     /// `GET …/work/{id}`.
+    #[tracing::instrument(skip_all, name = "work.service::retrieve", err(Debug, level = "debug"))]
     pub async fn retrieve(&self, caller: &WorkCaller, env: &str, id: &str) -> Result<Work, ApiError> {
         let (ws, reach) = self.target(caller, env, id)?;
         let item = self.store.get(&ws, id, &reach).await.map_err(backend)?;
@@ -100,6 +102,7 @@ impl WorkService {
     }
 
     /// `GET …/work`: the environment's or queue's work, newest first.
+    #[tracing::instrument(skip_all, name = "work.service::list", err(Debug, level = "debug"))]
     pub async fn list(
         &self,
         caller: &WorkCaller,
@@ -111,6 +114,7 @@ impl WorkService {
     }
 
     /// `POST …/work/{id}`: merge metadata (`null` deletes a key).
+    #[tracing::instrument(skip_all, name = "work.service::update", err(Debug, level = "debug"))]
     pub async fn update(
         &self,
         caller: &WorkCaller,
@@ -129,6 +133,7 @@ impl WorkService {
     }
 
     /// `GET …/work/stats`.
+    #[tracing::instrument(skip_all, name = "work.service::stats", err(Debug, level = "debug"))]
     pub async fn stats(&self, caller: &WorkCaller, env: &str) -> Result<QueueStats, ApiError> {
         let counts = self
             .store

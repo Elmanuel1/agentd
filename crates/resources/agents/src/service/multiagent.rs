@@ -17,6 +17,11 @@ const ROSTER_MAX: usize = 20;
 impl AgentsService {
     /// The configuration after `patch`, given the `stored` one. `this` is the
     /// agent being written, which `{type:"self"}` names.
+    #[tracing::instrument(
+        skip_all,
+        name = "agents.service::multiagent::resolve_multiagent",
+        err(Debug, level = "debug")
+    )]
     pub(super) async fn resolve_multiagent(
         &self,
         ctx: &AuthContext,
@@ -64,6 +69,11 @@ impl AgentsService {
         }))
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "agents.service::multiagent::members",
+        err(Debug, level = "debug")
+    )]
     async fn members(
         &self,
         ctx: &AuthContext,

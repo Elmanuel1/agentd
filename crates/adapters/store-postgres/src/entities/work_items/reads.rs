@@ -13,6 +13,11 @@ use super::row::{COLS, CountsRow, OwnerRow, Row, first, item};
 use crate::{diesel_be, pool_be};
 
 impl NativeWorkReads for PgWorkStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::work_items::reads::get",
+        err(Debug, level = "debug")
+    )]
     async fn get(
         &self,
         ws: &WorkspaceId,
@@ -23,6 +28,11 @@ impl NativeWorkReads for PgWorkStore {
         Self::reached(&mut conn, ws, session, reach).await
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::work_items::reads::find_on_queue",
+        err(Debug, level = "debug")
+    )]
     async fn find_on_queue(&self, queue: &str, session: &str) -> Result<Option<WorkItem>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let rows: Vec<Row> =
@@ -35,6 +45,11 @@ impl NativeWorkReads for PgWorkStore {
         Ok(first(rows))
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::work_items::reads::list",
+        err(Debug, level = "debug")
+    )]
     async fn list(&self, scope: &Scope, page: &Pagination) -> Result<Vec<WorkItem>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let (ws, env, queue) = binds(scope);
@@ -52,6 +67,11 @@ impl NativeWorkReads for PgWorkStore {
         Ok(rows.into_iter().map(item).collect())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::work_items::reads::counts",
+        err(Debug, level = "debug")
+    )]
     async fn counts(&self, scope: &Scope, reclaim: Duration, now: Timestamp) -> Result<Counts, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let (ws, env, queue) = binds(scope);
@@ -74,6 +94,11 @@ impl NativeWorkReads for PgWorkStore {
         })
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::work_items::reads::runtime_owner",
+        err(Debug, level = "debug")
+    )]
     async fn runtime_owner(&self, environment: &str) -> Result<Option<(OrgId, WorkspaceId)>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let rows: Vec<OwnerRow> = diesel::sql_query(

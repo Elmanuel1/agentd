@@ -39,6 +39,7 @@ impl NativeChangeHandler for LiveEvents {
         true
     }
 
+    #[tracing::instrument(skip_all, name = "sessions.live_feed::handle", err(Debug, level = "debug"))]
     async fn handle(&self, change: &Change) -> Result<(), BackendError> {
         // An insert, or the stamp that processes a client event (the table's only update).
         let Some(row) =
@@ -69,6 +70,7 @@ impl NativeChangeHandler for LiveEnds {
         true
     }
 
+    #[tracing::instrument(skip_all, name = "sessions.live_feed::handle", err(Debug, level = "debug"))]
     async fn handle(&self, change: &Change) -> Result<(), BackendError> {
         let archived = |row: Option<&Value>| {
             row.and_then(doc).and_then(|d| d.get("archived_at").cloned()).is_some_and(|at| !at.is_null())

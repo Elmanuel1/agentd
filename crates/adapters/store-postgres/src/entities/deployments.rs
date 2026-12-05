@@ -50,6 +50,11 @@ struct NewDeployment {
 }
 
 impl NativeDeploymentsStore for PgDeploymentsStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::deployments::insert",
+        err(Debug, level = "debug")
+    )]
     async fn insert(
         &self,
         ws: &WorkspaceId,
@@ -74,6 +79,11 @@ impl NativeDeploymentsStore for PgDeploymentsStore {
         .map_err(diesel_be)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::deployments::get",
+        err(Debug, level = "debug")
+    )]
     async fn get(&self, ws: &WorkspaceId, id: &DeploymentId) -> Result<Deployment, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let doc: Option<serde_json::Value> = deployments::table
@@ -87,6 +97,11 @@ impl NativeDeploymentsStore for PgDeploymentsStore {
         parse_doc(doc.ok_or(StoreError::NotFound)?)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::deployments::replace",
+        err(Debug, level = "debug")
+    )]
     async fn replace(
         &self,
         ws: &WorkspaceId,
@@ -122,6 +137,11 @@ impl NativeDeploymentsStore for PgDeploymentsStore {
         written.then_some(()).ok_or(StoreError::Stale)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::deployments::list",
+        err(Debug, level = "debug")
+    )]
     async fn list(&self, ws: &WorkspaceId, page: &Pagination) -> Result<Vec<Deployment>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let docs: Vec<serde_json::Value> = deployments::table
@@ -136,6 +156,11 @@ impl NativeDeploymentsStore for PgDeploymentsStore {
         docs.into_iter().map(parse_doc).collect()
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::deployments::count",
+        err(Debug, level = "debug")
+    )]
     async fn count(&self, ws: &WorkspaceId) -> Result<usize, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let n: i64 = deployments::table
@@ -147,10 +172,20 @@ impl NativeDeploymentsStore for PgDeploymentsStore {
         Ok(n.max(0) as usize)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::deployments::push_run",
+        err(Debug, level = "debug")
+    )]
     async fn push_run(&self, ws: &WorkspaceId, run: DeploymentRun) -> Result<(), StoreError> {
         runs::push(&self.backend, ws, run).await
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::deployments::runs",
+        err(Debug, level = "debug")
+    )]
     async fn runs(
         &self,
         ws: &WorkspaceId,

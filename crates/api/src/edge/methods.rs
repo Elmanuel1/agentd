@@ -9,6 +9,7 @@ use shared::{ApiError, wire_response};
 /// Live (files/16, files/17, skills/46): a method the path does not serve is
 /// 405 with an envelope and `allow: GET`, even on a route that also serves
 /// DELETE (axum's own `Allow` would list every method, HEAD included).
+#[tracing::instrument(skip_all, name = "api.edge::methods::not_allowed")]
 pub async fn not_allowed() -> Response {
     let mut e = ApiError::invalid_request("Method Not Allowed");
     e.status = 405;
@@ -19,6 +20,7 @@ pub async fn not_allowed() -> Response {
 
 /// Live (files/15): HEAD is not served, even on a GET route: 405, `allow: GET`,
 /// no body.
+#[tracing::instrument(skip_all, name = "api.edge::methods::reject_head")]
 pub async fn reject_head(req: Request, next: Next) -> Response {
     if req.method() != Method::HEAD {
         return next.run(req).await;

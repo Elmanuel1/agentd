@@ -36,6 +36,7 @@ fn after(at: Timestamp, seconds: i64) -> Timestamp {
 impl WorkService {
     /// `GET …/work/poll`: hand out the oldest queued item of the caller's
     /// queue with its secret, waiting `block` for one when there is none.
+    #[tracing::instrument(skip_all, name = "work.lifecycle::poll", err(Debug, level = "debug"))]
     pub async fn poll(
         &self,
         caller: &WorkCaller,
@@ -82,6 +83,7 @@ impl WorkService {
     }
 
     /// `POST …/work/{id}/ack`: a worker took it.
+    #[tracing::instrument(skip_all, name = "work.lifecycle::ack", err(Debug, level = "debug"))]
     pub async fn ack(&self, caller: &WorkCaller, env: &str, id: &str) -> Result<Work, ApiError> {
         let (ws, reach) = self.target(caller, env, id)?;
         let now = Timestamp::now();
@@ -92,6 +94,7 @@ impl WorkService {
     /// `POST …/work/{id}/heartbeat`: extend the lease, conditional on the
     /// last heartbeat the worker saw (`NO_HEARTBEAT` claims a fresh lease).
     /// The TTL is echoed as given; none, or 0, grants 300 s.
+    #[tracing::instrument(skip_all, name = "work.lifecycle::heartbeat", err(Debug, level = "debug"))]
     pub async fn heartbeat(
         &self,
         caller: &WorkCaller,
@@ -132,6 +135,7 @@ impl WorkService {
 
     /// `POST …/work/{id}/stop`: graceful (`stopping`) unless `force`, or
     /// unless no worker holds it.
+    #[tracing::instrument(skip_all, name = "work.lifecycle::stop", err(Debug, level = "debug"))]
     pub async fn stop(
         &self,
         caller: &WorkCaller,
@@ -146,6 +150,7 @@ impl WorkService {
 
     /// Put a session's work on its queue: its environment's for
     /// `self_hosted`, the runtime queue for `cloud`.
+    #[tracing::instrument(skip_all, name = "work.lifecycle::queue_for_loop", err(Debug, level = "debug"))]
     pub async fn queue_for_loop(
         &self,
         ctx: &AuthContext,
@@ -161,12 +166,14 @@ impl WorkService {
     }
 
     /// The queue the session's item is on, when it has one.
+    #[tracing::instrument(skip_all, name = "work.lifecycle::queue_of", err(Debug, level = "debug"))]
     pub async fn queue_of(&self, ws: &WorkspaceId, session: &str) -> Result<Option<String>, ApiError> {
         let item = self.store.get(ws, session, &Reach::default()).await.map_err(backend)?;
         Ok(item.map(|i| i.queue))
     }
 
     /// The session's item stops at once, whether a worker holds it or not.
+    #[tracing::instrument(skip_all, name = "work.lifecycle::halt", err(Debug, level = "debug"))]
     pub async fn halt(&self, ws: &WorkspaceId, session: &str) -> Result<(), ApiError> {
         self.store.stop(ws, session, &Reach::default(), true, Timestamp::now()).await.map_err(backend)?;
         Ok(())
@@ -174,6 +181,7 @@ impl WorkService {
 
     /// The session was archived, deleted or terminated: its item stops, and
     /// is kept.
+    #[tracing::instrument(skip_all, name = "work.lifecycle::end_session", err(Debug, level = "debug"))]
     pub async fn end_session(&self, ws: &WorkspaceId, session: &str) -> Result<(), ApiError> {
         self.store.stop(ws, session, &Reach::default(), false, Timestamp::now()).await.map_err(backend)?;
         Ok(())

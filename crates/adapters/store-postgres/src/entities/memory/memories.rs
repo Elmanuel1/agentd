@@ -14,6 +14,11 @@ use crate::{diesel_be, parse_doc, pool_be};
 
 #[async_trait]
 impl MemoryRecordPersistence for PgMemoryStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::memory::memories::insert_memory",
+        err(Debug, level = "debug")
+    )]
     async fn insert_memory(
         &self,
         ws: &WorkspaceId,
@@ -31,6 +36,11 @@ impl MemoryRecordPersistence for PgMemoryStore {
         self.write_head(ws, store, &write).await
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::memory::memories::get_memory",
+        err(Debug, level = "debug")
+    )]
     async fn get_memory(
         &self,
         ws: &WorkspaceId,
@@ -60,6 +70,11 @@ impl MemoryRecordPersistence for PgMemoryStore {
         Ok(MemoryRecord { head, deleted, chain: vec![current] })
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::memory::memories::append_version",
+        err(Debug, level = "debug")
+    )]
     async fn append_version(
         &self,
         ws: &WorkspaceId,
@@ -74,6 +89,11 @@ impl MemoryRecordPersistence for PgMemoryStore {
         self.write_head(ws, store, &write).await
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::memory::memories::list_memories",
+        err(Debug, level = "debug")
+    )]
     async fn list_memories(
         &self,
         ws: &WorkspaceId,
@@ -104,6 +124,11 @@ impl MemoryRecordPersistence for PgMemoryStore {
             .collect()
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::memory::memories::find_by_path",
+        err(Debug, level = "debug")
+    )]
     async fn find_by_path(
         &self,
         ws: &WorkspaceId,

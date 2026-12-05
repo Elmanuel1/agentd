@@ -35,6 +35,7 @@ impl AdminKeysService {
 
     /// A new key for `org`, in the id charset. The key is in the return value
     /// only: it is not stored and cannot be read again.
+    #[tracing::instrument(skip_all, name = "api.keys.admin::create", err(Debug, level = "debug"))]
     pub async fn create(&self, org: &str, name: &str) -> Result<(AdminKey, SecretString), KeyError> {
         let (key, digest, hint) = mint(&self.peppers, KeyKind::Admin, &[org], name)?;
         let record = AdminKey {
@@ -50,11 +51,13 @@ impl AdminKeysService {
     }
 
     /// Every key, revoked ones included.
+    #[tracing::instrument(skip_all, name = "api.keys.admin::list", err(Debug, level = "debug"))]
     pub async fn list(&self) -> Result<Vec<AdminKey>, KeyError> {
         self.store.list().await.map_err(key_error)
     }
 
     /// Revoke `id`; `false` when no active key has it.
+    #[tracing::instrument(skip_all, name = "api.keys.admin::revoke", err(Debug, level = "debug"))]
     pub async fn revoke(&self, id: &str) -> Result<bool, KeyError> {
         self.store.revoke(id, Timestamp::now()).await.map_err(key_error)
     }
@@ -62,6 +65,7 @@ impl AdminKeysService {
 
 #[async_trait]
 impl AdminKeySource for AdminKeysService {
+    #[tracing::instrument(skip_all, name = "api.keys.admin::resolve", err(Debug, level = "debug"))]
     async fn resolve(&self, key: &str) -> Result<Option<AdminContext>, KeyError> {
         if !material::well_formed(KeyKind::Admin, key) {
             return Ok(None);

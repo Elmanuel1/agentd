@@ -12,6 +12,7 @@ use crate::failure::failure;
 /// The configuration a store's client is built from, with its timeouts, and
 /// the ARN of the store's KMS key once [`customer_key_arn`] accepts it. The
 /// client applies `config.endpoint` itself.
+#[tracing::instrument(skip_all, name = "secrets.aws.key::connect", err(Debug, level = "debug"))]
 pub(crate) async fn connect(config: &AwsSecretsConfig) -> Result<(SdkConfig, String), SecretError> {
     let shared = aws_common::sdk_config(config.region.as_deref(), config.role_arn.as_deref()).await;
     let timeouts = TimeoutConfig::builder()
@@ -31,6 +32,7 @@ pub(crate) async fn connect(config: &AwsSecretsConfig) -> Result<(SdkConfig, Str
 /// enabled, symmetric encryption key. Secrets are created under the ARN, so a
 /// policy condition on `secretsmanager:KmsKeyArn` matches whatever form of id
 /// was configured.
+#[tracing::instrument(skip_all, name = "secrets.aws.key::customer_key_arn", err(Debug, level = "debug"))]
 async fn customer_key_arn(kms: &aws_sdk_kms::Client, key_id: &str) -> Result<String, SecretError> {
     if key_id.trim().is_empty() {
         return Err(SecretError::Backend("a customer-managed KMS key id is required".into()));

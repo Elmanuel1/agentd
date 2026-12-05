@@ -43,6 +43,7 @@ impl Target {
         Ok(Self { config, tls, password })
     }
 
+    #[tracing::instrument(skip_all, name = "store.postgres.target::establish", err(Debug, level = "debug"))]
     pub(crate) async fn establish(&self) -> Result<AsyncPgConnection, ConnectionError> {
         let mut config = self.config.clone();
         if let Some(source) = &self.password {

@@ -27,6 +27,7 @@ use crate::config::{Config, SecretsConfig};
 pub const USAGE: &str = "usage: agentd vault-secrets tag|reseal";
 
 /// Run `args` (the words after `agentd vault-secrets`) against `config`'s backends.
+#[tracing::instrument(skip_all, name = "api.cli::vault_secrets::vault_secrets")]
 pub async fn vault_secrets(config: &Config, args: &[String]) -> ExitCode {
     let (lines, code) = outcome(config, args).await;
     for line in lines {
@@ -36,6 +37,7 @@ pub async fn vault_secrets(config: &Config, args: &[String]) -> ExitCode {
 }
 
 /// What the command prints, and how it exits.
+#[tracing::instrument(skip_all, name = "api.cli::vault_secrets::outcome")]
 async fn outcome(config: &Config, args: &[String]) -> (Vec<String>, ExitCode) {
     let cmd = match args {
         [cmd] => cmd.as_str(),
@@ -66,6 +68,7 @@ fn failed(line: String) -> (Vec<String>, ExitCode) {
     (vec![line], ExitCode::FAILURE)
 }
 
+#[tracing::instrument(skip_all, name = "api.cli::vault_secrets::tag", err(Debug, level = "debug"))]
 async fn tag(config: &Config, aws: &AwsSecretsConfig) -> Result<usize, String> {
     let secrets = AwsSecretStore::connect(aws).await.map_err(|e| e.to_string())?;
     let pg = primary(&config.store).await.map_err(|e| e.to_string())?;

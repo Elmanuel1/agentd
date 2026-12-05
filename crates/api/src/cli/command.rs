@@ -76,12 +76,14 @@ impl KeysCommand {
 }
 
 /// Run `fut` as the CLI's writer, `operator`, in a request of its own.
+#[tracing::instrument(skip_all, name = "api.cli::command::as_operator")]
 pub async fn as_operator<F: std::future::Future>(fut: F) -> F::Output {
     with_writer(Writer::fresh("operator"), fut).await
 }
 
 /// Parse `args` for `kind` and run the command with `body` as the CLI's
 /// writer, `operator`; errors go to stderr as `agentd <name>: …`.
+#[tracing::instrument(skip_all, name = "api.cli::command::run")]
 pub async fn run<F, Fut>(name: &str, usage: &str, kind: Kind, args: &[String], body: F) -> ExitCode
 where
     F: FnOnce(KeysCommand) -> Fut,

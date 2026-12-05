@@ -68,6 +68,11 @@ struct NewSkillVersion {
 
 #[async_trait]
 impl SkillsStore for PgSkillsStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::skills::create",
+        err(Debug, level = "debug")
+    )]
     async fn create(
         &self,
         ws: &WorkspaceId,
@@ -101,6 +106,11 @@ impl SkillsStore for PgSkillsStore {
         .map_err(diesel_be)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::skills::get",
+        err(Debug, level = "debug")
+    )]
     async fn get(&self, ws: &WorkspaceId, id: &SkillId) -> Result<Skill, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let doc: Option<serde_json::Value> = skills::table
@@ -114,6 +124,11 @@ impl SkillsStore for PgSkillsStore {
         parse_doc(doc.ok_or(StoreError::SkillNotFound)?)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::skills::list",
+        err(Debug, level = "debug")
+    )]
     async fn list(&self, ws: &WorkspaceId, page: &Pagination) -> Result<Vec<Skill>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let docs: Vec<serde_json::Value> = skills::table
@@ -128,6 +143,11 @@ impl SkillsStore for PgSkillsStore {
         docs.into_iter().map(parse_doc).collect()
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::skills::replace",
+        err(Debug, level = "debug")
+    )]
     async fn replace(&self, ws: &WorkspaceId, skill: Skill) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let affected = diesel::update(
@@ -145,6 +165,11 @@ impl SkillsStore for PgSkillsStore {
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::skills::delete_skill",
+        err(Debug, level = "debug")
+    )]
     async fn delete_skill(&self, ws: &WorkspaceId, id: &SkillId) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         // Every version's blob key must be removed — fetch the full set, not a page.

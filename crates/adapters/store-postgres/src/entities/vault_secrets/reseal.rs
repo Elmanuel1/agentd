@@ -37,6 +37,11 @@ impl PgSecretStore {
     /// a new salt. A put between a row's read and its write wins: the write
     /// matches the key id and salt it read. Rows that do not open, or whose ids
     /// are not a key, stay and are named.
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_secrets::reseal::reseal",
+        err(Debug, level = "debug")
+    )]
     pub async fn reseal(&self) -> Result<Resealed, SecretError> {
         let first = self.keys.first_id().to_owned();
         let mut conn = self.conn().await?;
@@ -81,6 +86,11 @@ impl PgSecretStore {
 
     /// 1 when `row` moved to the first key; 0 when its ids are not a key, it
     /// does not open, or a put won.
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_secrets::reseal::reseal_row",
+        err(Debug, level = "debug")
+    )]
     async fn reseal_row(&self, conn: &mut PooledConnection, row: Row) -> Result<usize, SecretError> {
         let Ok(key) = SecretKey::new(&row.workspace_id, &row.vault_id, &row.credential_id) else {
             return Ok(0);

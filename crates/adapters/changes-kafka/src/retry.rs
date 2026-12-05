@@ -15,6 +15,7 @@ use crate::{BACKOFF, Reader};
 
 /// Hand `record` to `reader` until it takes it: `true` once it does, `false`
 /// when its partition was revoked, so its next owner reads it again.
+#[tracing::instrument(skip_all, name = "changes.kafka.retry::until_taken")]
 pub(crate) async fn until_taken(
     consumer: &KafkaConsumer,
     record: &BorrowedMessage<'_>,
@@ -29,6 +30,7 @@ pub(crate) async fn until_taken(
     taken
 }
 
+#[tracing::instrument(skip_all, name = "changes.kafka.retry::keep_trying")]
 async fn keep_trying(
     consumer: &KafkaConsumer,
     record: &BorrowedMessage<'_>,

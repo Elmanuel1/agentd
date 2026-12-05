@@ -43,6 +43,7 @@ impl DieselPgPool {
     }
 
     /// A connection, or a wait timeout once the deadline passes.
+    #[tracing::instrument(skip_all, name = "store.postgres.checkout::get", err(Debug, level = "debug"))]
     pub async fn get(&self) -> Result<PooledConnection, PoolError> {
         let started = Instant::now();
         let conn = tokio::time::timeout(self.deadline, self.inner.get())
@@ -64,6 +65,7 @@ impl DieselPgPool {
 
     /// A connection for a write, carrying the current [`Writer`] so every row
     /// the write adds records who wrote it.
+    #[tracing::instrument(skip_all, name = "store.postgres.checkout::write", err(Debug, level = "debug"))]
     pub async fn write(&self) -> Result<PooledConnection, PoolError> {
         let mut conn = self.get().await?;
         let writer = Writer::current();

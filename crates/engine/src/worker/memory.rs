@@ -35,6 +35,7 @@ impl Loop {
     /// always when it holds none, else while the replica's memory is under
     /// its target. Past half the target it claims one step per `RAMP`, so a
     /// burst of claims cannot outrun what their reads add to memory.
+    #[tracing::instrument(skip_all, name = "engine.worker::memory::admits")]
     pub(super) async fn admits(&self, running: usize) -> bool {
         let target = self.settings.memory_target;
         let Some(used) = used().filter(|_| running > 0) else { return true };

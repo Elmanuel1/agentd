@@ -50,6 +50,7 @@ pub fn router() -> Router {
         .route("/v1/files/{id}/content", get(download))
 }
 
+#[tracing::instrument(skip_all, name = "files.routes::upload", err(Debug, level = "debug"))]
 async fn upload(
     Extension(svc): Extension<Arc<FilesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -82,6 +83,7 @@ async fn upload(
     Ok(Json(meta.wire(betas.has(FILES_API))).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "files.routes::list", err(Debug, level = "debug"))]
 async fn list(
     Extension(svc): Extension<Arc<FilesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -134,6 +136,7 @@ fn decode(page: &str) -> Result<(Timestamp, String), ApiError> {
     Ok((created, id.to_owned()))
 }
 
+#[tracing::instrument(skip_all, name = "files.routes::metadata", err(Debug, level = "debug"))]
 async fn metadata(
     Extension(svc): Extension<Arc<FilesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -149,6 +152,7 @@ async fn metadata(
     Ok(Json(meta.wire(betas.has(FILES_API))).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "files.routes::download", err(Debug, level = "debug"))]
 async fn download(
     Extension(svc): Extension<Arc<FilesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -163,6 +167,7 @@ async fn download(
     Ok(([(axum::http::header::CONTENT_TYPE, meta.mime_type)], bytes).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "files.routes::delete", err(Debug, level = "debug"))]
 async fn delete(
     Extension(svc): Extension<Arc<FilesService>>,
     Extension(ctx): Extension<AuthContext>,

@@ -57,6 +57,7 @@ impl Default for LocalSignals {
 pub const CAPACITY: usize = 4096;
 
 impl NativeSignals for LocalSignals {
+    #[tracing::instrument(skip_all, name = "sessions.signals::publish", err(Debug, level = "debug"))]
     async fn publish(&self, signal: &Signal) -> Result<(), BackendError> {
         // No receiver is not an error: nothing streams that session here.
         let _ = self.0.send(signal.clone());

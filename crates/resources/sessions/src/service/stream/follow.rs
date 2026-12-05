@@ -139,6 +139,7 @@ impl Follow {
         self.live.unlisten(&self.ws, &self.id);
     }
 
+    #[tracing::instrument(skip_all, name = "sessions.service::stream::follow::appended")]
     async fn appended(&mut self, epoch: &str, entries: &[LiveEntry]) -> Next {
         let top = match &self.at {
             Some(at) if at.epoch == epoch => at.top,

@@ -55,6 +55,7 @@ impl KafkaClient {
     }
 
     /// A token in hand before a consumer starts, so librdkafka's first ask is answered.
+    #[tracing::instrument(skip_all, name = "changes.kafka.client::ready", err(Debug, level = "debug"))]
     pub(crate) async fn ready(&self) -> Result<(), BackendError> {
         match &self.bearer {
             Some(tokens) if tokens.current().is_none() => tokens.fetch().await,
@@ -88,6 +89,7 @@ impl Tokens {
         last.filter(|t| u128::try_from(t.expires_at_ms).unwrap_or_default() > now)
     }
 
+    #[tracing::instrument(skip_all, name = "changes.kafka.client::fetch", err(Debug, level = "debug"))]
     async fn fetch(&self) -> Result<(), BackendError> {
         let token = self.source.token().await?;
         *self.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(token);

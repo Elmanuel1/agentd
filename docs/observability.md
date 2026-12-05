@@ -70,3 +70,52 @@ that the dashboard and alert rules are provisioned.
 
 The rules are in `docker/observability/grafana/alerts.yaml`. They read the metric names Prometheus gives
 OTLP metrics (`http_server_request_duration_seconds` and so on) under `job="agentd"`.
+
+## Operation spans
+
+An operation is one unit of work worth a span: a service or adapter function, a background task, an outbound
+call. Every production `async fn` carries `#[tracing::instrument(skip_all, name = "<area>.<module>::<fn>")]`,
+so a request's trace shows each function under it, with the SQL statements and port calls inside. An area is
+the crate the function lives in (`sessions`, `engine`, `store.postgres`). Spans record no request body, prompt,
+model output, secret or token.
+
+- A loop step is a root span, `engine.step`, with `session.id`, `thread.id` and `step.attempt`. Search Tempo by
+  `session.id` to see every step of a session.
+- A task that belongs to its caller starts through `shared::task::spawn`, which keeps the caller's span. A task
+  that outlives its caller (a loop, a subscription, a stream's tail) starts through `shared::task::detach`, under no
+  span, and a function that loops for the life of the process carries no span of its own: each operation it runs is
+  a trace of its own.
+- Outbound HTTP (model providers, MCP servers, webhooks, OAuth refresh, the price feed) carries `traceparent`
+  from `shared::trace::headers`.
+- `agentd.operation.duration` (seconds) records each operation span when it closes, labelled `agentd.area` and
+  `outcome`: `ok`, `rejected` when the function refused the caller (a 4xx, a resource that is missing or exists),
+  or `error` when agentd or a dependency failed. Function names and ids stay in the traces.
+- A wait is not an operation: the Valkey stream read that blocks for new entries carries no span, so the area's
+  percentiles measure work.
+
+## SLOs
+
+Latency SLOs are percentiles of a histogram. Success SLOs are a ratio of good events to valid events over 4 rolling
+weeks.
+
+| SLO | Measure | Target |
+|---|---|---|
+| API latency | `http.server.request.duration`, event streams excluded | p90 at most 100 ms, p99 at most 500 ms |
+| Step start | `agentd.loop.step_wait`: time a due step waits before a worker claims it | p99 at most 5 s |
+| Stream delivery | `agentd.stream.delivery_lag`: time from an event's commit to its send | p99 at most 1 s |
+| Scheduled fire lag | `agentd.scheduler.fire.lag`: a fire's start minus its due time | p99 at most 60 s |
+| API availability | responses that are not 5xx | 99.9% |
+| Agent turns | turns that end `end_turn`, `requires_action` or `budget_reached` | 99% |
+| Scheduled fires | fires that ran or were skipped, not dropped | 99% |
+| Webhooks | deliveries answered 2xx within their 3 attempts (`agentd.webhook.deliveries`) | 99% |
+
+`docker/observability/grafana/slo-alerts.yaml` holds one page and one ticket rule per SLO.
+
+- A latency rule fires when the percentile is over its target in a long and a short window together: page over
+  1 h and 5 min, ticket over 6 h and 30 min.
+- A success rule fires when the error budget burns fast over a long and a short window together: page at burn rate
+  14.4 (1 h and 5 min) or 6 (6 h and 30 min), ticket at 3 (1 day and 2 h) or 1 (3 days and 6 h). Burn rate 1
+  spends the budget exactly over the 4 weeks.
+
+The **agentd SLOs** dashboard shows p50, p90, p95 and p99 of each latency against its target, each success SLI with
+its budget left and burn rate, and the operation metric by area (rate, error ratio, p50, p95, p99).

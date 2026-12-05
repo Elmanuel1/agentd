@@ -16,6 +16,7 @@ pub fn bounded(routes: Router, limit: BodyLimit) -> Router {
 /// A declared length above the cap is refused before the body is read; a
 /// body that runs over it while being read is refused by the extractor, and
 /// either way the answer is the live 413.
+#[tracing::instrument(skip_all, name = "api.edge::limits::cap")]
 async fn cap(State(limit): State<BodyLimit>, req: Request, next: Next) -> Response {
     let declared = req
         .headers()

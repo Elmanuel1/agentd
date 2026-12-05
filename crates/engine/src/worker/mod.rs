@@ -137,7 +137,8 @@ impl Loop {
     /// Claim and run steps until the task is aborted.
     pub fn spawn(self) -> tokio::task::JoinHandle<()> {
         let me = Arc::new(self);
-        tokio::spawn(async move {
+        crate::metrics::prime();
+        shared::task::detach(async move {
             let running = Arc::new(AtomicUsize::new(0));
             let mut woken = me.signals.subscribe();
             loop {
@@ -160,7 +161,7 @@ impl Loop {
                     }
                 };
                 let (worker, held) = (me.clone(), memory::Running::start(&running));
-                tokio::spawn(async move {
+                shared::task::detach(async move {
                     worker.step(claim).await;
                     drop(held);
                 });
@@ -169,6 +170,7 @@ impl Loop {
     }
 
     /// Tell every replica's streams the session changed.
+    #[tracing::instrument(skip_all, name = "engine.worker::publish")]
     async fn publish(&self, signal: &Signal) {
         if let Err(e) = self.signals.publish(signal).await {
             tracing::warn!(session = %signal.session, error = %e, "loop: could not signal the session's streams");

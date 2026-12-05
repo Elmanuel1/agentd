@@ -50,6 +50,7 @@ pub(super) struct Log<'a> {
 impl Loop {
     /// Cap `history`'s tool results; the compaction to run first when the prompt needs one (CP-4, CP-12) and
     /// the last call was not a compaction that left no checkpoint (CP-10).
+    #[tracing::instrument(skip_all, name = "engine.worker::compact::fit", err(Debug, level = "debug"))]
     pub(super) async fn fit(
         &self,
         thread: &Thread,
@@ -115,6 +116,7 @@ impl Loop {
     /// holds, and commit its call's end and the thread's checkpoint. A call
     /// that fails or leaves no summary is ended as it came; the next step
     /// takes the turn with the whole prompt.
+    #[tracing::instrument(skip_all, name = "engine.worker::compact::compact", err(Debug, level = "debug"))]
     pub(super) async fn compact(
         &self,
         claim: &Claim,
@@ -167,6 +169,7 @@ impl Loop {
 
     /// A call that cannot start because its model has no window ends the
     /// turn as a failed model call; a grader's round fails with it.
+    #[tracing::instrument(skip_all, name = "engine.worker::compact::unfit", err(Debug, level = "debug"))]
     pub(super) async fn unfit(
         &self,
         claim: &Claim,

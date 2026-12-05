@@ -45,6 +45,11 @@ struct NewSession {
 }
 
 impl NativeSessionsStore for PgSessionsStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::sessions::insert",
+        err(Debug, level = "debug")
+    )]
     async fn insert(&self, ws: &WorkspaceId, s: Session, initial: &[Event]) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let ids: Vec<&str> = initial.iter().map(|e| e.id.as_str()).collect();
@@ -75,6 +80,11 @@ impl NativeSessionsStore for PgSessionsStore {
         }
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::sessions::get",
+        err(Debug, level = "debug")
+    )]
     async fn get(&self, ws: &WorkspaceId, id: &SessionId) -> Result<Session, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let doc: Option<serde_json::Value> = sessions::table
@@ -88,6 +98,11 @@ impl NativeSessionsStore for PgSessionsStore {
         parse_doc(doc.ok_or(StoreError::NotFound)?)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::sessions::delete",
+        err(Debug, level = "debug")
+    )]
     async fn delete(&self, ws: &WorkspaceId, id: &SessionId) -> Result<Session, StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let running = enum_str(&SessionStatus::Running);
@@ -127,6 +142,11 @@ impl NativeSessionsStore for PgSessionsStore {
         parse_doc(doc)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::sessions::list",
+        err(Debug, level = "debug")
+    )]
     async fn list(
         &self,
         ws: &WorkspaceId,

@@ -44,6 +44,7 @@ impl Join {
 }
 
 /// The positions in `parts` of the keys no row names.
+#[tracing::instrument(skip_all, name = "store.postgres.sweep::unnamed::unnamed", err(Debug, level = "debug"))]
 pub(super) async fn unnamed(
     backend: &PgBackend,
     join: Join,

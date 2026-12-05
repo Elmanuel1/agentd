@@ -44,12 +44,14 @@ pub(super) struct Outside {
 
 /// The pool at `store`'s primary, logging in as its `AGENTD_PG_AUTH` says,
 /// without the pool's metrics: the commands' pool.
+#[tracing::instrument(skip_all, name = "api.backends::postgres::primary", err(Debug, level = "debug"))]
 pub(crate) async fn primary(store: &StoreConfig) -> Result<PgBackend, PgError> {
     let StoreConfig::Postgres { url, auth, .. } = store;
     PgBackend::connect_as(url, PoolSettings::default(), None, login(*auth).await).await
 }
 
 /// Each new connection's password, when `auth` mints one.
+#[tracing::instrument(skip_all, name = "api.backends::postgres::login")]
 async fn login(auth: PgAuth) -> Option<Arc<dyn PasswordSource>> {
     match auth {
         PgAuth::Password => None,
@@ -59,6 +61,7 @@ async fn login(auth: PgAuth) -> Option<Arc<dyn PasswordSource>> {
 
 /// Connect the pools; the load measure, the cleanup sweep and, with a
 /// `retention` period, the retention runs start here.
+#[tracing::instrument(skip_all, name = "api.backends::postgres::connect", err(Debug, level = "debug"))]
 pub(super) async fn connect(
     store: &StoreConfig,
     retention: Option<Duration>,

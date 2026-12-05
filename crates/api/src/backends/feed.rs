@@ -26,6 +26,7 @@ const WEBHOOK_RETRY: std::time::Duration = std::time::Duration::from_secs(31);
 /// Start the feed `streams` selects, its handlers the schedule outbox (applying to
 /// `schedules`), the webhook sender for `hooks` and the appends to `live`, with its
 /// slot's lag measured on `meter`.
+#[tracing::instrument(skip_all, name = "api.backends::feed::start", err(Debug, level = "debug"))]
 pub(crate) async fn start(
     streams: &StreamsConfig,
     valkey: &Valkey,
@@ -61,6 +62,7 @@ pub enum ChangeFeed {
 
 impl ChangeFeed {
     /// The feed `streams` selects; Valkey Streams on `valkey` without Kafka.
+    #[tracing::instrument(skip_all, name = "api.backends::feed::from_config")]
     pub(crate) async fn from_config(streams: &StreamsConfig, valkey: &Valkey) -> Self {
         let prefix = &streams.changes_prefix;
         match &streams.kafka_brokers {

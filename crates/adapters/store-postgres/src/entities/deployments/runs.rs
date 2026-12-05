@@ -21,6 +21,11 @@ struct NewRun {
     doc: serde_json::Value,
 }
 
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::deployments::runs::push",
+    err(Debug, level = "debug")
+)]
 pub(super) async fn push(
     backend: &PgBackend,
     ws: &WorkspaceId,
@@ -43,6 +48,11 @@ pub(super) async fn push(
     Ok(())
 }
 
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::deployments::runs::list",
+    err(Debug, level = "debug")
+)]
 pub(super) async fn list(
     backend: &PgBackend,
     ws: &WorkspaceId,

@@ -88,6 +88,7 @@ impl Servers {
     /// `session.error` of each that fails. A server that failed this turn is
     /// tried again only at the next turn's start (MC-14); a live connection
     /// is kept across turns, as live keeps it (B27).
+    #[tracing::instrument(skip_all, name = "engine.mcp::servers::connect", err(Debug, level = "debug"))]
     pub async fn connect(&mut self, starting: bool) -> Result<Vec<Value>, BackendError> {
         let mut errors = Vec::new();
         for i in 0..self.list.len() {
@@ -144,6 +145,7 @@ impl Servers {
     /// ended (404) reconnects once and calls again; any other failure is the
     /// call's, records no `session.error`, and the server stays usable for
     /// the next call (B27, MC-26).
+    #[tracing::instrument(skip_all, name = "engine.mcp::servers::call", err(Debug, level = "debug"))]
     pub async fn call(
         &mut self,
         server: &str,
@@ -187,6 +189,7 @@ impl Servers {
 
     /// Have server `i` open for a call: the stored session resumed, or a new
     /// connection; what the call comes to when that cannot be done.
+    #[tracing::instrument(skip_all, name = "engine.mcp::servers::open", err(Debug, level = "debug"))]
     async fn open(&mut self, i: usize, server: &str) -> Result<Option<CallOutcome>, BackendError> {
         let (open, current) = self.list.get(i).map_or((false, false), |s| (s.rpc.is_some(), s.current()));
         if open {

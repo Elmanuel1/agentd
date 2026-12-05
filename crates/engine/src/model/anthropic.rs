@@ -160,6 +160,7 @@ pub fn parse(v: &Value) -> ModelResponse {
 }
 
 impl NativeModelClient for AnthropicModel {
+    #[tracing::instrument(skip_all, name = "engine.model::anthropic::complete", err(Debug, level = "debug"))]
     async fn complete(&self, req: ModelRequest) -> Result<ModelResponse, ModelError> {
         let resp = self
             .http
@@ -170,7 +171,12 @@ impl NativeModelClient for AnthropicModel {
             true => resp.header("anthropic-beta", COMPACTION_BETA),
             false => resp,
         };
-        let resp = resp.json(&body(&req)).send().await.map_err(|e| ModelError::Retryable(e.to_string()))?;
+        let resp = resp
+            .json(&body(&req))
+            .headers(shared::trace::headers())
+            .send()
+            .await
+            .map_err(|e| ModelError::Retryable(e.to_string()))?;
         let status = resp.status().as_u16();
         let retry_after = ModelError::retry_after(resp.headers());
         let text = resp.text().await.map_err(|e| ModelError::Retryable(e.to_string()))?;
@@ -181,6 +187,7 @@ impl NativeModelClient for AnthropicModel {
         Ok(parse(&v))
     }
 
+    #[tracing::instrument(skip_all, name = "engine.model::anthropic::window", err(Debug, level = "debug"))]
     async fn window(&self, model: &str) -> Result<u64, ModelError> {
         self.read_window(model).await
     }

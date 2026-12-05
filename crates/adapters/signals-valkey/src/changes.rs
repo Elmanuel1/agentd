@@ -71,12 +71,12 @@ impl ValkeyChanges {
     /// heartbeats.
     pub fn spawn(&self, handlers: Vec<Arc<dyn ChangeHandler>>) -> Vec<tokio::task::JoinHandle<()>> {
         let heartbeats = format!("__debezium-heartbeat.{}", self.prefix);
-        drop(tokio::spawn(trim::every(self.valkey.clone(), heartbeats, Keep::HEARTBEATS)));
+        drop(shared::task::detach(trim::every(self.valkey.clone(), heartbeats, Keep::HEARTBEATS)));
         handlers
             .into_iter()
             .map(|h| {
                 let stream = h.source().topic(&self.prefix);
-                tokio::spawn(self.clone().run(stream, Arc::new(Changes(h))))
+                shared::task::detach(self.clone().run(stream, Arc::new(Changes(h))))
             })
             .collect()
     }
@@ -87,18 +87,22 @@ impl ValkeyChanges {
         let sources = tables.iter().map(|t| Source::Table(t.clone())).chain([Source::Messages]);
         for source in sources {
             let stream = source.topic(&self.prefix);
-            drop(tokio::spawn(trim::every(self.valkey.clone(), stream, Keep::NeededOrNewer(trim::UNREAD))));
+            drop(shared::task::detach(trim::every(
+                self.valkey.clone(),
+                stream,
+                Keep::NeededOrNewer(trim::UNREAD),
+            )));
         }
     }
 
     /// Run the fires an external scheduler writes to `<prefix>.fires`.
     pub fn spawn_fires(&self, fires: Arc<FireRegistry>) -> tokio::task::JoinHandle<()> {
         let stream = format!("{}.fires", self.prefix);
-        tokio::spawn(self.clone().run(stream, Arc::new(Fires::new(fires))))
+        shared::task::detach(self.clone().run(stream, Arc::new(Fires::new(fires))))
     }
 
     async fn run(self, stream: String, consumer: Arc<dyn Consumer>) {
-        drop(tokio::spawn(trim::every(self.valkey.clone(), stream.clone(), Keep::Needed)));
+        drop(shared::task::detach(trim::every(self.valkey.clone(), stream.clone(), Keep::Needed)));
         loop {
             if let Err(e) = self.serve(&stream, consumer.as_ref()).await {
                 tracing::warn!(stream = %stream, error = %e, "changes: the stream read failed; reconnecting");
@@ -153,6 +157,7 @@ impl ValkeyChanges {
     }
 
     /// Take or renew the stream's lease; `false` when another replica holds it.
+    #[tracing::instrument(skip_all, name = "signals.valkey.changes::lease")]
     async fn lease(&self, conn: &mut Conn, stream: &str) -> RedisResult<bool> {
         let key = format!("agentd:lease:{stream}");
         let held: Option<String> = conn.get(&key).await?;
@@ -167,6 +172,7 @@ impl ValkeyChanges {
         Ok(taken.is_some())
     }
 
+    #[tracing::instrument(skip_all, name = "signals.valkey.changes::claim")]
     async fn claim(&self, conn: &mut Conn, stream: &str, idle_ms: usize) -> RedisResult<Vec<StreamId>> {
         let options = StreamAutoClaimOptions::default().count(BATCH);
         let reply: StreamAutoClaimReply =
@@ -174,6 +180,7 @@ impl ValkeyChanges {
         Ok(reply.claimed)
     }
 
+    // No span: XREADGROUP blocks up to BLOCK_MS for entries, which is waiting, not work.
     async fn read(&self, conn: &mut Conn, stream: &str) -> RedisResult<Vec<StreamId>> {
         let options = StreamReadOptions::default().group(GROUP, &self.consumer).count(BATCH).block(BLOCK_MS);
         let reply: StreamReadReply = conn.xread_options(&[stream], &[">"], &options).await?;
@@ -182,6 +189,7 @@ impl ValkeyChanges {
 }
 
 /// Handle each of `entries`, acknowledging those that need no more handling.
+#[tracing::instrument(skip_all, name = "signals.valkey.changes::handle")]
 async fn handle(
     conn: &mut Conn,
     stream: &str,
@@ -204,6 +212,7 @@ impl NativeConsumer for Changes {
         self.0.ordered() || self.0.keyed()
     }
 
+    #[tracing::instrument(skip_all, name = "signals.valkey.changes::consume")]
     async fn consume(&self, entry: &StreamId) -> bool {
         let value: Option<String> = entry.get("value");
         changes::deliver(self.0.as_ref(), value.as_deref(), &entry.id).await

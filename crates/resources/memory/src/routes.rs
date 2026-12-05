@@ -48,6 +48,7 @@ pub fn router() -> Router {
         .merge(versions::router())
 }
 
+#[tracing::instrument(skip_all, name = "memory.routes::create_store", err(Debug, level = "debug"))]
 async fn create_store(
     Extension(svc): Extension<Arc<MemoriesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -56,6 +57,7 @@ async fn create_store(
     Ok(Json(svc.create_store(&ctx, body).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "memory.routes::list_stores", err(Debug, level = "debug"))]
 async fn list_stores(
     Extension(svc): Extension<Arc<MemoriesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -69,6 +71,7 @@ async fn list_stores(
     Ok(Json(Page::from_fetched(svc.list_stores(&ctx, &filter, &page).await?, &page)).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "memory.routes::update_store", err(Debug, level = "debug"))]
 async fn update_store(
     Extension(svc): Extension<Arc<MemoriesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -78,6 +81,7 @@ async fn update_store(
     Ok(Json(svc.update_store(&ctx, &id, body).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "memory.routes::get_store", err(Debug, level = "debug"))]
 async fn get_store(
     Extension(svc): Extension<Arc<MemoriesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -86,6 +90,7 @@ async fn get_store(
     Ok(Json(svc.get_store(&ctx, &id).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "memory.routes::archive_store", err(Debug, level = "debug"))]
 async fn archive_store(
     Extension(svc): Extension<Arc<MemoriesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -94,6 +99,7 @@ async fn archive_store(
     Ok(Json(svc.archive_store(&ctx, &id).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "memory.routes::delete_store", err(Debug, level = "debug"))]
 async fn delete_store(
     Extension(svc): Extension<Arc<MemoriesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -103,6 +109,7 @@ async fn delete_store(
     Ok(Json(Deleted::new(store.id.as_str(), "memory_store_deleted")).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "memory.routes::create_memory", err(Debug, level = "debug"))]
 async fn create_memory(
     Extension(svc): Extension<Arc<MemoriesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -112,6 +119,7 @@ async fn create_memory(
     Ok(Json(svc.create_memory(&ctx, &id, body).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "memory.routes::list_memories", err(Debug, level = "debug"))]
 async fn list_memories(
     Extension(svc): Extension<Arc<MemoriesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -136,6 +144,7 @@ async fn list_memories(
     Ok(Json(svc.list_memories(&ctx, &id, &query, &page).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "memory.routes::get_memory", err(Debug, level = "debug"))]
 async fn get_memory(
     Extension(svc): Extension<Arc<MemoriesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -148,6 +157,7 @@ async fn get_memory(
     Ok(Json(svc.get_memory(&ctx, &id, &mid, view).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "memory.routes::update_memory", err(Debug, level = "debug"))]
 async fn update_memory(
     Extension(svc): Extension<Arc<MemoriesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -157,6 +167,7 @@ async fn update_memory(
     Ok(Json(svc.update_memory(&ctx, &id, &mid, body).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "memory.routes::delete_memory", err(Debug, level = "debug"))]
 async fn delete_memory(
     Extension(svc): Extension<Arc<MemoriesService>>,
     Extension(ctx): Extension<AuthContext>,

@@ -48,10 +48,12 @@ impl<T: NativeModelBudget> ModelBudget for T {
 pub struct Unlimited;
 
 impl NativeModelBudget for Unlimited {
+    #[tracing::instrument(skip_all, name = "engine.model::budget::admit", err(Debug, level = "debug"))]
     async fn admit(&self, _: &str) -> Result<Admit, BackendError> {
         Ok(Admit::Yes)
     }
 
+    #[tracing::instrument(skip_all, name = "engine.model::budget::spend", err(Debug, level = "debug"))]
     async fn spend(&self, _: &str, _: u64) -> Result<(), BackendError> {
         Ok(())
     }

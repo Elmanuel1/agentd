@@ -19,6 +19,7 @@ hex = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 thiserror = { workspace = true }
+opentelemetry = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }

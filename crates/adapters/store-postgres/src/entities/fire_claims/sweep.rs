@@ -13,6 +13,11 @@ const EVERY: Duration = Duration::from_secs(3600);
 
 impl PgFireClaims {
     /// Delete the done rows whose occurrence is more than 30 days old; how many.
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::fire_claims::sweep::sweep",
+        err(Debug, level = "debug")
+    )]
     pub async fn sweep(&self) -> Result<usize, FireError> {
         let mut conn = self.backend.diesel.write().await.map_err(unavailable)?;
         diesel::sql_query("DELETE FROM fire_claims WHERE done AND scheduled_at < now() - interval '30 days'")
@@ -23,7 +28,7 @@ impl PgFireClaims {
 
     /// Sweep every hour, until the task is aborted.
     pub fn spawn_sweep(self) -> tokio::task::JoinHandle<()> {
-        tokio::spawn(async move {
+        shared::task::detach(async move {
             let mut every = tokio::time::interval(EVERY);
             loop {
                 every.tick().await;

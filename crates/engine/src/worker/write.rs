@@ -20,6 +20,7 @@ enum Landing {
 }
 
 impl Loop {
+    #[tracing::instrument(skip_all, name = "engine.worker::write::write", err(Debug, level = "debug"))]
     pub(super) async fn write(
         &self,
         claim: &Claim,
@@ -32,6 +33,7 @@ impl Loop {
     }
 
     /// End a thread's step, recording `verdict` when its grader gave one.
+    #[tracing::instrument(skip_all, name = "engine.worker::write::commit", err(Debug, level = "debug"))]
     pub(super) async fn commit(
         &self,
         claim: &Claim,
@@ -51,6 +53,7 @@ impl Loop {
 
     /// End the session's own step with `session`'s status and usage, giving
     /// each of `wake` a step.
+    #[tracing::instrument(skip_all, name = "engine.worker::write::settled", err(Debug, level = "debug"))]
     pub(super) async fn settled(
         &self,
         claim: &Claim,
@@ -71,6 +74,7 @@ impl Loop {
 
     /// Land `b` with `change` as `how` says; `false` when another worker
     /// took the step over, with nothing written.
+    #[tracing::instrument(skip_all, name = "engine.worker::write::land", err(Debug, level = "debug"))]
     async fn land(
         &self,
         claim: &Claim,

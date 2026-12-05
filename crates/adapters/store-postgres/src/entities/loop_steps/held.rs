@@ -44,6 +44,11 @@ fn lost(e: diesel::result::Error) -> Result<bool, StoreError> {
 }
 
 /// See `Steps::write`.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::loop_steps::held::write",
+    err(Debug, level = "debug")
+)]
 pub(super) async fn write(
     backend: &PgBackend,
     claim: &Claim,
@@ -69,6 +74,11 @@ pub(super) async fn write(
 }
 
 /// See `Steps::commit`.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::loop_steps::held::commit",
+    err(Debug, level = "debug")
+)]
 pub(super) async fn commit(
     backend: &PgBackend,
     claim: &Claim,
@@ -119,6 +129,11 @@ pub(super) async fn commit(
 }
 
 /// See `Steps::defer`.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::loop_steps::held::defer",
+    err(Debug, level = "debug")
+)]
 pub(super) async fn defer(backend: &PgBackend, claim: &Claim, seconds: i64) -> Result<(), StoreError> {
     let mut conn = backend.diesel.write().await.map_err(pool_be)?;
     held(

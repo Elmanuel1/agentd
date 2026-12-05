@@ -101,10 +101,12 @@ impl ModelRouter {
 }
 
 impl NativeModelClient for ModelRouter {
+    #[tracing::instrument(skip_all, name = "engine.model::router::complete", err(Debug, level = "debug"))]
     async fn complete(&self, req: ModelRequest) -> Result<ModelResponse, ModelError> {
         self.pick(&req.model)?.complete(req).await
     }
 
+    #[tracing::instrument(skip_all, name = "engine.model::router::window", err(Debug, level = "debug"))]
     async fn window(&self, model: &str) -> Result<u64, ModelError> {
         if let Some(w) = self.windows.read().get(model) {
             return Ok(*w);

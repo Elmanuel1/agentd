@@ -74,6 +74,7 @@ pub(super) async fn cluster(valkey: Valkey, mut commands: Commands, hear: Hear) 
     }
 }
 
+#[tracing::instrument(skip_all, name = "signals.valkey.valkey::pubsub::cluster::unlisten")]
 async fn unlisten(conn: &mut ClusterConnection, channels: &mut Channels, channel: &str) {
     if last(channels, channel)
         && let Err(e) = conn.sunsubscribe(channel).await

@@ -47,11 +47,12 @@ impl Listener {
             Node::Single(client) => standalone(client.as_ref().clone(), commands, hear).boxed(),
             Node::Cluster(..) => cluster(valkey.clone(), commands, hear).boxed(),
         };
-        drop(tokio::spawn(subscriber));
+        drop(shared::task::detach(subscriber));
         Self(tx)
     }
 
     /// Subscribe to `channel`; done once Valkey confirms it.
+    #[tracing::instrument(skip_all, name = "signals.valkey.valkey::pubsub::listen")]
     pub(crate) async fn listen(&self, channel: &str) -> RedisResult<()> {
         let (done, confirmed) = oneshot::channel();
         self.0.send(Command::Listen(channel.to_owned(), done)).map_err(|_| stopped())?;
@@ -107,6 +108,7 @@ fn last(channels: &mut Channels, channel: &str) -> bool {
     gone
 }
 
+#[tracing::instrument(skip_all, name = "signals.valkey.valkey::pubsub::standalone")]
 async fn standalone(client: Client, mut commands: Commands, hear: Hear) {
     let mut channels = Channels::new();
     loop {

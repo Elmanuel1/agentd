@@ -54,6 +54,7 @@ pub(super) fn router() -> Router {
         .route("/v1/sessions/{id}/events/stream", get(stream_events))
 }
 
+#[tracing::instrument(skip_all, name = "sessions.routes::events::list_events", err(Debug, level = "debug"))]
 async fn list_events(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -75,6 +76,7 @@ async fn list_events(
     Ok(Json(Page::from_fetched(svc.list_events(&ctx, &id, &filter, &page).await?, &page)).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "sessions.routes::events::send_events", err(Debug, level = "debug"))]
 async fn send_events(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -95,6 +97,7 @@ async fn send_events(
 /// subscriber falls behind the broadcast, so the client reconnects and
 /// dedupes from the events list instead of silently missing events.
 /// `event_deltas[]` previews are optional and not produced.
+#[tracing::instrument(skip_all, name = "sessions.routes::events::stream_events", err(Debug, level = "debug"))]
 async fn stream_events(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,

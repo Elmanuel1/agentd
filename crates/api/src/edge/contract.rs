@@ -11,6 +11,7 @@ use shared::module::BodyLimit;
 use shared::{ApiError, request_too_large_response, wire_response};
 
 /// Live (auth/05): a request without `anthropic-version` is a 400.
+#[tracing::instrument(skip_all, name = "api.edge::contract::version")]
 pub async fn version(mut req: Request, next: Next) -> Response {
     let Some(version) = req.headers().get("anthropic-version").and_then(|v| v.to_str().ok()) else {
         return wire_response(&ApiError::invalid_request("anthropic-version: header is required"));
@@ -22,6 +23,7 @@ pub async fn version(mut req: Request, next: Next) -> Response {
 
 /// Parse every `anthropic-beta` header (live auth/07: an unknown name is a
 /// 400), then apply the gate of the route's resource.
+#[tracing::instrument(skip_all, name = "api.edge::contract::betas")]
 pub async fn betas(State(gates): State<Arc<[BetaGate]>>, mut req: Request, next: Next) -> Response {
     let values = req.headers().get_all("anthropic-beta").iter().filter_map(|v| v.to_str().ok());
     let betas = match BetaSet::parse(values) {
@@ -51,6 +53,7 @@ const GATED: BodyLimit = BodyLimit { api: "Managed Agents", max_mb: 32 };
 /// Without its beta, a gated route's body is read against the GA schema:
 /// the first field the GA schema does not know is the live 400
 /// `Failed to parse request body: unknown field "model"`.
+#[tracing::instrument(skip_all, name = "api.edge::contract::ga_schema")]
 async fn ga_schema(gate: BetaGate, req: Request, next: Next) -> Response {
     let (parts, body) = req.into_parts();
     let Ok(bytes) = axum::body::to_bytes(body, GATED.bytes()).await else {

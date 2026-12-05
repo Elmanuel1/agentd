@@ -13,6 +13,11 @@ use super::super::work_items::stop::stop;
 
 /// What the archive of `read` into `s` writes beside the row, under the
 /// session's lock the caller took first.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::sessions::terminate::archived",
+    err(Debug, level = "debug")
+)]
 pub(super) async fn archived(
     c: &mut AsyncPgConnection,
     ws: &WorkspaceId,

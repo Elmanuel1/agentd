@@ -72,6 +72,11 @@ fn record((id, org, workspace, environment_id, name, hint, created_at, revoked_a
 
 #[async_trait]
 impl KeyDigests<EnvironmentKey> for PgEnvironmentKeysStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::environment_keys::find_active",
+        err(Debug, level = "debug")
+    )]
     async fn find_active(
         &self,
         digests: &[Vec<u8>],
@@ -88,6 +93,11 @@ impl KeyDigests<EnvironmentKey> for PgEnvironmentKeysStore {
         Ok(row.map(|(row, digest)| (record(row), digest)))
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::environment_keys::rehash",
+        err(Debug, level = "debug")
+    )]
     async fn rehash(&self, id: &str, digest: &[u8]) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         diesel::update(environment_keys::table.filter(environment_keys::environment_key_id.eq(id)))
@@ -101,6 +111,11 @@ impl KeyDigests<EnvironmentKey> for PgEnvironmentKeysStore {
 
 #[async_trait]
 impl EnvironmentKeysStore for PgEnvironmentKeysStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::environment_keys::insert",
+        err(Debug, level = "debug")
+    )]
     async fn insert(&self, key: &EnvironmentKey, digest: &[u8]) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         diesel::insert_into(environment_keys::table)
@@ -120,6 +135,11 @@ impl EnvironmentKeysStore for PgEnvironmentKeysStore {
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::environment_keys::list",
+        err(Debug, level = "debug")
+    )]
     async fn list(&self) -> Result<Vec<EnvironmentKey>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let rows: Vec<Row> = environment_keys::table
@@ -131,6 +151,11 @@ impl EnvironmentKeysStore for PgEnvironmentKeysStore {
         Ok(rows.into_iter().map(record).collect())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::environment_keys::revoke",
+        err(Debug, level = "debug")
+    )]
     async fn revoke(&self, id: &str, at: Timestamp) -> Result<bool, StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let affected = diesel::update(

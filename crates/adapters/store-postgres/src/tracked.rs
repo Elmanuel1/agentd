@@ -13,6 +13,7 @@ struct Table {
     name: String,
 }
 
+#[tracing::instrument(skip_all, name = "store.postgres.tracked::tracked_tables", err(Debug, level = "debug"))]
 pub async fn tracked_tables(pg: &PgBackend) -> Result<Vec<String>, PgError> {
     let mut conn = pg.diesel.get().await.map_err(|e| PgError::Query(e.to_string()))?;
     let tables: Vec<Table> = diesel::sql_query(

@@ -26,6 +26,7 @@ impl SkillsService {
 
     /// `GET /v1/skills/{id}/versions`: newest first, or oldest first for the
     /// beta (live skills/21, skills/23).
+    #[tracing::instrument(skip_all, name = "skills.service::versions::versions", err(Debug, level = "debug"))]
     pub async fn versions(
         &self,
         ctx: &AuthContext,
@@ -58,6 +59,7 @@ impl SkillsService {
     /// The versions an agent's skills name, by (skill id, version), for the
     /// agent loop, which acts for the session rather than a caller; one that
     /// does not parse or name a version is left out.
+    #[tracing::instrument(skip_all, name = "skills.service::versions::listed", err(Debug, level = "debug"))]
     pub async fn listed(
         &self,
         ws: &WorkspaceId,
@@ -73,6 +75,11 @@ impl SkillsService {
     /// `GET /v1/skills/{id}/versions/{version}/content`: the version's zip.
     /// Under the skills beta (`beta`), live (skills/28) names the version by
     /// its numeric timestamp only; without it, by its id, as the SDK does.
+    #[tracing::instrument(
+        skip_all,
+        name = "skills.service::versions::version_bundle",
+        err(Debug, level = "debug")
+    )]
     pub async fn version_bundle(
         &self,
         ctx: &AuthContext,

@@ -34,6 +34,7 @@ struct Environments {
 }
 
 impl Environments {
+    #[tracing::instrument(skip_all, name = "api.agent_loop::mcp::org", err(Debug, level = "debug"))]
     async fn org(&self, ws: &WorkspaceId, session: &str) -> Result<OrgId, BackendError> {
         if let Some(org) = self.orgs.read().get(ws.as_str()) {
             return Ok(org.clone());
@@ -47,6 +48,7 @@ impl Environments {
 }
 
 impl NativeMcpEnvironments for Environments {
+    #[tracing::instrument(skip_all, name = "api.agent_loop::mcp::config", err(Debug, level = "debug"))]
     async fn config(
         &self,
         ws: &WorkspaceId,
@@ -58,6 +60,7 @@ impl NativeMcpEnvironments for Environments {
         Ok(self.environments.get(&org, &id).await.map_err(BackendError::new)?.config)
     }
 
+    #[tracing::instrument(skip_all, name = "api.agent_loop::mcp::org", err(Debug, level = "debug"))]
     async fn org(&self, ws: &WorkspaceId, session: &str) -> Result<OrgId, BackendError> {
         Environments::org(self, ws, session).await
     }

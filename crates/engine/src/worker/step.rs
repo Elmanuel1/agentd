@@ -28,6 +28,11 @@ use crate::turn::history::{Kept, Unanswered};
 impl Loop {
     /// Run `claim`'s step; a step that fails goes back on the queue for a
     /// retry after a pause.
+    #[tracing::instrument(skip_all, name = "engine.step", fields(
+        session.id = %claim.session,
+        thread.id = %claim.thread.as_ref().map_or_else(String::new, ToString::to_string),
+        step.attempt = claim.attempts,
+    ))]
     pub(super) async fn step(&self, claim: Claim) {
         crate::metrics::claimed(claim.waited_ms);
         let Err(e) = self.kept(&claim, self.run(&claim)).await else { return };
@@ -37,6 +42,7 @@ impl Loop {
         }
     }
 
+    #[tracing::instrument(skip_all, name = "engine.worker::step::run", err(Debug, level = "debug"))]
     async fn run(&self, claim: &Claim) -> Result<(), BackendError> {
         let (ws, id) = (&claim.workspace, &claim.session);
         let session = match self.stores.sessions.get(ws, id).await {

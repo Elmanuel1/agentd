@@ -37,6 +37,7 @@ impl AwsParameterStore {
     /// Check `config`'s prefix, and that its KMS key is reachable and fit to
     /// encrypt secrets, as [`crate::AwsSecretStore::connect`] does, then build
     /// the client. A parameter has no recovery window, so that setting is not read.
+    #[tracing::instrument(skip_all, name = "secrets.aws.ssm::connect", err(Debug, level = "debug"))]
     pub async fn connect(config: &AwsSecretsConfig) -> Result<Self, SecretError> {
         if let Some(problem) = name::parameter_prefix_problem(&config.prefix) {
             return Err(SecretError::Backend(problem));
@@ -79,6 +80,7 @@ impl AwsParameterStore {
     /// the create's tags: a delete between the create's refusal and this write
     /// makes the overwrite a create, untagged, out of the egress policy's
     /// reach. A tagging failure keeps the value and a retry tags it again.
+    #[tracing::instrument(skip_all, name = "secrets.aws.ssm::overwrite", err(Debug, level = "debug"))]
     async fn overwrite(&self, name: &str, secret: &SecretString, tags: Vec<Tag>) -> Result<(), SecretError> {
         let out = self.write(name, secret).overwrite(true).send().await;
         out.map_err(|e| failure("ssm:PutParameter", name, &e))?;
@@ -90,6 +92,7 @@ impl AwsParameterStore {
 
 #[async_trait]
 impl SecretStore for AwsParameterStore {
+    #[tracing::instrument(skip_all, name = "secrets.aws.ssm::put", err(Debug, level = "debug"))]
     async fn put(&self, key: &SecretKey, secret: &SecretString) -> Result<(), SecretError> {
         let name = self.parameter_name(key);
         let tags = tag::parameter_tags(key)?;
@@ -103,6 +106,7 @@ impl SecretStore for AwsParameterStore {
         }
     }
 
+    #[tracing::instrument(skip_all, name = "secrets.aws.ssm::get", err(Debug, level = "debug"))]
     async fn get(&self, key: &SecretKey) -> Result<SecretString, SecretError> {
         let name = self.parameter_name(key);
         match self.client.get_parameter().name(&name).with_decryption(true).send().await {
@@ -118,6 +122,7 @@ impl SecretStore for AwsParameterStore {
         }
     }
 
+    #[tracing::instrument(skip_all, name = "secrets.aws.ssm::delete", err(Debug, level = "debug"))]
     async fn delete(&self, key: &SecretKey) -> Result<(), SecretError> {
         let name = self.parameter_name(key);
         match self.client.delete_parameter().name(&name).send().await {
@@ -129,6 +134,7 @@ impl SecretStore for AwsParameterStore {
         }
     }
 
+    #[tracing::instrument(skip_all, name = "secrets.aws.ssm::list", err(Debug, level = "debug"))]
     async fn list(&self, after: Option<String>) -> Result<Page<SecretKey>, SecretError> {
         let path = format!("/{}", self.prefix);
         let under = format!("{path}/");

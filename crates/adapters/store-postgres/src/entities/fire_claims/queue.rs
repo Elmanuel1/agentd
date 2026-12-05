@@ -42,6 +42,11 @@ struct Count {
 
 /// Write `fires` in the transaction on `c`; an occurrence already queued keeps its row.
 /// How many rows it added.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::fire_claims::queue::enqueue_in",
+    err(Debug, level = "debug")
+)]
 pub(crate) async fn enqueue_in(
     c: &mut AsyncPgConnection,
     fires: &[Fire],
@@ -81,11 +86,21 @@ fn claimed(t: Taken) -> Claimed {
 }
 
 impl NativeFireClaims for PgFireClaims {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::fire_claims::queue::enqueue",
+        err(Debug, level = "debug")
+    )]
     async fn enqueue(&self, fires: &[Fire]) -> Result<usize, FireError> {
         let mut conn = self.backend.diesel.write().await.map_err(unavailable)?;
         enqueue_in(&mut conn, fires).await.map_err(unavailable)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::fire_claims::queue::claim_due",
+        err(Debug, level = "debug")
+    )]
     async fn claim_due(&self, limit: usize) -> Result<Vec<Claimed>, FireError> {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let mut conn = self.backend.diesel.write().await.map_err(unavailable)?;
@@ -124,6 +139,11 @@ impl NativeFireClaims for PgFireClaims {
         Ok(taken.into_iter().map(claimed).collect())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::fire_claims::queue::finish",
+        err(Debug, level = "debug")
+    )]
     async fn finish(&self, claim: &Claimed, outcome: Outcome) -> Result<bool, FireError> {
         let mut conn = self.backend.diesel.write().await.map_err(unavailable)?;
         let written = diesel::sql_query(
@@ -141,6 +161,11 @@ impl NativeFireClaims for PgFireClaims {
         Ok(written == 1)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::fire_claims::queue::retry",
+        err(Debug, level = "debug")
+    )]
     async fn retry(&self, claim: &Claimed, at: DateTime<Utc>) -> Result<bool, FireError> {
         let mut conn = self.backend.diesel.write().await.map_err(unavailable)?;
         let written = diesel::sql_query(
@@ -161,6 +186,11 @@ impl NativeFireClaims for PgFireClaims {
 
 impl PgFireClaims {
     /// The fires due and not done.
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::fire_claims::queue::count_due",
+        err(Debug, level = "debug")
+    )]
     pub async fn count_due(&self) -> Result<i64, FireError> {
         let mut conn = self.backend.diesel.get().await.map_err(unavailable)?;
         let count: Count =

@@ -47,6 +47,11 @@ pub(super) fn keyed<'a>(
 }
 
 impl PgWorkStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::work_items::filter::reached",
+        err(Debug, level = "debug")
+    )]
     pub(super) async fn reached(
         conn: &mut PooledConnection,
         ws: &WorkspaceId,

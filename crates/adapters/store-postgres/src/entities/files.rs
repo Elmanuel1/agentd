@@ -66,6 +66,11 @@ fn stored(doc: serde_json::Value) -> Result<StoredFile, StoreError> {
 }
 
 impl NativeFilesStore for PgFilesStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::files::insert",
+        err(Debug, level = "debug")
+    )]
     async fn insert(&self, ws: &WorkspaceId, f: StoredFile) -> Result<(), StoreError> {
         // Bytes → S3 first, then metadata → Postgres.
         self.blobs.put(&Self::key(ws, &f.meta.id), f.bytes.clone()).await.map_err(blob_be)?;
@@ -87,6 +92,11 @@ impl NativeFilesStore for PgFilesStore {
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::files::get",
+        err(Debug, level = "debug")
+    )]
     async fn get(&self, ws: &WorkspaceId, id: &FileId) -> Result<StoredFile, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let doc: Option<serde_json::Value> = files::table
@@ -100,10 +110,20 @@ impl NativeFilesStore for PgFilesStore {
         stored(doc.ok_or(StoreError::NotFound)?)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::files::content",
+        err(Debug, level = "debug")
+    )]
     async fn content(&self, ws: &WorkspaceId, id: &FileId) -> Result<Bytes, StoreError> {
         self.blobs.get(&Self::key(ws, id)).await.map_err(blob_be)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::files::delete",
+        err(Debug, level = "debug")
+    )]
     async fn delete(&self, ws: &WorkspaceId, id: &FileId) -> Result<StoredFile, StoreError> {
         let doc: Option<serde_json::Value> = {
             let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
@@ -124,6 +144,11 @@ impl NativeFilesStore for PgFilesStore {
         Ok(existing)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::files::list",
+        err(Debug, level = "debug")
+    )]
     async fn list(
         &self,
         ws: &WorkspaceId,
@@ -138,6 +163,11 @@ impl NativeFilesStore for PgFilesStore {
 
         // Resolve a cursor id to its (created_at, file_id) sort key. A missing
         // id yields None (a no-op bound), matching the Files API.
+        #[tracing::instrument(
+            skip_all,
+            name = "store.postgres.entities::files::sort_key",
+            err(Debug, level = "debug")
+        )]
         async fn sort_key(
             conn: &mut diesel_async::pooled_connection::deadpool::Object<diesel_async::AsyncPgConnection>,
             ws: &WorkspaceId,

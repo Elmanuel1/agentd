@@ -60,6 +60,11 @@ struct MemoryVersion {
     has_blob: bool,
 }
 
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::organizations::delete::organization",
+    err(Debug, level = "debug")
+)]
 pub(super) async fn organization(conn: &mut AsyncPgConnection, org: &OrgId) -> Result<Removed, StoreError> {
     conn.transaction::<_, diesel::result::Error, _>(async move |c| {
         // Precondition: the row lock blocks a key insert for this org (its foreign key check takes
@@ -95,6 +100,11 @@ pub(super) async fn organization(conn: &mut AsyncPgConnection, org: &OrgId) -> R
 }
 
 /// Delete every workspace-scoped row of `workspaces`, keeping what lives outside Postgres.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::organizations::delete::rows",
+    err(Debug, level = "debug")
+)]
 async fn rows(c: &mut AsyncPgConnection, workspaces: Vec<String>) -> Result<Removed, diesel::result::Error> {
     let deployments: Vec<Three> = in_workspaces(
         c,
@@ -177,6 +187,11 @@ async fn rows(c: &mut AsyncPgConnection, workspaces: Vec<String>) -> Result<Remo
     Ok(Removed { workspaces, rows: counts, secrets, blobs, dreams })
 }
 
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::organizations::delete::in_workspaces",
+    err(Debug, level = "debug")
+)]
 async fn in_workspaces<T: QueryableByName<diesel::pg::Pg> + Send + 'static>(
     c: &mut AsyncPgConnection,
     sql: &str,

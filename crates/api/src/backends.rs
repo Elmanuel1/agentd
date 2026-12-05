@@ -127,6 +127,7 @@ pub enum BootError {
 impl Backends {
     /// Connect the backends `config` selects. The scheduler and its outbox
     /// relay start here.
+    #[tracing::instrument(skip_all, name = "api.backends::from_config", err(Debug, level = "debug"))]
     pub async fn from_config(config: &Config) -> Result<Self, BootError> {
         let metrics = Arc::new(Metrics::global());
         let role = config.agent_loop.role;

@@ -58,6 +58,7 @@ fn refused(target: &FireTarget, e: ScheduleError) -> SchedulerError {
 
 impl TemporalScheduler {
     /// Connect to the Temporal `config` names.
+    #[tracing::instrument(skip_all, name = "scheduler.temporal.connect", err(Debug, level = "debug"))]
     pub async fn connect(config: TemporalConfig) -> Result<Self, SchedulerError> {
         let connection = Connection::connect(config.connection()?).await.map_err(unavailable)?;
         let client = Client::new(connection, ClientOptions::new(config.namespace.clone()).build())
@@ -111,6 +112,7 @@ fn not_created(target: &FireTarget, e: ScheduleError) -> SchedulerError {
 
 #[async_trait]
 impl SchedulerPort for TemporalScheduler {
+    #[tracing::instrument(skip_all, name = "scheduler.temporal.upsert", err(Debug, level = "debug"))]
     async fn upsert(&self, spec: ScheduleSpec) -> Result<(), SchedulerError> {
         spec.compile().map_err(|e| SchedulerError::InvalidSpec(e.to_string()))?;
         let handle = self.client.get_schedule_handle(spec.target.key());
@@ -141,6 +143,7 @@ impl SchedulerPort for TemporalScheduler {
             .map_err(|e| not_created(&spec.target, e))
     }
 
+    #[tracing::instrument(skip_all, name = "scheduler.temporal.pause", err(Debug, level = "debug"))]
     async fn pause(&self, target: &FireTarget) -> Result<(), SchedulerError> {
         let handle = self.client.get_schedule_handle(target.key());
         handle
@@ -149,17 +152,20 @@ impl SchedulerPort for TemporalScheduler {
             .map_err(|e| refused(target, e))
     }
 
+    #[tracing::instrument(skip_all, name = "scheduler.temporal.unpause", err(Debug, level = "debug"))]
     async fn unpause(&self, target: &FireTarget) -> Result<(), SchedulerError> {
         let handle = self.client.get_schedule_handle(target.key());
         let unpaused = handle.unpause(Some("unpaused by agentd"), UnpauseScheduleOptions::default()).await;
         unpaused.map_err(|e| refused(target, e))
     }
 
+    #[tracing::instrument(skip_all, name = "scheduler.temporal.delete", err(Debug, level = "debug"))]
     async fn delete(&self, target: &FireTarget) -> Result<(), SchedulerError> {
         let handle = self.client.get_schedule_handle(target.key());
         handle.delete(DeleteScheduleOptions::default()).await.map_err(|e| refused(target, e))
     }
 
+    #[tracing::instrument(skip_all, name = "scheduler.temporal.describe", err(Debug, level = "debug"))]
     async fn describe(&self, target: &FireTarget) -> Result<ScheduleState, SchedulerError> {
         let handle = self.client.get_schedule_handle(target.key());
         let described = handle.describe(RpcOptions::default()).await.map_err(|e| refused(target, e))?;

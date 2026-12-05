@@ -23,6 +23,7 @@ mod iam;
 /// The shared configuration in `region` (`None` takes `AWS_REGION`,
 /// `AWS_DEFAULT_REGION` or the profile's, else `us-east-1`), calling as
 /// `role_arn` when one is given.
+#[tracing::instrument(skip_all, name = "aws.common.sdk_config")]
 pub async fn sdk_config(region: Option<&str>, role_arn: Option<&str>) -> SdkConfig {
     // The region chain skips IMDS so a boot off EC2 never waits on it;
     // ECS and Lambda set AWS_REGION.

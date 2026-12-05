@@ -31,6 +31,7 @@ pub struct HttpResponse {
 
 impl HttpResponse {
     /// Quote `reply`, reading its body.
+    #[tracing::instrument(skip_all, name = "vaults.refresh::read")]
     pub async fn read(reply: reqwest::Response) -> Self {
         let status_code = reply.status().as_u16();
         let content_type = reply
@@ -79,6 +80,7 @@ struct TokenBody {
 /// Ask `refresh`'s token endpoint for a new access token, as live does: the
 /// refresh token and client id in a form body, the client secret as the
 /// stored method sends it, and no scope.
+#[tracing::instrument(skip_all, name = "vaults.refresh::request_token")]
 pub async fn request_token(guard: &Guard, refresh: &OauthRefreshInput) -> Refreshed {
     let Ok(url) = refresh.token_endpoint.parse::<reqwest::Url>() else { return Refreshed::Failed(None) };
     let Ok(client) = guard.client(&url, TOKEN_TIMEOUT).await else { return Refreshed::Failed(None) };
@@ -103,6 +105,7 @@ pub async fn request_token(guard: &Guard, refresh: &OauthRefreshInput) -> Refres
     let sent = req
         .header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(body)
+        .headers(shared::trace::headers())
         .send()
         .await;
     let Ok(reply) = sent else { return Refreshed::Failed(None) };

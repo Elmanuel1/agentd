@@ -6,6 +6,11 @@ use crate::types::{Memory, MemoryId, MemoryStoreId, MemoryVersion, MemoryVersion
 
 impl MemoriesService {
     /// `GET /v1/memory_stores/{id}/memory_versions`.
+    #[tracing::instrument(
+        skip_all,
+        name = "memory.service::versions::list_versions",
+        err(Debug, level = "debug")
+    )]
     pub async fn list_versions(
         &self,
         ctx: &AuthContext,
@@ -33,6 +38,11 @@ impl MemoriesService {
     }
 
     /// `GET /v1/memory_stores/{sid}/memory_versions/{vid}` — full view.
+    #[tracing::instrument(
+        skip_all,
+        name = "memory.service::versions::get_version",
+        err(Debug, level = "debug")
+    )]
     pub async fn get_version(
         &self,
         ctx: &AuthContext,
@@ -47,6 +57,11 @@ impl MemoriesService {
 
     /// `POST /v1/memory_stores/{sid}/memory_versions/{vid}/redact` — scrub
     /// content while preserving actor + timestamps.
+    #[tracing::instrument(
+        skip_all,
+        name = "memory.service::versions::redact_version",
+        err(Debug, level = "debug")
+    )]
     pub async fn redact_version(
         &self,
         ctx: &AuthContext,
@@ -82,6 +97,7 @@ impl MemoriesService {
     // ── Extension: resolve + rollback (the promote-don't-replace ops) ─────
 
     /// Resolve a memory to a concrete version (session-create snapshotting).
+    #[tracing::instrument(skip_all, name = "memory.service::versions::resolve", err(Debug, level = "debug"))]
     pub async fn resolve(
         &self,
         ctx: &AuthContext,

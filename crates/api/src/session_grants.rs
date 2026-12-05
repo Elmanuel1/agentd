@@ -33,6 +33,7 @@ impl std::fmt::Debug for SessionReach {
 }
 
 impl SessionReach {
+    #[tracing::instrument(skip_all, name = "api.session_grants::session", err(Debug, level = "debug"))]
     async fn session(&self, ctx: &AuthContext, session: &str) -> Result<Session, ApiError> {
         let not_found = || ApiError::not_found("session not found");
         let id = SessionId::parse(session).map_err(|_| not_found())?;
@@ -56,6 +57,7 @@ fn skills(agent: &AgentSnapshot) -> Vec<String> {
 }
 
 impl NativeSessionGrants for SessionReach {
+    #[tracing::instrument(skip_all, name = "api.session_grants::grants", err(Debug, level = "debug"))]
     async fn grants(&self, ctx: &AuthContext, session: &str) -> Result<Grants, ApiError> {
         let s = self.session(ctx, session).await?;
         let memory_stores = s
@@ -73,6 +75,7 @@ impl NativeSessionGrants for SessionReach {
 }
 
 impl NativeSessionFiles for SessionReach {
+    #[tracing::instrument(skip_all, name = "api.session_grants::mounts", err(Debug, level = "debug"))]
     async fn mounts(&self, ctx: &AuthContext, session: &str) -> Result<Vec<String>, ApiError> {
         let s = self.session(ctx, session).await?;
         Ok(s.resources
@@ -86,6 +89,7 @@ impl NativeSessionFiles for SessionReach {
 }
 
 impl NativeSessionVariables for SessionReach {
+    #[tracing::instrument(skip_all, name = "api.session_grants::variables", err(Debug, level = "debug"))]
     async fn variables(&self, ctx: &AuthContext, session: &str) -> Result<Vec<Variable>, ApiError> {
         let s = self.session(ctx, session).await?;
         let listed = self.vaults.environment_credentials(&ctx.workspace, &s.vault_ids).await?;
