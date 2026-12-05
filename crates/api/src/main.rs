@@ -8,6 +8,9 @@
 //! signalled through Valkey (`AGENTD_VALKEY_URL`), and every replica claims
 //! due schedules from Postgres.
 
+// Every operation's span wraps its future, which deepens the main future's type.
+#![recursion_limit = "256"]
+
 use std::process::ExitCode;
 
 use api::{AppState, Backends, Config, build_router};
