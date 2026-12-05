@@ -122,7 +122,7 @@ impl SessionsService {
         }
         let session = self.store.get(&ctx.workspace, &id).await.map_err(map_store)?.seen_from(environment)?;
         streams.listening.call_once(|| {
-            drop(shared::task::spawn(dispatch(streams.live.notices(), Arc::downgrade(&streams.tails))));
+            drop(shared::task::detach(dispatch(streams.live.notices(), Arc::downgrade(&streams.tails))));
         });
         let key = (id.clone(), session.archived_at.is_none());
         let (sub, mut started) = {
@@ -142,7 +142,7 @@ impl SessionsService {
             let (rx, inbox, tails) = (tail.tx.subscribe(), tail.inbox.clone(), streams.tails.clone());
             // Started once its first stream listens, which hears even an end the start finds.
             if let Some(starting) = starting {
-                drop(shared::task::spawn(starting));
+                drop(shared::task::detach(starting));
             }
             (Subscription { rx, inbox, tails, key }, tail.started.clone())
         };
@@ -181,7 +181,6 @@ fn hand(tail: &Tail, notice: Notice) {
 }
 
 /// Hand each notice to its session's tail here.
-#[tracing::instrument(skip_all, name = "sessions.service::stream::dispatch")]
 async fn dispatch(mut rx: broadcast::Receiver<Notice>, tails: Weak<Mutex<TailMap>>) {
     loop {
         let notice = rx.recv().await;

@@ -26,7 +26,7 @@ pub fn watch(meter: &opentelemetry::metrics::Meter, steps: Arc<dyn Steps>) -> to
         .with_description("Steps held under a live lease")
         .with_callback(move |o| o.observe(read_leased.load(Ordering::Relaxed), &[]))
         .build();
-    shared::task::spawn(async move {
+    shared::task::detach(async move {
         let mut every = tokio::time::interval(EVERY);
         loop {
             every.tick().await;

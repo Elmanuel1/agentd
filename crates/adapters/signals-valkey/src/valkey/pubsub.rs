@@ -47,7 +47,7 @@ impl Listener {
             Node::Single(client) => standalone(client.as_ref().clone(), commands, hear).boxed(),
             Node::Cluster(..) => cluster(valkey.clone(), commands, hear).boxed(),
         };
-        drop(shared::task::spawn(subscriber));
+        drop(shared::task::detach(subscriber));
         Self(tx)
     }
 
@@ -121,7 +121,6 @@ async fn standalone(client: Client, mut commands: Commands, hear: Hear) {
 }
 
 /// One connection's subscriptions, until the commands end (`Ok`) or it drops.
-#[tracing::instrument(skip_all, name = "signals.valkey.valkey::pubsub::subscribed")]
 async fn subscribed(
     client: &Client,
     commands: &mut Commands,

@@ -92,7 +92,6 @@ impl Follow {
     }
 
     /// Follow from `mark` until the session ends or its last subscriber here leaves.
-    #[tracing::instrument(skip_all, name = "sessions.service::stream::follow::run")]
     pub(super) async fn run(mut self, mut inbox: mpsc::Receiver<Notice>, mark: Option<Mark>, first: Next) {
         self.at = mark;
         let (mut next, mut wait) = (first, RETRY);

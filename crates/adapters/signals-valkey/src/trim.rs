@@ -36,7 +36,6 @@ impl Keep {
 }
 
 /// Trim `stream` every [`EVERY`], for as long as the task runs.
-#[tracing::instrument(skip_all, name = "signals.valkey.trim::every")]
 pub(crate) async fn every(valkey: Valkey, stream: String, keep: Keep) {
     loop {
         tokio::time::sleep(EVERY).await;

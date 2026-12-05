@@ -60,10 +60,9 @@ impl FireWorker {
     /// Run due fires, at most 16 at once: claim as many as there are free
     /// slots every `interval` and whenever a fire finishes.
     pub fn spawn(self, interval: Duration) -> JoinHandle<()> {
-        crate::task::spawn(async move { self.serve(interval).await })
+        crate::task::detach(async move { self.serve(interval).await })
     }
 
-    #[tracing::instrument(skip_all, name = "shared.ports::fire::worker::serve")]
     async fn serve(&self, interval: Duration) {
         let mut ticker = tokio::time::interval(interval);
         let mut running = JoinSet::new();

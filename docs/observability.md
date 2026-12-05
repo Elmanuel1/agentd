@@ -81,7 +81,10 @@ model output, secret or token.
 
 - A loop step is a root span, `engine.step`, with `session.id`, `thread.id` and `step.attempt`. Search Tempo by
   `session.id` to see every step of a session.
-- Tasks start through `shared::task::spawn`, which keeps the caller's span.
+- A task that belongs to its caller starts through `shared::task::spawn`, which keeps the caller's span. A task
+  that outlives its caller (a loop, a subscription, a stream's tail) starts through `shared::task::detach`, under no
+  span, and a function that loops for the life of the process carries no span of its own: each operation it runs is
+  a trace of its own.
 - Outbound HTTP (model providers, MCP servers, webhooks, OAuth refresh, the price feed) carries `traceparent`
   from `shared::trace::headers`.
 - `agentd.operation.duration` (seconds) records each operation span when it closes, labelled `agentd.area` and

@@ -53,7 +53,7 @@ impl ValkeySignals {
     pub fn connect(valkey: &Valkey) -> Result<Self, RedisError> {
         let publisher = valkey.shared()?;
         let received = broadcast::channel(CAPACITY).0;
-        shared::task::spawn(subscribe(valkey.clone(), received.clone()));
+        shared::task::detach(subscribe(valkey.clone(), received.clone()));
         Ok(Self { publisher, received })
     }
 }
@@ -75,7 +75,6 @@ impl NativeSignals for ValkeySignals {
 
 /// Hand every signal on [`CHANNEL`] to `received`, connecting again after
 /// [`RECONNECT`] whenever the connection drops.
-#[tracing::instrument(skip_all, name = "signals.valkey.subscribe")]
 async fn subscribe(valkey: Valkey, received: broadcast::Sender<Signal>) {
     let mut retry = tokio::time::interval(RECONNECT);
     // After a long subscription, one attempt at once, then one per RECONNECT.

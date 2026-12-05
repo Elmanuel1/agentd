@@ -72,7 +72,7 @@ impl Sweep {
 
     /// Try a run every hour, the first an hour after the start.
     pub fn spawn(self) -> tokio::task::JoinHandle<()> {
-        shared::task::spawn(async move {
+        shared::task::detach(async move {
             let mut every = hourly();
             loop {
                 every.tick().await;

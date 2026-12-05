@@ -16,7 +16,7 @@ const MAX_BYTES: usize = 16 << 20;
 /// Read the list at `url` now and once a day, for as long as the
 /// process runs.
 pub fn spawn(url: String) -> tokio::task::JoinHandle<()> {
-    shared::task::spawn(async move {
+    shared::task::detach(async move {
         let http = match reqwest::Client::builder().timeout(TIMEOUT).build() {
             Ok(http) => http,
             Err(e) => {

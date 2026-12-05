@@ -71,12 +71,12 @@ impl ValkeyChanges {
     /// heartbeats.
     pub fn spawn(&self, handlers: Vec<Arc<dyn ChangeHandler>>) -> Vec<tokio::task::JoinHandle<()>> {
         let heartbeats = format!("__debezium-heartbeat.{}", self.prefix);
-        drop(shared::task::spawn(trim::every(self.valkey.clone(), heartbeats, Keep::HEARTBEATS)));
+        drop(shared::task::detach(trim::every(self.valkey.clone(), heartbeats, Keep::HEARTBEATS)));
         handlers
             .into_iter()
             .map(|h| {
                 let stream = h.source().topic(&self.prefix);
-                shared::task::spawn(self.clone().run(stream, Arc::new(Changes(h))))
+                shared::task::detach(self.clone().run(stream, Arc::new(Changes(h))))
             })
             .collect()
     }
@@ -87,7 +87,7 @@ impl ValkeyChanges {
         let sources = tables.iter().map(|t| Source::Table(t.clone())).chain([Source::Messages]);
         for source in sources {
             let stream = source.topic(&self.prefix);
-            drop(shared::task::spawn(trim::every(
+            drop(shared::task::detach(trim::every(
                 self.valkey.clone(),
                 stream,
                 Keep::NeededOrNewer(trim::UNREAD),
@@ -98,12 +98,11 @@ impl ValkeyChanges {
     /// Run the fires an external scheduler writes to `<prefix>.fires`.
     pub fn spawn_fires(&self, fires: Arc<FireRegistry>) -> tokio::task::JoinHandle<()> {
         let stream = format!("{}.fires", self.prefix);
-        shared::task::spawn(self.clone().run(stream, Arc::new(Fires::new(fires))))
+        shared::task::detach(self.clone().run(stream, Arc::new(Fires::new(fires))))
     }
 
-    #[tracing::instrument(skip_all, name = "signals.valkey.changes::run")]
     async fn run(self, stream: String, consumer: Arc<dyn Consumer>) {
-        drop(shared::task::spawn(trim::every(self.valkey.clone(), stream.clone(), Keep::Needed)));
+        drop(shared::task::detach(trim::every(self.valkey.clone(), stream.clone(), Keep::Needed)));
         loop {
             if let Err(e) = self.serve(&stream, consumer.as_ref()).await {
                 tracing::warn!(stream = %stream, error = %e, "changes: the stream read failed; reconnecting");
@@ -112,7 +111,6 @@ impl ValkeyChanges {
         }
     }
 
-    #[tracing::instrument(skip_all, name = "signals.valkey.changes::serve")]
     async fn serve(&self, stream: &str, handler: &dyn Consumer) -> RedisResult<()> {
         let mut conn = self.valkey.connection().await?;
         let created: RedisResult<()> = conn.xgroup_create_mkstream(stream, GROUP, "0").await;

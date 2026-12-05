@@ -32,7 +32,7 @@ impl Cluster {
         if let Some(conn) = self.shared.get() {
             return Ok(conn.clone());
         }
-        self.connecting.call_once(|| drop(shared::task::spawn(self.clone().connect())));
+        self.connecting.call_once(|| drop(shared::task::detach(self.clone().connect())));
         let made = self.made.notified();
         tokio::pin!(made);
         made.as_mut().enable();
