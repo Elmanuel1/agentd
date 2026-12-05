@@ -30,8 +30,13 @@ pub struct SchedulerMetrics {
 impl SchedulerMetrics {
     /// Instruments on `meter`.
     pub fn new(meter: &Meter) -> Self {
+        let fires = meter.u64_counter("agentd.scheduler.fires").with_description("Fires by outcome").build();
+        // Each settled outcome at 0, so the first fire of each after a restart is an increase Prometheus can see.
+        for outcome in ["ran", "skipped", "dropped"] {
+            fires.add(0, &[KeyValue::new("outcome", outcome)]);
+        }
         Self {
-            fires: meter.u64_counter("agentd.scheduler.fires").with_description("Fires by outcome").build(),
+            fires,
             lag: meter
                 .f64_histogram("agentd.scheduler.fire.lag")
                 .with_unit("s")

@@ -64,6 +64,14 @@ fn instruments() -> &'static Instruments {
 }
 
 /// A claim that waited `ms` past its due time.
+/// Every stop reason at 0, so the first turn of each after a restart is an
+/// increase Prometheus can see.
+pub(crate) fn prime() {
+    for why in ["end_turn", "requires_action", "retries_exhausted", "budget_reached"] {
+        instruments().turns.add(0, &[KeyValue::new("stop_reason", why)]);
+    }
+}
+
 pub(crate) fn claimed(ms: i64) {
     instruments().step_wait.record(f64::from(u32::try_from(ms.max(0)).unwrap_or(u32::MAX)) / 1000.0, &[]);
 }

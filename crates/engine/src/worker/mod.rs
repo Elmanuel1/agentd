@@ -137,6 +137,7 @@ impl Loop {
     /// Claim and run steps until the task is aborted.
     pub fn spawn(self) -> tokio::task::JoinHandle<()> {
         let me = Arc::new(self);
+        crate::metrics::prime();
         shared::task::detach(async move {
             let running = Arc::new(AtomicUsize::new(0));
             let mut woken = me.signals.subscribe();
