@@ -128,7 +128,6 @@ impl ValkeyChanges {
 
     /// Claim what stopped replicas left and handle it, then read new entries
     /// and handle those: a failed read never drops what was claimed.
-    #[tracing::instrument(skip_all, name = "signals.valkey.changes::pass")]
     async fn pass(&self, conn: &mut Conn, stream: &str, handler: &dyn Consumer) -> RedisResult<()> {
         let stale = self.claim(conn, stream, RECLAIM_MS).await?;
         handle(conn, stream, handler, stale).await?;
@@ -138,7 +137,6 @@ impl ValkeyChanges {
 
     /// Under the lease only: every pending entry, then new ones, in order,
     /// stopping at the first failure so nothing overtakes it.
-    #[tracing::instrument(skip_all, name = "signals.valkey.changes::ordered_pass")]
     async fn ordered_pass(&self, conn: &mut Conn, stream: &str, handler: &dyn Consumer) -> RedisResult<()> {
         if !self.lease(conn, stream).await? {
             tokio::time::sleep(Duration::from_millis(LEASE_MS / 3)).await;
@@ -182,7 +180,7 @@ impl ValkeyChanges {
         Ok(reply.claimed)
     }
 
-    #[tracing::instrument(skip_all, name = "signals.valkey.changes::read")]
+    // No span: XREADGROUP blocks up to BLOCK_MS for entries, which is waiting, not work.
     async fn read(&self, conn: &mut Conn, stream: &str) -> RedisResult<Vec<StreamId>> {
         let options = StreamReadOptions::default().group(GROUP, &self.consumer).count(BATCH).block(BLOCK_MS);
         let reply: StreamReadReply = conn.xread_options(&[stream], &[">"], &options).await?;

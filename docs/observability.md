@@ -88,7 +88,10 @@ model output, secret or token.
 - Outbound HTTP (model providers, MCP servers, webhooks, OAuth refresh, the price feed) carries `traceparent`
   from `shared::trace::headers`.
 - `agentd.operation.duration` (seconds) records each operation span when it closes, labelled `agentd.area` and
-  `outcome` (`ok`, or `error` when the function returned `Err`). Function names and ids stay in the traces.
+  `outcome`: `ok`, `rejected` when the function refused the caller (a 4xx, a resource that is missing or exists),
+  or `error` when agentd or a dependency failed. Function names and ids stay in the traces.
+- A wait is not an operation: the Valkey stream read that blocks for new entries carries no span, so the area's
+  percentiles measure work.
 
 ## SLOs
 
