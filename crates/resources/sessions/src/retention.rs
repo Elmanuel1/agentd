@@ -132,6 +132,7 @@ impl Retention {
     /// One run at `now`: from the oldest archived session when `first`, else
     /// from [`HORIZON`] before the cutoff; `false` when another replica holds
     /// the run.
+    #[tracing::instrument(skip_all, name = "sessions.retention::run", err(Debug, level = "debug"))]
     pub async fn run(&self, first: bool, now: Timestamp) -> Result<bool, StoreError> {
         let cutoff = now.earlier_by(self.period);
         let start = match first {
@@ -164,7 +165,7 @@ impl Retention {
 
     /// Try a run every [`EVERY`]; `done` hears each run this replica completes.
     pub fn spawn(self, done: impl Fn(Timestamp) + Send + 'static) -> tokio::task::JoinHandle<()> {
-        tokio::spawn(async move {
+        shared::task::spawn(async move {
             let mut first = true;
             let mut every = tokio::time::interval(EVERY);
             loop {

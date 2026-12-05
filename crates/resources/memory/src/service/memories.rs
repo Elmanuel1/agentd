@@ -11,6 +11,11 @@ use crate::types::{
 
 impl MemoriesService {
     /// An archived store is read-only.
+    #[tracing::instrument(
+        skip_all,
+        name = "memory.service::memories::require_writable",
+        err(Debug, level = "debug")
+    )]
     async fn require_writable(&self, ctx: &AuthContext, id: &MemoryStoreId) -> Result<(), ApiError> {
         let store = self.store.get_store(&ctx.workspace, id).await.map_err(map_store)?;
         if store.archived_at.is_some() {
@@ -20,6 +25,11 @@ impl MemoriesService {
     }
 
     /// `POST /v1/memory_stores/{id}/memories` — 409 on occupied path.
+    #[tracing::instrument(
+        skip_all,
+        name = "memory.service::memories::create_memory",
+        err(Debug, level = "debug")
+    )]
     pub async fn create_memory(
         &self,
         ctx: &AuthContext,
@@ -93,6 +103,11 @@ impl MemoriesService {
     /// One read-and-append; `None` when another writer moved the head first,
     /// so the caller re-reads and applies the update to the new head (a
     /// precondition is then checked against that head).
+    #[tracing::instrument(
+        skip_all,
+        name = "memory.service::memories::try_update",
+        err(Debug, level = "debug")
+    )]
     async fn try_update(
         &self,
         ctx: &AuthContext,
@@ -140,6 +155,11 @@ impl MemoriesService {
 
     /// `DELETE /v1/memory_stores/{sid}/memories/{mid}` — journals a
     /// `deleted` version; the chain is retained for audit.
+    #[tracing::instrument(
+        skip_all,
+        name = "memory.service::memories::delete_memory",
+        err(Debug, level = "debug")
+    )]
     pub async fn delete_memory(
         &self,
         ctx: &AuthContext,

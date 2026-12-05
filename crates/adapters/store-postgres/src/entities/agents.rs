@@ -56,6 +56,11 @@ fn row(ws: &WorkspaceId, a: &Agent) -> Result<NewAgent, StoreError> {
 
 #[async_trait]
 impl AgentsStore for PgAgentsStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::agents::insert",
+        err(Debug, level = "debug")
+    )]
     async fn insert(&self, ws: &WorkspaceId, agent: Agent) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         diesel::insert_into(agents::table)
@@ -66,6 +71,11 @@ impl AgentsStore for PgAgentsStore {
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::agents::latest",
+        err(Debug, level = "debug")
+    )]
     async fn latest(&self, ws: &WorkspaceId, id: &AgentId) -> Result<Agent, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let doc: Option<serde_json::Value> = agents::table
@@ -80,6 +90,11 @@ impl AgentsStore for PgAgentsStore {
         parse_doc(doc.ok_or(StoreError::NotFound)?)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::agents::version",
+        err(Debug, level = "debug")
+    )]
     async fn version(&self, ws: &WorkspaceId, id: &AgentId, version: u64) -> Result<Agent, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let doc: Option<serde_json::Value> = agents::table
@@ -94,6 +109,11 @@ impl AgentsStore for PgAgentsStore {
         parse_doc(doc.ok_or(StoreError::NotFound)?)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::agents::append_version",
+        err(Debug, level = "debug")
+    )]
     async fn append_version(&self, ws: &WorkspaceId, agent: Agent) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let exists: Option<i64> = agents::table
@@ -118,6 +138,11 @@ impl AgentsStore for PgAgentsStore {
         }
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::agents::replace_latest",
+        err(Debug, level = "debug")
+    )]
     async fn replace_latest(&self, ws: &WorkspaceId, agent: Agent) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let doc = to_doc(&agent)?;
@@ -153,6 +178,11 @@ impl AgentsStore for PgAgentsStore {
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::agents::versions",
+        err(Debug, level = "debug")
+    )]
     async fn versions(&self, ws: &WorkspaceId, id: &AgentId) -> Result<Vec<Agent>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let docs: Vec<serde_json::Value> = agents::table
@@ -169,6 +199,11 @@ impl AgentsStore for PgAgentsStore {
         docs.into_iter().map(parse_doc).collect()
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::agents::list",
+        err(Debug, level = "debug")
+    )]
     async fn list(
         &self,
         ws: &WorkspaceId,

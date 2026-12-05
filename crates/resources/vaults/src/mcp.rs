@@ -47,6 +47,7 @@ impl VaultsService {
     /// The credential each of `urls` connects with: the first of `vault_ids`
     /// that holds an unarchived one keyed by that URL (B10). A URL with none
     /// connects unauthenticated (MC-3).
+    #[tracing::instrument(skip_all, name = "vaults.mcp::mcp_credentials", err(Debug, level = "debug"))]
     pub async fn mcp_credentials(
         &self,
         ws: &WorkspaceId,
@@ -74,6 +75,7 @@ impl VaultsService {
 
     /// `cred`'s token; `None` when its secret is gone (archived or deleted
     /// since the credential was read).
+    #[tracing::instrument(skip_all, name = "vaults.mcp::mcp_token", err(Debug, level = "debug"))]
     pub async fn mcp_token(
         &self,
         ws: &WorkspaceId,
@@ -93,6 +95,7 @@ impl VaultsService {
     /// claimed by moving the row's `updated_at` from what was read, so one
     /// writer refreshes (MC-7). With `hold`, a row updated in the last 30 s
     /// is another worker's refresh in flight (MC-20).
+    #[tracing::instrument(skip_all, name = "vaults.mcp::refresh_mcp_oauth", err(Debug, level = "debug"))]
     pub async fn refresh_mcp_oauth(
         &self,
         ws: &WorkspaceId,
@@ -154,6 +157,7 @@ impl VaultsService {
 
     /// Another writer's claim won (MC-23): its token once it is stored and
     /// fresh, else the step waits.
+    #[tracing::instrument(skip_all, name = "vaults.mcp::claimed_elsewhere", err(Debug, level = "debug"))]
     async fn claimed_elsewhere(
         &self,
         ws: &WorkspaceId,

@@ -35,6 +35,11 @@ struct NewEnvironment {
 }
 
 impl NativeEnvironmentsStore for PgEnvironmentsStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::environments::insert",
+        err(Debug, level = "debug")
+    )]
     async fn insert(&self, org: &OrgId, env: Environment) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         diesel::insert_into(environments::table)
@@ -52,6 +57,11 @@ impl NativeEnvironmentsStore for PgEnvironmentsStore {
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::environments::get",
+        err(Debug, level = "debug")
+    )]
     async fn get(&self, org: &OrgId, id: &EnvironmentId) -> Result<Environment, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let doc: Option<serde_json::Value> = environments::table
@@ -65,6 +75,11 @@ impl NativeEnvironmentsStore for PgEnvironmentsStore {
         parse_doc(doc.ok_or(StoreError::NotFound)?)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::environments::replace",
+        err(Debug, level = "debug")
+    )]
     async fn replace(&self, org: &OrgId, env: Environment) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let doc = to_doc(&env)?;
@@ -87,6 +102,11 @@ impl NativeEnvironmentsStore for PgEnvironmentsStore {
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::environments::delete",
+        err(Debug, level = "debug")
+    )]
     async fn delete(&self, org: &OrgId, id: &EnvironmentId) -> Result<Environment, StoreError> {
         // Single round-trip: delete and return the row in one statement.
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
@@ -103,6 +123,11 @@ impl NativeEnvironmentsStore for PgEnvironmentsStore {
         parse_doc(doc.ok_or(StoreError::NotFound)?)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::environments::list",
+        err(Debug, level = "debug")
+    )]
     async fn list(
         &self,
         org: &OrgId,

@@ -16,6 +16,7 @@ use crate::config::{BlobsConfig, Config};
 use crate::telemetry::Metrics;
 
 /// The secret store, blob store and scheduler `config` selects, over `pg`.
+#[tracing::instrument(skip_all, name = "api.backends::outside::stores", err(Debug, level = "debug"))]
 pub(crate) async fn stores(
     config: &Config,
     pg: &PgBackend,

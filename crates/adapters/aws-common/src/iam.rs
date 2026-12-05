@@ -87,6 +87,7 @@ impl BearerTokenSource for MskAuthToken {
 
 /// `url` presigned for `service` (the signature and its parameters in the
 /// query), and the time it was signed at, from the configuration's clock.
+#[tracing::instrument(skip_all, name = "aws.common.iam::presign", err(Debug, level = "debug"))]
 async fn presign(
     config: &SdkConfig,
     url: &str,

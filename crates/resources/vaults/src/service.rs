@@ -77,6 +77,7 @@ impl VaultsService {
     // ── Vault CRUD ────────────────────────────────────────────────────────
 
     /// `POST /v1/vaults`.
+    #[tracing::instrument(skip_all, name = "vaults.service::create_vault", err(Debug, level = "debug"))]
     pub async fn create_vault(&self, ctx: &AuthContext, req: CreateVaultRequest) -> Result<Vault, ApiError> {
         let display_name = required("display_name", req.display_name)?;
         validate_string_len("display_name", &display_name, values::NAME_MIN, values::NAME_MAX)?;
@@ -98,17 +99,20 @@ impl VaultsService {
     }
 
     /// `GET /v1/vaults/{id}`.
+    #[tracing::instrument(skip_all, name = "vaults.service::get_vault", err(Debug, level = "debug"))]
     pub async fn get_vault(&self, ctx: &AuthContext, raw_id: &str) -> Result<Vault, ApiError> {
         let id = parse_vault_id(raw_id)?;
         self.vaults.get_vault(&ctx.workspace, &id).await.map_err(map_store)
     }
 
     /// `GET /v1/vaults`.
+    #[tracing::instrument(skip_all, name = "vaults.service::list_vaults", err(Debug, level = "debug"))]
     pub async fn list_vaults(&self, ctx: &AuthContext, page: &Pagination) -> Result<Vec<Vault>, ApiError> {
         self.vaults.list_vaults(&ctx.workspace, page).await.map_err(map_store)
     }
 
     /// `POST /v1/vaults/{id}`.
+    #[tracing::instrument(skip_all, name = "vaults.service::update_vault", err(Debug, level = "debug"))]
     pub async fn update_vault(
         &self,
         ctx: &AuthContext,
@@ -135,6 +139,7 @@ impl VaultsService {
 
     /// Refuse a session that names a vault it may not use (VA-2): live's 404
     /// for one not in the workspace, 400 for an archived one, first in order.
+    #[tracing::instrument(skip_all, name = "vaults.service::check_usable", err(Debug, level = "debug"))]
     pub async fn check_usable(&self, ctx: &AuthContext, raw_ids: &[String]) -> Result<(), ApiError> {
         let ids: Vec<VaultId> = raw_ids.iter().filter_map(|raw| VaultId::parse(raw).ok()).collect();
         let found = self.vaults.named_vaults(&ctx.workspace, &ids).await.map_err(map_store)?;

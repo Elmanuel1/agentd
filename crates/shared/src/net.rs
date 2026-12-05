@@ -40,6 +40,7 @@ impl Guard {
     }
 
     /// `url`'s host and port, resolved and checked.
+    #[tracing::instrument(skip_all, name = "shared.net::resolve", err(Debug, level = "debug"))]
     pub async fn resolve(&self, url: &reqwest::Url) -> Result<(String, Vec<SocketAddr>), NetError> {
         let host = url.host_str().ok_or(NetError::Url)?.trim_matches(['[', ']']).to_owned();
         let port = url.port_or_known_default().ok_or(NetError::Url)?;
@@ -57,6 +58,7 @@ impl Guard {
     /// A client for `url` alone: its host pinned to the addresses just
     /// checked, no redirects, `timeout` per request, sending live's
     /// `user-agent: Claude-User`.
+    #[tracing::instrument(skip_all, name = "shared.net::client", err(Debug, level = "debug"))]
     pub async fn client(&self, url: &reqwest::Url, timeout: Duration) -> Result<reqwest::Client, NetError> {
         let (host, addrs) = self.resolve(url).await?;
         reqwest::Client::builder()

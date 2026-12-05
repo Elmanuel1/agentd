@@ -22,6 +22,11 @@ use crate::types::{
 
 impl VaultsService {
     /// `POST /v1/vaults/{id}/credentials`.
+    #[tracing::instrument(
+        skip_all,
+        name = "vaults.credentials::create_credential",
+        err(Debug, level = "debug")
+    )]
     pub async fn create_credential(
         &self,
         ctx: &AuthContext,
@@ -77,6 +82,7 @@ impl VaultsService {
     }
 
     /// `GET /v1/vaults/{vid}/credentials/{cid}` — metadata only, never secrets.
+    #[tracing::instrument(skip_all, name = "vaults.credentials::get_credential", err(Debug, level = "debug"))]
     pub async fn get_credential(
         &self,
         ctx: &AuthContext,
@@ -88,6 +94,11 @@ impl VaultsService {
     }
 
     /// `GET /v1/vaults/{id}/credentials`.
+    #[tracing::instrument(
+        skip_all,
+        name = "vaults.credentials::list_credentials",
+        err(Debug, level = "debug")
+    )]
     pub async fn list_credentials(
         &self,
         ctx: &AuthContext,
@@ -106,6 +117,11 @@ impl VaultsService {
 
     /// `POST /v1/vaults/{vid}/credentials/{cid}/archive` — purges the secret
     /// and frees the unique key.
+    #[tracing::instrument(
+        skip_all,
+        name = "vaults.credentials::archive_credential",
+        err(Debug, level = "debug")
+    )]
     pub async fn archive_credential(
         &self,
         ctx: &AuthContext,
@@ -138,6 +154,11 @@ impl VaultsService {
     }
 
     /// `DELETE /v1/vaults/{vid}/credentials/{cid}`.
+    #[tracing::instrument(
+        skip_all,
+        name = "vaults.credentials::delete_credential",
+        err(Debug, level = "debug")
+    )]
     pub async fn delete_credential(
         &self,
         ctx: &AuthContext,

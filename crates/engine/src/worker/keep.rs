@@ -12,6 +12,7 @@ use super::Loop;
 
 impl Loop {
     /// Run `step` under `claim`, renewing the claim's lease until it ends.
+    #[tracing::instrument(skip_all, name = "engine.worker::keep::kept", err(Debug, level = "debug"))]
     pub(super) async fn kept(
         &self,
         claim: &Claim,

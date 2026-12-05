@@ -40,6 +40,11 @@ impl PgSecretStore {
         Self { backend, keys }
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_secrets::conn",
+        err(Debug, level = "debug")
+    )]
     async fn conn(&self) -> Result<PooledConnection, SecretError> {
         self.backend.diesel.get().await.map_err(backend_error)
     }
@@ -68,6 +73,11 @@ struct Listed {
 
 #[async_trait]
 impl SecretStore for PgSecretStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_secrets::put",
+        err(Debug, level = "debug")
+    )]
     async fn put(&self, key: &SecretKey, secret: &SecretString) -> Result<(), SecretError> {
         let sealed = cipher::seal(&self.keys, key, secret)?;
         let mut conn = self.conn().await?;
@@ -96,6 +106,11 @@ impl SecretStore for PgSecretStore {
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_secrets::get",
+        err(Debug, level = "debug")
+    )]
     async fn get(&self, key: &SecretKey) -> Result<SecretString, SecretError> {
         let mut conn = self.conn().await?;
         let row = t::table
@@ -109,6 +124,11 @@ impl SecretStore for PgSecretStore {
         self.open(key, &row)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_secrets::delete",
+        err(Debug, level = "debug")
+    )]
     async fn delete(&self, key: &SecretKey) -> Result<(), SecretError> {
         let mut conn = self.conn().await?;
         diesel::delete(t::table.find((key.workspace(), key.vault(), key.credential())))
@@ -118,6 +138,11 @@ impl SecretStore for PgSecretStore {
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_secrets::list",
+        err(Debug, level = "debug")
+    )]
     async fn list(&self, after: Option<String>) -> Result<Page<SecretKey>, SecretError> {
         let after = after.unwrap_or_else(|| "//".to_owned());
         let parts: Vec<&str> = after.splitn(3, '/').collect();

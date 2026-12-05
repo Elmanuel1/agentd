@@ -26,6 +26,7 @@ pub(super) enum Sink {
 
 impl Sink {
     /// The sink `config` selects, over `pg` for the built-in one.
+    #[tracing::instrument(skip_all, name = "api.backends::scheduler::connect", err(Debug, level = "debug"))]
     pub(super) async fn connect(config: &SchedulerConfig, pg: &PgBackend) -> Result<Self, BootError> {
         match config {
             SchedulerConfig::Postgres => Ok(Self::Postgres(PgScheduler::new(pg.clone()))),

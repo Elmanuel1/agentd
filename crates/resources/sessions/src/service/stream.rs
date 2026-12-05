@@ -104,6 +104,11 @@ impl SessionsService {
     /// Subscribe to live events (`GET /v1/sessions/{id}/events/stream`);
     /// `environment` as for [`Self::send_events`]. While the database is
     /// overloaded a new stream is refused and the open ones keep streaming.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::stream::subscribe",
+        err(Debug, level = "debug")
+    )]
     pub async fn subscribe(
         &self,
         ctx: &AuthContext,
@@ -117,7 +122,7 @@ impl SessionsService {
         }
         let session = self.store.get(&ctx.workspace, &id).await.map_err(map_store)?.seen_from(environment)?;
         streams.listening.call_once(|| {
-            drop(tokio::spawn(dispatch(streams.live.notices(), Arc::downgrade(&streams.tails))));
+            drop(shared::task::spawn(dispatch(streams.live.notices(), Arc::downgrade(&streams.tails))));
         });
         let key = (id.clone(), session.archived_at.is_none());
         let (sub, mut started) = {
@@ -137,7 +142,7 @@ impl SessionsService {
             let (rx, inbox, tails) = (tail.tx.subscribe(), tail.inbox.clone(), streams.tails.clone());
             // Started once its first stream listens, which hears even an end the start finds.
             if let Some(starting) = starting {
-                drop(tokio::spawn(starting));
+                drop(shared::task::spawn(starting));
             }
             (Subscription { rx, inbox, tails, key }, tail.started.clone())
         };
@@ -157,6 +162,7 @@ impl SessionsService {
 
     /// Tell the engine on every replica the session has client events. A
     /// signal that cannot be sent is logged: the engine reads the log anyway.
+    #[tracing::instrument(skip_all, name = "sessions.service::stream::publish")]
     pub(super) async fn publish(&self, ws: &WorkspaceId, id: &SessionId) {
         let signal = Signal { workspace: ws.clone(), session: id.clone() };
         if let Err(e) = self.streams.signals.publish(&signal).await {
@@ -175,6 +181,7 @@ fn hand(tail: &Tail, notice: Notice) {
 }
 
 /// Hand each notice to its session's tail here.
+#[tracing::instrument(skip_all, name = "sessions.service::stream::dispatch")]
 async fn dispatch(mut rx: broadcast::Receiver<Notice>, tails: Weak<Mutex<TailMap>>) {
     loop {
         let notice = rx.recv().await;

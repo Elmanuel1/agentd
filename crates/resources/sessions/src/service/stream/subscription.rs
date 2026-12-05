@@ -19,6 +19,11 @@ pub struct Subscription {
 
 impl Subscription {
     /// The next event; an error ends the stream (archived, deleted, or fell behind).
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::stream::subscription::recv",
+        err(Debug, level = "debug")
+    )]
     pub async fn recv(&mut self) -> Result<Event, RecvError> {
         self.rx.recv().await
     }

@@ -14,6 +14,11 @@ use crate::types::{Session, SessionStatus};
 impl SessionsService {
     /// Live: while `session` is idle with `requires_action`, any event but
     /// an answer or an interrupt is refused, naming the waiting events.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::waiting::guard_waiting",
+        err(Debug, level = "debug")
+    )]
     pub(super) async fn guard_waiting(
         &self,
         ws: &WorkspaceId,
@@ -61,6 +66,11 @@ impl SessionsService {
     /// `user.tool_result` for its session's `agent.tool_use` calls and
     /// `user.custom_tool_result` for its `agent.custom_tool_use` calls, each
     /// not yet answered.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::waiting::send_results",
+        err(Debug, level = "debug")
+    )]
     pub async fn send_results(
         &self,
         ctx: &AuthContext,

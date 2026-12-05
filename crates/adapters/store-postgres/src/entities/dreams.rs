@@ -47,6 +47,11 @@ struct NewRun {
 
 #[async_trait]
 impl DreamsStore for PgDreamsStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::dreams::insert",
+        err(Debug, level = "debug")
+    )]
     async fn insert(&self, ws: &WorkspaceId, d: Dream) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         diesel::insert_into(dreams::table)
@@ -64,6 +69,11 @@ impl DreamsStore for PgDreamsStore {
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::dreams::get",
+        err(Debug, level = "debug")
+    )]
     async fn get(&self, ws: &WorkspaceId, id: &DreamId) -> Result<Dream, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let doc: Option<serde_json::Value> = dreams::table
@@ -77,6 +87,11 @@ impl DreamsStore for PgDreamsStore {
         parse_doc(doc.ok_or(StoreError::NotFound)?)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::dreams::replace",
+        err(Debug, level = "debug")
+    )]
     async fn replace(&self, ws: &WorkspaceId, d: Dream) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let affected = diesel::update(
@@ -94,6 +109,11 @@ impl DreamsStore for PgDreamsStore {
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::dreams::list",
+        err(Debug, level = "debug")
+    )]
     async fn list(&self, ws: &WorkspaceId) -> Result<Vec<Dream>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let docs: Vec<serde_json::Value> = dreams::table
@@ -106,6 +126,11 @@ impl DreamsStore for PgDreamsStore {
         docs.into_iter().map(parse_doc).collect()
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::dreams::push_run",
+        err(Debug, level = "debug")
+    )]
     async fn push_run(&self, ws: &WorkspaceId, run: DreamRun) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let exists: Option<String> = dreams::table
@@ -133,6 +158,11 @@ impl DreamsStore for PgDreamsStore {
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::dreams::runs",
+        err(Debug, level = "debug")
+    )]
     async fn runs(&self, ws: &WorkspaceId, id: &DreamId) -> Result<Vec<DreamRun>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let docs: Vec<serde_json::Value> = dream_runs::table

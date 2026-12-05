@@ -24,6 +24,7 @@ pub fn router() -> Router {
         .route("/v1/environments/{id}/archive", post(archive))
 }
 
+#[tracing::instrument(skip_all, name = "environments.routes::create", err(Debug, level = "debug"))]
 async fn create(
     Extension(svc): Extension<Arc<EnvironmentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -32,6 +33,7 @@ async fn create(
     Ok(Json(svc.create(&ctx, body).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "environments.routes::list", err(Debug, level = "debug"))]
 async fn list(
     Extension(svc): Extension<Arc<EnvironmentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -42,6 +44,7 @@ async fn list(
     Ok(Json(Page::from_fetched(svc.list(&ctx, include_archived, &page).await?, &page)).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "environments.routes::get_one", err(Debug, level = "debug"))]
 async fn get_one(
     Extension(svc): Extension<Arc<EnvironmentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -50,6 +53,7 @@ async fn get_one(
     Ok(Json(svc.get(&ctx, &id).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "environments.routes::update", err(Debug, level = "debug"))]
 async fn update(
     Extension(svc): Extension<Arc<EnvironmentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -59,6 +63,7 @@ async fn update(
     Ok(Json(svc.update(&ctx, &id, body).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "environments.routes::archive", err(Debug, level = "debug"))]
 async fn archive(
     Extension(svc): Extension<Arc<EnvironmentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -67,6 +72,7 @@ async fn archive(
     Ok(Json(svc.archive(&ctx, &id).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "environments.routes::delete", err(Debug, level = "debug"))]
 async fn delete(
     Extension(svc): Extension<Arc<EnvironmentsService>>,
     Extension(ctx): Extension<AuthContext>,

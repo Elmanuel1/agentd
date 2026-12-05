@@ -32,16 +32,31 @@ impl PgWorkStore {
 }
 
 impl PgWorkStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::work_items::write",
+        err(Debug, level = "debug")
+    )]
     async fn write(&self) -> Result<PooledConnection, StoreError> {
         self.backend.diesel.write().await.map_err(pool_be)
     }
 }
 
 impl NativeWorkStore for PgWorkStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::work_items::queue",
+        err(Debug, level = "debug")
+    )]
     async fn queue(&self, i: &WorkItem) -> Result<(), StoreError> {
         insert(i).execute(&mut self.write().await?).await.map(|_| ()).map_err(diesel_be)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::work_items::claim",
+        err(Debug, level = "debug")
+    )]
     async fn claim(
         &self,
         scope: &Scope,
@@ -80,6 +95,11 @@ impl NativeWorkStore for PgWorkStore {
         Ok(first(rows).map(|i| WorkItem { handed_out_at: Some(now), ..i }))
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::work_items::update_metadata",
+        err(Debug, level = "debug")
+    )]
     async fn update_metadata(
         &self,
         ws: &WorkspaceId,
@@ -104,6 +124,11 @@ impl NativeWorkStore for PgWorkStore {
         Ok(first(rows))
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::work_items::ack",
+        err(Debug, level = "debug")
+    )]
     async fn ack(
         &self,
         ws: &WorkspaceId,
@@ -133,6 +158,11 @@ impl NativeWorkStore for PgWorkStore {
         }
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::work_items::heartbeat",
+        err(Debug, level = "debug")
+    )]
     async fn heartbeat(
         &self,
         ws: &WorkspaceId,
@@ -164,6 +194,11 @@ impl NativeWorkStore for PgWorkStore {
         Ok(Self::reached(&mut conn, ws, session, reach).await?.map(|i| (i, false)))
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::work_items::stop",
+        err(Debug, level = "debug")
+    )]
     async fn stop(
         &self,
         ws: &WorkspaceId,

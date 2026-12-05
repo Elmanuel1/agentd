@@ -27,6 +27,7 @@ pub use mcp::mcp;
 const LEASE_MARGIN: Duration = Duration::from_secs(120);
 
 /// Start the loop workers `config` sets, over `stores`.
+#[tracing::instrument(skip_all, name = "api.agent_loop::spawn", err(Debug, level = "debug"))]
 pub async fn spawn(
     config: &Config,
     stores: &Stores,

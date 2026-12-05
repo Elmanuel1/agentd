@@ -3,4 +3,4 @@ providers:
   - name: agentd
     type: file
     options:
-      path: /otel-lgtm/agentd/agentd-dashboard.json
+      path: /otel-lgtm/agentd

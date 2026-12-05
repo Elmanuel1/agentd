@@ -10,6 +10,7 @@ use crate::types::{Vault, VaultId};
 impl VaultsService {
     /// `POST /v1/vaults/{id}/archive`: its credentials are archived with it
     /// and their secrets purged (VA-3).
+    #[tracing::instrument(skip_all, name = "vaults.cascade::archive_vault", err(Debug, level = "debug"))]
     pub async fn archive_vault(&self, ctx: &AuthContext, raw_id: &str) -> Result<Vault, ApiError> {
         let id = parse_vault_id(raw_id)?;
         let cascade = self.cascade(ctx, &id, EventKind::VaultArchived, |vault_id| {
@@ -19,6 +20,7 @@ impl VaultsService {
     }
 
     /// `DELETE /v1/vaults/{id}`.
+    #[tracing::instrument(skip_all, name = "vaults.cascade::delete_vault", err(Debug, level = "debug"))]
     pub async fn delete_vault(&self, ctx: &AuthContext, raw_id: &str) -> Result<Vault, ApiError> {
         let id = parse_vault_id(raw_id)?;
         let cascade = self

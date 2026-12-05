@@ -16,6 +16,11 @@ use crate::entities::webhook_deliveries::status_changed;
 use crate::{enum_str, to_doc};
 
 /// The step's events and session changes, after the held step was checked.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::loop_steps::land::land",
+    err(Debug, level = "debug")
+)]
 pub(super) async fn land(
     c: &mut AsyncPgConnection,
     claim: &Claim,
@@ -68,6 +73,11 @@ pub(super) async fn land(
 }
 
 /// The session's row, locked for its update; `None` once it is gone.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::loop_steps::land::row",
+    err(Debug, level = "debug")
+)]
 async fn row(c: &mut AsyncPgConnection, claim: &Claim) -> Result<Option<Session>, diesel::result::Error> {
     let row: Option<Doc> =
         diesel::sql_query(format!("SELECT doc FROM sessions WHERE {KEY} FOR NO KEY UPDATE"))

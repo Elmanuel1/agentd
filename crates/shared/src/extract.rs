@@ -27,6 +27,7 @@ where
 {
     type Rejection = ApiJsonError;
 
+    #[tracing::instrument(skip_all, name = "shared.extract::from_request", err(Debug, level = "debug"))]
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
         match Json::<T>::from_request(req, state).await {
             Ok(Json(value)) => Ok(ApiJson(value)),
@@ -40,6 +41,7 @@ tokio::task_local! {
 }
 
 /// Run `fut` as the request `id`: every error envelope it renders carries `id`.
+#[tracing::instrument(skip_all, name = "shared.extract::with_request_id")]
 pub async fn with_request_id<F: std::future::Future>(id: RequestId, fut: F) -> F::Output {
     REQUEST_ID.scope(id, fut).await
 }

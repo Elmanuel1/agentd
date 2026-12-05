@@ -44,6 +44,7 @@ pub struct FireWorkflow;
 impl FireWorkflow {
     /// Write the action's occurrence to agentd's fire queue.
     #[run]
+    #[tracing::instrument(skip_all, name = "scheduler.temporal.workflow::run")]
     pub async fn run(ctx: &mut WorkflowContext<Self>, spec: ScheduleSpec) -> WorkflowResult<()> {
         let scheduled = ctx.search_attributes().get(&SCHEDULED_AT).map(std::time::SystemTime::try_from);
         let Some(Ok(scheduled)) = scheduled else {
@@ -68,6 +69,11 @@ pub struct Enqueue {
 impl Enqueue {
     /// Write `occurrence` to the fire queue.
     #[activity]
+    #[tracing::instrument(
+        skip_all,
+        name = "scheduler.temporal.workflow::enqueue",
+        err(Debug, level = "debug")
+    )]
     pub async fn enqueue(
         self: Arc<Self>,
         _ctx: ActivityContext,
@@ -100,6 +106,7 @@ pub fn spawn_worker(
     })
 }
 
+#[tracing::instrument(skip_all, name = "scheduler.temporal.workflow::run", err(Debug, level = "debug"))]
 async fn run(
     client: &temporalio_client::Client,
     task_queue: &str,

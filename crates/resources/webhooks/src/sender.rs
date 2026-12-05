@@ -111,6 +111,7 @@ impl WebhookSender {
         Ok(Self { http, webhooks, marks, spacing, retrying: Arc::new(tokio::sync::Semaphore::new(RETRYING)) })
     }
 
+    #[tracing::instrument(skip_all, name = "webhooks.sender::attempt")]
     async fn attempt(&self, id: &str, url: &str, body: &str, secret: &super::SigningSecret) -> bool {
         let ts = Timestamp::now().as_datetime().timestamp();
         let sent = self
@@ -121,6 +122,7 @@ impl WebhookSender {
             .header("webhook-timestamp", ts.to_string())
             .header("webhook-signature", sign(secret, id, ts, body))
             .body(body.to_owned())
+            .headers(shared::trace::headers())
             .send()
             .await;
         sent.is_ok_and(|r| r.status().is_success())
@@ -134,6 +136,7 @@ impl NativeChangeHandler for WebhookSender {
 
     /// A new row is sent; its own marks (updates) are not changes to send.
     /// An endpoint no longer configured drops the delivery.
+    #[tracing::instrument(skip_all, name = "webhooks.sender::handle", err(Debug, level = "debug"))]
     async fn handle(&self, change: &Change) -> Result<(), BackendError> {
         let Some(row) = change.after.as_ref().filter(|_| change.op == ChangeOp::Insert) else {
             return Ok(());
@@ -142,14 +145,16 @@ impl NativeChangeHandler for WebhookSender {
         let (id, key, url, body) =
             (field("webhook_id"), field("endpoint_key"), field("endpoint_url"), field("body"));
         let Some(endpoint) = self.webhooks.endpoint(key) else {
+            crate::metrics::finished("dropped");
             return self.marks.dropped(id, key, 0).await;
         };
         if self.attempt(id, url, body, &endpoint.secret).await {
+            crate::metrics::finished("delivered");
             return self.marks.delivered(id, key, 1).await;
         }
         let (me, delivery) = (self.clone(), [id, key, url, body].map(str::to_owned));
         let secret = endpoint.secret.clone();
-        tokio::spawn(async move {
+        shared::task::spawn(async move {
             let Ok(_held) = me.retrying.clone().acquire_owned().await else { return };
             let [id, key, url, body] = delivery;
             let outcome = me.retry(&id, &key, &url, &body, &secret).await;
@@ -163,6 +168,7 @@ impl NativeChangeHandler for WebhookSender {
 
 impl WebhookSender {
     /// The attempts after the first, `spacing` apart, then the delivery's end.
+    #[tracing::instrument(skip_all, name = "webhooks.sender::retry", err(Debug, level = "debug"))]
     async fn retry(
         &self,
         id: &str,
@@ -174,10 +180,12 @@ impl WebhookSender {
         for attempt in 2..=ATTEMPTS {
             tokio::time::sleep(self.spacing).await;
             if self.attempt(id, url, body, secret).await {
+                crate::metrics::finished("delivered");
                 return self.marks.delivered(id, key, attempt).await;
             }
         }
         tracing::info!(webhook_id = %id, endpoint = %key, "webhooks: a delivery was dropped after its attempts");
+        crate::metrics::finished("dropped");
         self.marks.dropped(id, key, ATTEMPTS).await
     }
 }

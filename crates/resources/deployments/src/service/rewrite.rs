@@ -17,6 +17,11 @@ impl DeploymentsService {
     /// the stored deployment is still `read`; a deployment changed since is
     /// read again and changed again. A change that leaves the deployment as it
     /// was writes nothing.
+    #[tracing::instrument(
+        skip_all,
+        name = "deployments.service::rewrite::rewrite",
+        err(Debug, level = "debug")
+    )]
     pub(super) async fn rewrite(
         &self,
         ctx: &AuthContext,

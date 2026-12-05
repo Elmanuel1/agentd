@@ -44,6 +44,7 @@ impl FireHandler for DreamFire {
         KIND
     }
 
+    #[tracing::instrument(skip_all, name = "dreams.fire::fire", err(Debug, level = "debug"))]
     async fn fire(
         &self,
         tenant: &AuthContext,

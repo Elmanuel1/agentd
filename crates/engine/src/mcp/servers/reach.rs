@@ -29,6 +29,7 @@ impl Servers {
     /// Server `i`'s bearer: none with no credential or a secret gone, the
     /// stored token while it holds, else a refreshed one (MC-7). A refresh
     /// another worker holds defers the step.
+    #[tracing::instrument(skip_all, name = "engine.mcp::servers::reach::token", err(Debug, level = "debug"))]
     pub(super) async fn token(&mut self, i: usize) -> Result<Result<Option<String>, Failure>, BackendError> {
         let Some(mcp) = self.mcp.clone() else { return Ok(Ok(None)) };
         let Some(cred) = self.list.get(i).and_then(|s| s.credential.clone()) else { return Ok(Ok(None)) };
@@ -55,6 +56,7 @@ impl Servers {
     }
 
     /// Open the stored session again, reading the credential's token.
+    #[tracing::instrument(skip_all, name = "engine.mcp::servers::reach::resume", err(Debug, level = "debug"))]
     pub(super) async fn resume(&mut self, i: usize) -> Result<Result<(), Failure>, BackendError> {
         let bearer = match self.token(i).await? {
             Ok(bearer) => bearer,
@@ -88,6 +90,7 @@ impl Servers {
 
     /// Connect server `i` afresh and store what it lists; the
     /// `session.error` body when it fails.
+    #[tracing::instrument(skip_all, name = "engine.mcp::servers::reach::reach", err(Debug, level = "debug"))]
     pub(super) async fn reach(&mut self, i: usize) -> Result<Result<(), Value>, BackendError> {
         let Some(mcp) = self.mcp.clone() else { return Ok(Ok(())) };
         let allowed = self.list.get(i).is_some_and(|s| s.allowed);
@@ -136,6 +139,7 @@ impl Servers {
     }
 
     /// List server `i`'s tools again and store them (MC-16).
+    #[tracing::instrument(skip_all, name = "engine.mcp::servers::reach::relist", err(Debug, level = "debug"))]
     pub(super) async fn relist(&mut self, i: usize) -> Result<(), BackendError> {
         let Some(mcp) = self.mcp.clone() else { return Ok(()) };
         let Some(s) = self.list.get_mut(i) else { return Ok(()) };

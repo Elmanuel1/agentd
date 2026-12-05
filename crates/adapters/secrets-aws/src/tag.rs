@@ -43,6 +43,7 @@ const WORKSPACE_NS: &str = "workspace_ns";
 impl AwsSecretStore {
     /// Tag `key`'s existing secret with the tags a created one carries;
     /// tagging one that already carries them changes nothing.
+    #[tracing::instrument(skip_all, name = "secrets.aws.tag::tag_as_created", err(Debug, level = "debug"))]
     pub async fn tag_as_created(&self, key: &SecretKey) -> Result<(), SecretError> {
         let name = self.secret_name(key);
         self.client

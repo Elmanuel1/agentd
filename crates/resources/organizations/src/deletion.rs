@@ -47,6 +47,7 @@ impl OrganizationDeletion {
     }
 
     /// Delete `org`; once its rows are gone, remove what they named outside the database.
+    #[tracing::instrument(skip_all, name = "organizations.deletion::delete", err(Debug, level = "debug"))]
     pub async fn delete(&self, org: &OrgId) -> Result<Deleted, StoreError> {
         let removed = self.store.delete(org).await?;
         let mut outcomes = vec![];

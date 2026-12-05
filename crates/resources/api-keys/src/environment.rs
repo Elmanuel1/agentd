@@ -48,6 +48,7 @@ impl EnvironmentKeysService {
     /// A new key for `environment` in `org` and `workspace`, all in the id
     /// charset. The key is in the return value only: it is not stored and
     /// cannot be read again.
+    #[tracing::instrument(skip_all, name = "api.keys.environment::create", err(Debug, level = "debug"))]
     pub async fn create(
         &self,
         org: &str,
@@ -78,11 +79,13 @@ impl EnvironmentKeysService {
     }
 
     /// Every key, revoked ones included.
+    #[tracing::instrument(skip_all, name = "api.keys.environment::list", err(Debug, level = "debug"))]
     pub async fn list(&self) -> Result<Vec<EnvironmentKey>, KeyError> {
         self.store.list().await.map_err(key_error)
     }
 
     /// Revoke `id`; `false` when no active key has it.
+    #[tracing::instrument(skip_all, name = "api.keys.environment::revoke", err(Debug, level = "debug"))]
     pub async fn revoke(&self, id: &str) -> Result<bool, KeyError> {
         self.store.revoke(id, Timestamp::now()).await.map_err(key_error)
     }
@@ -90,6 +93,7 @@ impl EnvironmentKeysService {
 
 #[async_trait]
 impl EnvironmentKeySource for EnvironmentKeysService {
+    #[tracing::instrument(skip_all, name = "api.keys.environment::resolve", err(Debug, level = "debug"))]
     async fn resolve(&self, key: &str) -> Result<Option<EnvironmentGrant>, KeyError> {
         if !material::well_formed(KeyKind::Environment, key) {
             return Ok(None);

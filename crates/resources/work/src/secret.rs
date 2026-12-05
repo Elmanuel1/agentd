@@ -75,6 +75,7 @@ impl CloudVariables {
     /// `session`'s variables, each set to its placeholder, and `HTTPS_PROXY` set
     /// to the proxy of its workspace and `environment`, over a credential of
     /// that name.
+    #[tracing::instrument(skip_all, name = "work.secret::of", err(Debug, level = "debug"))]
     pub async fn of(
         &self,
         ctx: &AuthContext,

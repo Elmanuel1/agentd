@@ -15,6 +15,11 @@ const LISTED: &str = "SELECT DISTINCT ON (r.n) v.doc
        AND (r.version IS NULL OR v.version = r.version) AND (r.id IS NULL OR v.doc->>'id' = r.id)
      ORDER BY r.n, v.version DESC";
 
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::skill_versions::listed::listed",
+    err(Debug, level = "debug")
+)]
 pub(super) async fn listed(
     backend: &PgBackend,
     ws: &WorkspaceId,

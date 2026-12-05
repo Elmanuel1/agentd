@@ -8,8 +8,13 @@ use super::ModelError;
 use super::anthropic::AnthropicModel;
 use super::openai::OpenAiCompatModel;
 
+#[tracing::instrument(skip_all, name = "engine.model::windows::get", err(Debug, level = "debug"))]
 async fn get(req: reqwest::RequestBuilder) -> Result<Value, ModelError> {
-    let resp = req.send().await.map_err(|e| ModelError::Retryable(e.to_string()))?;
+    let resp = req
+        .headers(shared::trace::headers())
+        .send()
+        .await
+        .map_err(|e| ModelError::Retryable(e.to_string()))?;
     let status = resp.status().as_u16();
     let retry_after = ModelError::retry_after(resp.headers());
     let text = resp.text().await.map_err(|e| ModelError::Retryable(e.to_string()))?;
@@ -25,6 +30,7 @@ fn missing(model: &str) -> ModelError {
 
 impl AnthropicModel {
     /// `max_input_tokens` of `model`.
+    #[tracing::instrument(skip_all, name = "engine.model::windows::read_window", err(Debug, level = "debug"))]
     pub(super) async fn read_window(&self, model: &str) -> Result<u64, ModelError> {
         let v = get(self.get(&format!("/v1/models/{model}"))).await?;
         v.get("max_input_tokens").and_then(Value::as_u64).ok_or_else(|| missing(model))
@@ -33,6 +39,7 @@ impl AnthropicModel {
 
 impl OpenAiCompatModel {
     /// `context_length` of `model` in the provider's list.
+    #[tracing::instrument(skip_all, name = "engine.model::windows::read_window", err(Debug, level = "debug"))]
     pub(super) async fn read_window(&self, model: &str) -> Result<u64, ModelError> {
         let v = get(self.get("/models")).await?;
         let listed = v.get("data").and_then(Value::as_array).into_iter().flatten();

@@ -19,6 +19,11 @@ mod reads;
 mod write;
 
 impl PgVaultsStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_credentials::require_vault",
+        err(Debug, level = "debug")
+    )]
     async fn require_vault(&self, ws: &WorkspaceId, id: &VaultId) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let exists: Option<String> = vaults::table
@@ -33,6 +38,11 @@ impl PgVaultsStore {
     }
 
     /// The credential's wire object and whether it has a secret.
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_credentials::credential_row",
+        err(Debug, level = "debug")
+    )]
     async fn credential_row(
         &self,
         ws: &WorkspaceId,
@@ -68,6 +78,11 @@ struct NewCredential {
 
 #[async_trait]
 impl VaultCredentialStore for PgVaultsStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_credentials::get_credential",
+        err(Debug, level = "debug")
+    )]
     async fn get_credential(
         &self,
         ws: &WorkspaceId,
@@ -79,6 +94,11 @@ impl VaultCredentialStore for PgVaultsStore {
         Ok(StoredCredential { wire, auth })
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_credentials::list_credentials",
+        err(Debug, level = "debug")
+    )]
     async fn list_credentials(
         &self,
         ws: &WorkspaceId,

@@ -14,6 +14,7 @@ base64 = { workspace = true }
 shared = { workspace = true }
 thiserror = { workspace = true }
 url = { workspace = true }
+tracing = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }

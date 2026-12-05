@@ -92,6 +92,7 @@ impl Follow {
     }
 
     /// Follow from `mark` until the session ends or its last subscriber here leaves.
+    #[tracing::instrument(skip_all, name = "sessions.service::stream::follow::run")]
     pub(super) async fn run(mut self, mut inbox: mpsc::Receiver<Notice>, mark: Option<Mark>, first: Next) {
         self.at = mark;
         let (mut next, mut wait) = (first, RETRY);
@@ -139,6 +140,7 @@ impl Follow {
         self.live.unlisten(&self.ws, &self.id);
     }
 
+    #[tracing::instrument(skip_all, name = "sessions.service::stream::follow::appended")]
     async fn appended(&mut self, epoch: &str, entries: &[LiveEntry]) -> Next {
         let top = match &self.at {
             Some(at) if at.epoch == epoch => at.top,

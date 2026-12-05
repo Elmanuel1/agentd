@@ -40,16 +40,23 @@ impl Default for PoolSettings {
 impl PgBackend {
     /// Connect using `database_url` (or `DATABASE_URL`), pooled with the
     /// default [`PoolSettings`].
+    #[tracing::instrument(skip_all, name = "store.postgres.pool::connect", err(Debug, level = "debug"))]
     pub async fn connect(database_url: &str) -> Result<Self, PgError> {
         Self::connect_with(database_url, PoolSettings::default()).await
     }
 
     /// Connect using `database_url`, pooled as `settings` says.
+    #[tracing::instrument(skip_all, name = "store.postgres.pool::connect_with", err(Debug, level = "debug"))]
     pub async fn connect_with(database_url: &str, settings: PoolSettings) -> Result<Self, PgError> {
         Self::connect_as(database_url, settings, None, None).await
     }
 
     /// [`Self::connect_with`], with `observe` watching the pool.
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.pool::connect_observed",
+        err(Debug, level = "debug")
+    )]
     pub async fn connect_observed(
         database_url: &str,
         settings: PoolSettings,
@@ -61,6 +68,7 @@ impl PgBackend {
     /// Connect using `database_url`, pooled as `settings` says, with `observe`
     /// watching the pool and each new connection logging in with the password
     /// `password` mints for it, when they are given.
+    #[tracing::instrument(skip_all, name = "store.postgres.pool::connect_as", err(Debug, level = "debug"))]
     pub async fn connect_as(
         database_url: &str,
         settings: PoolSettings,

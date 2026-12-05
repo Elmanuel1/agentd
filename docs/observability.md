@@ -70,3 +70,39 @@ that the dashboard and alert rules are provisioned.
 
 The rules are in `docker/observability/grafana/alerts.yaml`. They read the metric names Prometheus gives
 OTLP metrics (`http_server_request_duration_seconds` and so on) under `job="agentd"`.
+
+## Operation spans
+
+An operation is one unit of work worth a span: a service or adapter function, a background task, an outbound
+call. Every production `async fn` carries `#[tracing::instrument(skip_all, name = "<area>.<module>::<fn>")]`,
+so a request's trace shows each function under it, with the SQL statements and port calls inside. An area is
+the crate the function lives in (`sessions`, `engine`, `store.postgres`). Spans record no request body, prompt,
+model output, secret or token.
+
+- A loop step is a root span, `engine.step`, with `session.id`, `thread.id` and `step.attempt`. Search Tempo by
+  `session.id` to see every step of a session.
+- Tasks start through `shared::task::spawn`, which keeps the caller's span.
+- Outbound HTTP (model providers, MCP servers, webhooks, OAuth refresh, the price feed) carries `traceparent`
+  from `shared::trace::headers`.
+- `agentd.operation.duration` (seconds) records each operation span when it closes, labelled `agentd.area` and
+  `outcome` (`ok`, or `error` when the function returned `Err`). Function names and ids stay in the traces.
+
+## SLOs
+
+Each SLO is a ratio of good events to valid events over 4 rolling weeks.
+
+| SLO | Good event | Target |
+|---|---|---|
+| API availability | a response that is not 5xx | 99.9% |
+| API latency | a response under 100 ms; under 500 ms (event streams excluded) | 90%; 99% |
+| Agent turns | a turn that ends `end_turn`, `requires_action` or `budget_reached` | 99% |
+| Step start | a due step claimed within 5 s | 99% |
+| Stream delivery | a live event sent within 1 s of its commit | 99% |
+| Scheduled fires | a fire that ran within 60 s of its due time | 99% |
+| Webhooks | a delivery answered 2xx within its 3 attempts (`agentd.webhook.deliveries`) | 99% |
+
+`docker/observability/grafana/slo-alerts.yaml` holds one page and one ticket rule per SLO. A rule fires when the
+budget burns fast over a long and a short window together: page at burn rate 14.4 (1 h and 5 min) or 6 (6 h and
+30 min), ticket at 3 (1 day and 2 h) or 1 (3 days and 6 h). Burn rate 1 spends the budget exactly over the 4
+weeks. The **agentd SLOs** dashboard shows each SLI, the budget left, the burn rates and the operation metric by
+area.

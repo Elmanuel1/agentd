@@ -44,6 +44,7 @@ impl FireHandler for DeploymentFire {
         KIND
     }
 
+    #[tracing::instrument(skip_all, name = "deployments.fire::fire", err(Debug, level = "debug"))]
     async fn fire(
         &self,
         tenant: &AuthContext,

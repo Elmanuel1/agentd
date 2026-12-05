@@ -12,6 +12,7 @@ pub fn router() -> Router {
     Router::new().route("/v1/organizations/me", get(me))
 }
 
+#[tracing::instrument(skip_all, name = "organizations.routes::me")]
 async fn me(Extension(ctx): Extension<AdminContext>) -> Json<Organization> {
     Json(Organization::of(&ctx))
 }

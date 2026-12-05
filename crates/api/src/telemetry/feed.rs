@@ -82,7 +82,7 @@ pub fn watch(
         })
         .build();
     let slot = slot.to_owned();
-    tokio::spawn(async move {
+    shared::task::spawn(async move {
         let mut every = tokio::time::interval(EVERY);
         loop {
             every.tick().await;

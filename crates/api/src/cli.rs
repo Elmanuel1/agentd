@@ -31,16 +31,19 @@ pub const USAGE: &str = "usage: agentd keys create --org <org_id> --workspace <w
        agentd admin-keys revoke <adminkey_id>";
 
 /// Run `args` (the words after `agentd keys`) against `config`'s backends.
+#[tracing::instrument(skip_all, name = "api.cli::keys")]
 pub async fn keys(config: &Config, args: &[String]) -> ExitCode {
     command::run("keys", USAGE, Kind::Workspace, args, |c| run(config, c)).await
 }
 
 /// The database and peppers every key command works with.
+#[tracing::instrument(skip_all, name = "api.cli::backend", err(Debug, level = "debug"))]
 pub(crate) async fn backend(config: &Config) -> Result<(PgBackend, Arc<PepperRing>), String> {
     let pg = primary(&config.store).await.map_err(|e| e.to_string())?;
     Ok((pg, Arc::new(PepperRing::from_ring(&config.keys.peppers))))
 }
 
+#[tracing::instrument(skip_all, name = "api.cli::run", err(Debug, level = "debug"))]
 async fn run(config: &Config, command: KeysCommand) -> Result<(), String> {
     let (pg, peppers) = backend(config).await?;
     let keys = ApiKeysService::new(Arc::new(PgApiKeysStore::new(pg)), peppers);

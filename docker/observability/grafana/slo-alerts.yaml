@@ -1,0 +1,815 @@
+# Generated from the SLO table in .specs/observability-slos/decisions.md: one page and one
+# ticket rule per SLO, multiwindow and multi-burn-rate (SRE Workbook, alerting on SLOs).
+{
+  "apiVersion": 1,
+  "groups": [
+    {
+      "orgId": 1,
+      "name": "agentd-slos",
+      "folder": "agentd",
+      "interval": "1m",
+      "rules": [
+        {
+          "uid": "agentd-slo-api-availability-page",
+          "title": "API availability SLO burn (page)",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "expr": "count(((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_response_status_code=~\"5..\"}[1h])) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\"}[1h])), 1e-9)) > 0.0144 and (sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_response_status_code=~\"5..\"}[5m])) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\"}[5m])), 1e-9)) > 0.0144) or ((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_response_status_code=~\"5..\"}[6h])) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\"}[6h])), 1e-9)) > 0.006 and (sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_response_status_code=~\"5..\"}[30m])) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\"}[30m])), 1e-9)) > 0.006)) or vector(0)",
+                "instant": true,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "refId": "C"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "severity": "page",
+            "slo": "api-availability"
+          },
+          "annotations": {
+            "summary": "API availability: error budget burning (page)",
+            "description": "SLO 99.9% of responses that are not 5xx over 4 weeks; fires on burn 14.4 over 1h and 5m, burn 6 over 6h and 30m. Open the agentd SLOs dashboard, then the boundaries dashboard and Tempo for the cause."
+          }
+        },
+        {
+          "uid": "agentd-slo-api-availability-ticket",
+          "title": "API availability SLO burn (ticket)",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "expr": "count(((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_response_status_code=~\"5..\"}[1d])) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\"}[1d])), 1e-9)) > 0.003 and (sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_response_status_code=~\"5..\"}[2h])) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\"}[2h])), 1e-9)) > 0.003) or ((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_response_status_code=~\"5..\"}[3d])) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\"}[3d])), 1e-9)) > 0.001 and (sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_response_status_code=~\"5..\"}[6h])) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\"}[6h])), 1e-9)) > 0.001)) or vector(0)",
+                "instant": true,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "refId": "C"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "severity": "ticket",
+            "slo": "api-availability"
+          },
+          "annotations": {
+            "summary": "API availability: error budget burning (ticket)",
+            "description": "SLO 99.9% of responses that are not 5xx over 4 weeks; fires on burn 3 over 1d and 2h, burn 1 over 3d and 6h. Open the agentd SLOs dashboard, then the boundaries dashboard and Tempo for the cause."
+          }
+        },
+        {
+          "uid": "agentd-slo-api-latency-100ms-page",
+          "title": "API latency under 100 ms SLO burn (page)",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "expr": "count((((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[1h])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.1\"}[1h]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[1h])), 1e-9)) > 1.44 and ((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[5m])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.1\"}[5m]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[5m])), 1e-9)) > 1.44) or (((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[6h])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.1\"}[6h]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[6h])), 1e-9)) > 0.6 and ((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[30m])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.1\"}[30m]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[30m])), 1e-9)) > 0.6)) or vector(0)",
+                "instant": true,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "refId": "C"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "severity": "page",
+            "slo": "api-latency-100ms"
+          },
+          "annotations": {
+            "summary": "API latency under 100 ms: error budget burning (page)",
+            "description": "SLO 90% of responses under 100 ms, event streams excluded over 4 weeks; fires on burn 14.4 over 1h and 5m, burn 6 over 6h and 30m. Open the agentd SLOs dashboard, then the boundaries dashboard and Tempo for the cause."
+          }
+        },
+        {
+          "uid": "agentd-slo-api-latency-100ms-ticket",
+          "title": "API latency under 100 ms SLO burn (ticket)",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "expr": "count((((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[1d])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.1\"}[1d]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[1d])), 1e-9)) > 0.3 and ((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[2h])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.1\"}[2h]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[2h])), 1e-9)) > 0.3) or (((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[3d])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.1\"}[3d]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[3d])), 1e-9)) > 0.1 and ((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[6h])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.1\"}[6h]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[6h])), 1e-9)) > 0.1)) or vector(0)",
+                "instant": true,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "refId": "C"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "severity": "ticket",
+            "slo": "api-latency-100ms"
+          },
+          "annotations": {
+            "summary": "API latency under 100 ms: error budget burning (ticket)",
+            "description": "SLO 90% of responses under 100 ms, event streams excluded over 4 weeks; fires on burn 3 over 1d and 2h, burn 1 over 3d and 6h. Open the agentd SLOs dashboard, then the boundaries dashboard and Tempo for the cause."
+          }
+        },
+        {
+          "uid": "agentd-slo-api-latency-500ms-page",
+          "title": "API latency under 500 ms SLO burn (page)",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "expr": "count((((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[1h])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.5\"}[1h]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[1h])), 1e-9)) > 0.144 and ((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[5m])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.5\"}[5m]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[5m])), 1e-9)) > 0.144) or (((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[6h])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.5\"}[6h]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[6h])), 1e-9)) > 0.06 and ((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[30m])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.5\"}[30m]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[30m])), 1e-9)) > 0.06)) or vector(0)",
+                "instant": true,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "refId": "C"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "severity": "page",
+            "slo": "api-latency-500ms"
+          },
+          "annotations": {
+            "summary": "API latency under 500 ms: error budget burning (page)",
+            "description": "SLO 99% of responses under 500 ms, event streams excluded over 4 weeks; fires on burn 14.4 over 1h and 5m, burn 6 over 6h and 30m. Open the agentd SLOs dashboard, then the boundaries dashboard and Tempo for the cause."
+          }
+        },
+        {
+          "uid": "agentd-slo-api-latency-500ms-ticket",
+          "title": "API latency under 500 ms SLO burn (ticket)",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "expr": "count((((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[1d])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.5\"}[1d]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[1d])), 1e-9)) > 0.03 and ((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[2h])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.5\"}[2h]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[2h])), 1e-9)) > 0.03) or (((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[3d])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.5\"}[3d]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[3d])), 1e-9)) > 0.01 and ((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[6h])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.5\"}[6h]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[6h])), 1e-9)) > 0.01)) or vector(0)",
+                "instant": true,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "refId": "C"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "severity": "ticket",
+            "slo": "api-latency-500ms"
+          },
+          "annotations": {
+            "summary": "API latency under 500 ms: error budget burning (ticket)",
+            "description": "SLO 99% of responses under 500 ms, event streams excluded over 4 weeks; fires on burn 3 over 1d and 2h, burn 1 over 3d and 6h. Open the agentd SLOs dashboard, then the boundaries dashboard and Tempo for the cause."
+          }
+        },
+        {
+          "uid": "agentd-slo-agent-turns-page",
+          "title": "Agent turns SLO burn (page)",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "expr": "count(((sum(rate(agentd_loop_turns_total{stop_reason=\"retries_exhausted\"}[1h])) / clamp_min(sum(rate(agentd_loop_turns_total[1h])), 1e-9)) > 0.144 and (sum(rate(agentd_loop_turns_total{stop_reason=\"retries_exhausted\"}[5m])) / clamp_min(sum(rate(agentd_loop_turns_total[5m])), 1e-9)) > 0.144) or ((sum(rate(agentd_loop_turns_total{stop_reason=\"retries_exhausted\"}[6h])) / clamp_min(sum(rate(agentd_loop_turns_total[6h])), 1e-9)) > 0.06 and (sum(rate(agentd_loop_turns_total{stop_reason=\"retries_exhausted\"}[30m])) / clamp_min(sum(rate(agentd_loop_turns_total[30m])), 1e-9)) > 0.06)) or vector(0)",
+                "instant": true,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "refId": "C"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "severity": "page",
+            "slo": "agent-turns"
+          },
+          "annotations": {
+            "summary": "Agent turns: error budget burning (page)",
+            "description": "SLO 99% of turns that end end_turn, requires_action or budget_reached over 4 weeks; fires on burn 14.4 over 1h and 5m, burn 6 over 6h and 30m. Open the agentd SLOs dashboard, then the boundaries dashboard and Tempo for the cause."
+          }
+        },
+        {
+          "uid": "agentd-slo-agent-turns-ticket",
+          "title": "Agent turns SLO burn (ticket)",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "expr": "count(((sum(rate(agentd_loop_turns_total{stop_reason=\"retries_exhausted\"}[1d])) / clamp_min(sum(rate(agentd_loop_turns_total[1d])), 1e-9)) > 0.03 and (sum(rate(agentd_loop_turns_total{stop_reason=\"retries_exhausted\"}[2h])) / clamp_min(sum(rate(agentd_loop_turns_total[2h])), 1e-9)) > 0.03) or ((sum(rate(agentd_loop_turns_total{stop_reason=\"retries_exhausted\"}[3d])) / clamp_min(sum(rate(agentd_loop_turns_total[3d])), 1e-9)) > 0.01 and (sum(rate(agentd_loop_turns_total{stop_reason=\"retries_exhausted\"}[6h])) / clamp_min(sum(rate(agentd_loop_turns_total[6h])), 1e-9)) > 0.01)) or vector(0)",
+                "instant": true,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "refId": "C"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "severity": "ticket",
+            "slo": "agent-turns"
+          },
+          "annotations": {
+            "summary": "Agent turns: error budget burning (ticket)",
+            "description": "SLO 99% of turns that end end_turn, requires_action or budget_reached over 4 weeks; fires on burn 3 over 1d and 2h, burn 1 over 3d and 6h. Open the agentd SLOs dashboard, then the boundaries dashboard and Tempo for the cause."
+          }
+        },
+        {
+          "uid": "agentd-slo-step-start-page",
+          "title": "Step start within 5 s SLO burn (page)",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "expr": "count((((sum(rate(agentd_loop_step_wait_seconds_count[1h])) - sum(rate(agentd_loop_step_wait_seconds_bucket{le=~\"5|5.0\"}[1h]))) / clamp_min(sum(rate(agentd_loop_step_wait_seconds_count[1h])), 1e-9)) > 0.144 and ((sum(rate(agentd_loop_step_wait_seconds_count[5m])) - sum(rate(agentd_loop_step_wait_seconds_bucket{le=~\"5|5.0\"}[5m]))) / clamp_min(sum(rate(agentd_loop_step_wait_seconds_count[5m])), 1e-9)) > 0.144) or (((sum(rate(agentd_loop_step_wait_seconds_count[6h])) - sum(rate(agentd_loop_step_wait_seconds_bucket{le=~\"5|5.0\"}[6h]))) / clamp_min(sum(rate(agentd_loop_step_wait_seconds_count[6h])), 1e-9)) > 0.06 and ((sum(rate(agentd_loop_step_wait_seconds_count[30m])) - sum(rate(agentd_loop_step_wait_seconds_bucket{le=~\"5|5.0\"}[30m]))) / clamp_min(sum(rate(agentd_loop_step_wait_seconds_count[30m])), 1e-9)) > 0.06)) or vector(0)",
+                "instant": true,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "refId": "C"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "severity": "page",
+            "slo": "step-start"
+          },
+          "annotations": {
+            "summary": "Step start within 5 s: error budget burning (page)",
+            "description": "SLO 99% of due steps claimed within 5 s over 4 weeks; fires on burn 14.4 over 1h and 5m, burn 6 over 6h and 30m. Open the agentd SLOs dashboard, then the boundaries dashboard and Tempo for the cause."
+          }
+        },
+        {
+          "uid": "agentd-slo-step-start-ticket",
+          "title": "Step start within 5 s SLO burn (ticket)",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "expr": "count((((sum(rate(agentd_loop_step_wait_seconds_count[1d])) - sum(rate(agentd_loop_step_wait_seconds_bucket{le=~\"5|5.0\"}[1d]))) / clamp_min(sum(rate(agentd_loop_step_wait_seconds_count[1d])), 1e-9)) > 0.03 and ((sum(rate(agentd_loop_step_wait_seconds_count[2h])) - sum(rate(agentd_loop_step_wait_seconds_bucket{le=~\"5|5.0\"}[2h]))) / clamp_min(sum(rate(agentd_loop_step_wait_seconds_count[2h])), 1e-9)) > 0.03) or (((sum(rate(agentd_loop_step_wait_seconds_count[3d])) - sum(rate(agentd_loop_step_wait_seconds_bucket{le=~\"5|5.0\"}[3d]))) / clamp_min(sum(rate(agentd_loop_step_wait_seconds_count[3d])), 1e-9)) > 0.01 and ((sum(rate(agentd_loop_step_wait_seconds_count[6h])) - sum(rate(agentd_loop_step_wait_seconds_bucket{le=~\"5|5.0\"}[6h]))) / clamp_min(sum(rate(agentd_loop_step_wait_seconds_count[6h])), 1e-9)) > 0.01)) or vector(0)",
+                "instant": true,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "refId": "C"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "severity": "ticket",
+            "slo": "step-start"
+          },
+          "annotations": {
+            "summary": "Step start within 5 s: error budget burning (ticket)",
+            "description": "SLO 99% of due steps claimed within 5 s over 4 weeks; fires on burn 3 over 1d and 2h, burn 1 over 3d and 6h. Open the agentd SLOs dashboard, then the boundaries dashboard and Tempo for the cause."
+          }
+        },
+        {
+          "uid": "agentd-slo-stream-delivery-page",
+          "title": "Stream delivery within 1 s SLO burn (page)",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "expr": "count((((sum(rate(agentd_stream_delivery_lag_seconds_count[1h])) - sum(rate(agentd_stream_delivery_lag_seconds_bucket{le=~\"1|1.0\"}[1h]))) / clamp_min(sum(rate(agentd_stream_delivery_lag_seconds_count[1h])), 1e-9)) > 0.144 and ((sum(rate(agentd_stream_delivery_lag_seconds_count[5m])) - sum(rate(agentd_stream_delivery_lag_seconds_bucket{le=~\"1|1.0\"}[5m]))) / clamp_min(sum(rate(agentd_stream_delivery_lag_seconds_count[5m])), 1e-9)) > 0.144) or (((sum(rate(agentd_stream_delivery_lag_seconds_count[6h])) - sum(rate(agentd_stream_delivery_lag_seconds_bucket{le=~\"1|1.0\"}[6h]))) / clamp_min(sum(rate(agentd_stream_delivery_lag_seconds_count[6h])), 1e-9)) > 0.06 and ((sum(rate(agentd_stream_delivery_lag_seconds_count[30m])) - sum(rate(agentd_stream_delivery_lag_seconds_bucket{le=~\"1|1.0\"}[30m]))) / clamp_min(sum(rate(agentd_stream_delivery_lag_seconds_count[30m])), 1e-9)) > 0.06)) or vector(0)",
+                "instant": true,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "refId": "C"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "severity": "page",
+            "slo": "stream-delivery"
+          },
+          "annotations": {
+            "summary": "Stream delivery within 1 s: error budget burning (page)",
+            "description": "SLO 99% of live events sent within 1 s of commit over 4 weeks; fires on burn 14.4 over 1h and 5m, burn 6 over 6h and 30m. Open the agentd SLOs dashboard, then the boundaries dashboard and Tempo for the cause."
+          }
+        },
+        {
+          "uid": "agentd-slo-stream-delivery-ticket",
+          "title": "Stream delivery within 1 s SLO burn (ticket)",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "expr": "count((((sum(rate(agentd_stream_delivery_lag_seconds_count[1d])) - sum(rate(agentd_stream_delivery_lag_seconds_bucket{le=~\"1|1.0\"}[1d]))) / clamp_min(sum(rate(agentd_stream_delivery_lag_seconds_count[1d])), 1e-9)) > 0.03 and ((sum(rate(agentd_stream_delivery_lag_seconds_count[2h])) - sum(rate(agentd_stream_delivery_lag_seconds_bucket{le=~\"1|1.0\"}[2h]))) / clamp_min(sum(rate(agentd_stream_delivery_lag_seconds_count[2h])), 1e-9)) > 0.03) or (((sum(rate(agentd_stream_delivery_lag_seconds_count[3d])) - sum(rate(agentd_stream_delivery_lag_seconds_bucket{le=~\"1|1.0\"}[3d]))) / clamp_min(sum(rate(agentd_stream_delivery_lag_seconds_count[3d])), 1e-9)) > 0.01 and ((sum(rate(agentd_stream_delivery_lag_seconds_count[6h])) - sum(rate(agentd_stream_delivery_lag_seconds_bucket{le=~\"1|1.0\"}[6h]))) / clamp_min(sum(rate(agentd_stream_delivery_lag_seconds_count[6h])), 1e-9)) > 0.01)) or vector(0)",
+                "instant": true,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "refId": "C"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "severity": "ticket",
+            "slo": "stream-delivery"
+          },
+          "annotations": {
+            "summary": "Stream delivery within 1 s: error budget burning (ticket)",
+            "description": "SLO 99% of live events sent within 1 s of commit over 4 weeks; fires on burn 3 over 1d and 2h, burn 1 over 3d and 6h. Open the agentd SLOs dashboard, then the boundaries dashboard and Tempo for the cause."
+          }
+        },
+        {
+          "uid": "agentd-slo-scheduled-fires-page",
+          "title": "Scheduled fires SLO burn (page)",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "expr": "count((((sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[1h])) + sum(rate(agentd_scheduler_fire_lag_seconds_count[1h])) - sum(rate(agentd_scheduler_fire_lag_seconds_bucket{le=~\"60|60.0\"}[1h]))) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[1h])), 1e-9)) > 0.144 and ((sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[5m])) + sum(rate(agentd_scheduler_fire_lag_seconds_count[5m])) - sum(rate(agentd_scheduler_fire_lag_seconds_bucket{le=~\"60|60.0\"}[5m]))) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[5m])), 1e-9)) > 0.144) or (((sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[6h])) + sum(rate(agentd_scheduler_fire_lag_seconds_count[6h])) - sum(rate(agentd_scheduler_fire_lag_seconds_bucket{le=~\"60|60.0\"}[6h]))) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[6h])), 1e-9)) > 0.06 and ((sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[30m])) + sum(rate(agentd_scheduler_fire_lag_seconds_count[30m])) - sum(rate(agentd_scheduler_fire_lag_seconds_bucket{le=~\"60|60.0\"}[30m]))) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[30m])), 1e-9)) > 0.06)) or vector(0)",
+                "instant": true,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "refId": "C"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "severity": "page",
+            "slo": "scheduled-fires"
+          },
+          "annotations": {
+            "summary": "Scheduled fires: error budget burning (page)",
+            "description": "SLO 99% of fires that ran within 60 s of due over 4 weeks; fires on burn 14.4 over 1h and 5m, burn 6 over 6h and 30m. Open the agentd SLOs dashboard, then the boundaries dashboard and Tempo for the cause."
+          }
+        },
+        {
+          "uid": "agentd-slo-scheduled-fires-ticket",
+          "title": "Scheduled fires SLO burn (ticket)",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "expr": "count((((sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[1d])) + sum(rate(agentd_scheduler_fire_lag_seconds_count[1d])) - sum(rate(agentd_scheduler_fire_lag_seconds_bucket{le=~\"60|60.0\"}[1d]))) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[1d])), 1e-9)) > 0.03 and ((sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[2h])) + sum(rate(agentd_scheduler_fire_lag_seconds_count[2h])) - sum(rate(agentd_scheduler_fire_lag_seconds_bucket{le=~\"60|60.0\"}[2h]))) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[2h])), 1e-9)) > 0.03) or (((sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[3d])) + sum(rate(agentd_scheduler_fire_lag_seconds_count[3d])) - sum(rate(agentd_scheduler_fire_lag_seconds_bucket{le=~\"60|60.0\"}[3d]))) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[3d])), 1e-9)) > 0.01 and ((sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[6h])) + sum(rate(agentd_scheduler_fire_lag_seconds_count[6h])) - sum(rate(agentd_scheduler_fire_lag_seconds_bucket{le=~\"60|60.0\"}[6h]))) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[6h])), 1e-9)) > 0.01)) or vector(0)",
+                "instant": true,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "refId": "C"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "severity": "ticket",
+            "slo": "scheduled-fires"
+          },
+          "annotations": {
+            "summary": "Scheduled fires: error budget burning (ticket)",
+            "description": "SLO 99% of fires that ran within 60 s of due over 4 weeks; fires on burn 3 over 1d and 2h, burn 1 over 3d and 6h. Open the agentd SLOs dashboard, then the boundaries dashboard and Tempo for the cause."
+          }
+        },
+        {
+          "uid": "agentd-slo-webhooks-page",
+          "title": "Webhooks delivered SLO burn (page)",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "expr": "count(((sum(rate(agentd_webhook_deliveries_total{outcome=\"dropped\"}[1h])) / clamp_min(sum(rate(agentd_webhook_deliveries_total[1h])), 1e-9)) > 0.144 and (sum(rate(agentd_webhook_deliveries_total{outcome=\"dropped\"}[5m])) / clamp_min(sum(rate(agentd_webhook_deliveries_total[5m])), 1e-9)) > 0.144) or ((sum(rate(agentd_webhook_deliveries_total{outcome=\"dropped\"}[6h])) / clamp_min(sum(rate(agentd_webhook_deliveries_total[6h])), 1e-9)) > 0.06 and (sum(rate(agentd_webhook_deliveries_total{outcome=\"dropped\"}[30m])) / clamp_min(sum(rate(agentd_webhook_deliveries_total[30m])), 1e-9)) > 0.06)) or vector(0)",
+                "instant": true,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "refId": "C"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "severity": "page",
+            "slo": "webhooks"
+          },
+          "annotations": {
+            "summary": "Webhooks delivered: error budget burning (page)",
+            "description": "SLO 99% of deliveries answered 2xx within 3 attempts over 4 weeks; fires on burn 14.4 over 1h and 5m, burn 6 over 6h and 30m. Open the agentd SLOs dashboard, then the boundaries dashboard and Tempo for the cause."
+          }
+        },
+        {
+          "uid": "agentd-slo-webhooks-ticket",
+          "title": "Webhooks delivered SLO burn (ticket)",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "expr": "count(((sum(rate(agentd_webhook_deliveries_total{outcome=\"dropped\"}[1d])) / clamp_min(sum(rate(agentd_webhook_deliveries_total[1d])), 1e-9)) > 0.03 and (sum(rate(agentd_webhook_deliveries_total{outcome=\"dropped\"}[2h])) / clamp_min(sum(rate(agentd_webhook_deliveries_total[2h])), 1e-9)) > 0.03) or ((sum(rate(agentd_webhook_deliveries_total{outcome=\"dropped\"}[3d])) / clamp_min(sum(rate(agentd_webhook_deliveries_total[3d])), 1e-9)) > 0.01 and (sum(rate(agentd_webhook_deliveries_total{outcome=\"dropped\"}[6h])) / clamp_min(sum(rate(agentd_webhook_deliveries_total[6h])), 1e-9)) > 0.01)) or vector(0)",
+                "instant": true,
+                "refId": "A"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ],
+                "refId": "C"
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0s",
+          "labels": {
+            "severity": "ticket",
+            "slo": "webhooks"
+          },
+          "annotations": {
+            "summary": "Webhooks delivered: error budget burning (ticket)",
+            "description": "SLO 99% of deliveries answered 2xx within 3 attempts over 4 weeks; fires on burn 3 over 1d and 2h, burn 1 over 3d and 6h. Open the agentd SLOs dashboard, then the boundaries dashboard and Tempo for the cause."
+          }
+        }
+      ]
+    }
+  ]
+}

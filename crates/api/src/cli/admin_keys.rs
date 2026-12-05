@@ -13,10 +13,12 @@ use super::{KeysCommand, Kind, USAGE};
 use crate::config::Config;
 
 /// Run `args` (the words after `agentd admin-keys`) against `config`'s backends.
+#[tracing::instrument(skip_all, name = "api.cli::admin_keys::admin_keys")]
 pub async fn admin_keys(config: &Config, args: &[String]) -> ExitCode {
     super::command::run("admin-keys", USAGE, Kind::Admin, args, |c| run(config, c)).await
 }
 
+#[tracing::instrument(skip_all, name = "api.cli::admin_keys::run", err(Debug, level = "debug"))]
 async fn run(config: &Config, command: KeysCommand) -> Result<(), String> {
     let (pg, peppers) = super::backend(config).await?;
     let keys = AdminKeysService::new(Arc::new(PgAdminKeysStore::new(pg)), peppers);

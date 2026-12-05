@@ -36,6 +36,11 @@ struct NewWorkspace<'a> {
 
 /// A cursor id's place in the list order; `None` for an id the org lacks,
 /// which bounds nothing.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::workspaces::sort_key",
+    err(Debug, level = "debug")
+)]
 async fn sort_key(
     conn: &mut Object<AsyncPgConnection>,
     org: &OrgId,
@@ -53,6 +58,11 @@ async fn sort_key(
 
 #[async_trait]
 impl WorkspacesStore for PgWorkspacesStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::workspaces::insert",
+        err(Debug, level = "debug")
+    )]
     async fn insert(&self, org: &OrgId, workspace: &Workspace) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         diesel::insert_into(workspaces::table)
@@ -69,6 +79,11 @@ impl WorkspacesStore for PgWorkspacesStore {
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::workspaces::get",
+        err(Debug, level = "debug")
+    )]
     async fn get(&self, org: &OrgId, id: &str) -> Result<Workspace, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let doc: Option<serde_json::Value> = workspaces::table
@@ -82,6 +97,11 @@ impl WorkspacesStore for PgWorkspacesStore {
         parse_doc(doc.ok_or(StoreError::NotFound)?)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::workspaces::replace",
+        err(Debug, level = "debug")
+    )]
     async fn replace(&self, org: &OrgId, workspace: &Workspace) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let doc = to_doc(workspace)?;
@@ -103,6 +123,11 @@ impl WorkspacesStore for PgWorkspacesStore {
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::workspaces::list",
+        err(Debug, level = "debug")
+    )]
     async fn list(
         &self,
         org: &OrgId,

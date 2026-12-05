@@ -17,6 +17,11 @@ impl AwsSecretStore {
     /// Whether `name` exists and is scheduled for deletion: Secrets Manager
     /// answers a call on such a secret with `InvalidRequestException`, which
     /// other faults share. Errors call the secret `shown`.
+    #[tracing::instrument(
+        skip_all,
+        name = "secrets.aws.store::scheduled_for_deletion",
+        err(Debug, level = "debug")
+    )]
     pub(crate) async fn scheduled_for_deletion(&self, name: &str, shown: &str) -> Result<bool, SecretError> {
         match self.client.describe_secret().secret_id(name).send().await {
             Ok(out) => Ok(out.deleted_date.is_some()),
@@ -32,6 +37,7 @@ impl AwsSecretStore {
     /// The current value of the secret `name`; `NotFound` when it is missing
     /// or scheduled for deletion. Errors call the secret `shown`, so a name
     /// that identifies something (an API key's digest) need not reach a log.
+    #[tracing::instrument(skip_all, name = "secrets.aws.store::read", err(Debug, level = "debug"))]
     pub(crate) async fn read(&self, name: &str, shown: &str) -> Result<SecretString, SecretError> {
         let e = match self.client.get_secret_value().secret_id(name).send().await {
             Ok(out) => {
@@ -54,6 +60,7 @@ impl AwsSecretStore {
 
     /// Delete the secret `name` with the recovery window; a missing one is not
     /// an error. Errors call it `shown`.
+    #[tracing::instrument(skip_all, name = "secrets.aws.store::delete_named", err(Debug, level = "debug"))]
     pub(crate) async fn delete_named(&self, name: &str, shown: &str) -> Result<(), SecretError> {
         let deleted = self
             .client
@@ -79,6 +86,7 @@ impl AwsSecretStore {
 
 #[async_trait]
 impl SecretStore for AwsSecretStore {
+    #[tracing::instrument(skip_all, name = "secrets.aws.store::put", err(Debug, level = "debug"))]
     async fn put(&self, key: &SecretKey, secret: &SecretString) -> Result<(), SecretError> {
         let name = self.secret_name(key);
         // One token for the write, whichever call makes it: a retry with it
@@ -125,16 +133,19 @@ impl SecretStore for AwsSecretStore {
         self.tag_as_created(key).await
     }
 
+    #[tracing::instrument(skip_all, name = "secrets.aws.store::get", err(Debug, level = "debug"))]
     async fn get(&self, key: &SecretKey) -> Result<SecretString, SecretError> {
         let name = self.secret_name(key);
         self.read(&name, &name).await
     }
 
+    #[tracing::instrument(skip_all, name = "secrets.aws.store::delete", err(Debug, level = "debug"))]
     async fn delete(&self, key: &SecretKey) -> Result<(), SecretError> {
         let name = self.secret_name(key);
         self.delete_named(&name, &name).await
     }
 
+    #[tracing::instrument(skip_all, name = "secrets.aws.store::list", err(Debug, level = "debug"))]
     async fn list(&self, after: Option<String>) -> Result<Page<SecretKey>, SecretError> {
         let under = format!("{}/", self.prefix);
         let filter = Filter::builder().key(FilterNameStringType::Name).values(&under).build();

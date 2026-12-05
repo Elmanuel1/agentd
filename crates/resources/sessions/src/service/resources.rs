@@ -8,11 +8,21 @@ use crate::types::{Session, SessionResource, SessionResourceId, SessionResourceI
 
 impl SessionsService {
     /// `GET …/resources`.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::resources::resources",
+        err(Debug, level = "debug")
+    )]
     pub async fn resources(&self, ctx: &AuthContext, raw_id: &str) -> Result<Vec<SessionResource>, ApiError> {
         Ok(self.get(ctx, raw_id).await?.resources)
     }
 
     /// `POST …/resources`: attach a file.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::resources::add_resource",
+        err(Debug, level = "debug")
+    )]
     pub async fn add_resource(
         &self,
         ctx: &AuthContext,
@@ -31,6 +41,11 @@ impl SessionsService {
     }
 
     /// `GET …/resources/{rid}`.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::resources::resource",
+        err(Debug, level = "debug")
+    )]
     pub async fn resource(
         &self,
         ctx: &AuthContext,
@@ -44,6 +59,11 @@ impl SessionsService {
 
     /// `POST …/resources/{rid}`: rotate a repository's token. Tokens are never
     /// stored or echoed, so the resource comes back as it was, re-stamped.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::resources::update_resource",
+        err(Debug, level = "debug")
+    )]
     pub async fn update_resource(
         &self,
         ctx: &AuthContext,
@@ -67,6 +87,11 @@ impl SessionsService {
     }
 
     /// `DELETE …/resources/{rid}`.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::resources::delete_resource",
+        err(Debug, level = "debug")
+    )]
     pub async fn delete_resource(
         &self,
         ctx: &AuthContext,
@@ -83,6 +108,11 @@ impl SessionsService {
     }
 
     /// Load a writable session, apply `f`, and save it.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::resources::change",
+        err(Debug, level = "debug")
+    )]
     async fn change<T>(
         &self,
         ctx: &AuthContext,

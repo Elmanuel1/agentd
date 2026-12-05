@@ -10,6 +10,11 @@ use super::filter::{KEY, REACH, keyed};
 use super::row::{COLS, Row, first, queued, requeuable};
 
 /// `stopped` when `force` or no worker holds the item, else `stopping`.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::work_items::stop::stop",
+    err(Debug, level = "debug")
+)]
 pub(crate) async fn stop(
     conn: &mut AsyncPgConnection,
     ws: &WorkspaceId,
@@ -40,6 +45,11 @@ pub(crate) async fn stop(
 
 /// The session's stopped item, queued again on its own queue, for a worker
 /// to run the calls a loop step parked.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::work_items::stop::requeue",
+    err(Debug, level = "debug")
+)]
 pub(crate) async fn requeue(
     conn: &mut AsyncPgConnection,
     ws: &WorkspaceId,

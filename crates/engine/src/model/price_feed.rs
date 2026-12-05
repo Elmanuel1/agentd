@@ -16,7 +16,7 @@ const MAX_BYTES: usize = 16 << 20;
 /// Read the list at `url` now and once a day, for as long as the
 /// process runs.
 pub fn spawn(url: String) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+    shared::task::spawn(async move {
         let http = match reqwest::Client::builder().timeout(TIMEOUT).build() {
             Ok(http) => http,
             Err(e) => {
@@ -42,8 +42,9 @@ pub fn spawn(url: String) -> tokio::task::JoinHandle<()> {
     })
 }
 
+#[tracing::instrument(skip_all, name = "engine.model::price_feed::read", err(Debug, level = "debug"))]
 async fn read(http: &reqwest::Client, url: &str) -> Result<Feed, String> {
-    let resp = http.get(url).send().await.map_err(|e| e.to_string())?;
+    let resp = http.get(url).headers(shared::trace::headers()).send().await.map_err(|e| e.to_string())?;
     let status = resp.status();
     if !status.is_success() {
         return Err(format!("HTTP {}", status.as_u16()));

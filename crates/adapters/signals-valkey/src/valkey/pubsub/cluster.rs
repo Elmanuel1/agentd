@@ -11,6 +11,7 @@ use tokio::sync::mpsc;
 use super::{Channels, Command, Commands, Hear, Heard, RECONNECT, first, last};
 use crate::valkey::{Valkey, cluster_builder};
 
+#[tracing::instrument(skip_all, name = "signals.valkey.valkey::pubsub::cluster::cluster")]
 pub(super) async fn cluster(valkey: Valkey, mut commands: Commands, hear: Hear) {
     let (pushes_tx, mut pushes) = mpsc::unbounded_channel();
     let client = match cluster_builder(&valkey.url, &valkey.root_cert).push_sender(pushes_tx).build() {
@@ -74,6 +75,7 @@ pub(super) async fn cluster(valkey: Valkey, mut commands: Commands, hear: Hear) 
     }
 }
 
+#[tracing::instrument(skip_all, name = "signals.valkey.valkey::pubsub::cluster::unlisten")]
 async fn unlisten(conn: &mut ClusterConnection, channels: &mut Channels, channel: &str) {
     if last(channels, channel)
         && let Err(e) = conn.sunsubscribe(channel).await

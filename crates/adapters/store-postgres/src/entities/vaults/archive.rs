@@ -26,6 +26,11 @@ struct Touched {
 }
 
 /// The vault's doc, its row locked for update.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::vaults::archive::locked",
+    err(Debug, level = "debug")
+)]
 async fn locked(
     c: &mut AsyncPgConnection,
     ws: &WorkspaceId,
@@ -45,6 +50,11 @@ async fn locked(
 impl VaultCascade for PgVaultsStore {
     /// Archive the vault and its unarchived credentials at `at`; an archived
     /// vault is answered as it is.
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vaults::archive::archive_vault",
+        err(Debug, level = "debug")
+    )]
     async fn archive_vault(
         &self,
         ws: &WorkspaceId,
@@ -100,6 +110,11 @@ impl VaultCascade for PgVaultsStore {
     }
 
     /// Delete the vault and every credential in it, archived ones included.
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vaults::archive::delete_vault",
+        err(Debug, level = "debug")
+    )]
     async fn delete_vault(
         &self,
         ws: &WorkspaceId,
@@ -138,6 +153,7 @@ impl VaultCascade for PgVaultsStore {
 impl PgVaultsStore {
     /// Delete each credential's secret. The rows are already gone or archived,
     /// so a secret that cannot be deleted is left behind for a person to remove.
+    #[tracing::instrument(skip_all, name = "store.postgres.entities::vaults::archive::purge_secrets")]
     async fn purge_secrets(&self, ws: &WorkspaceId, vault: &VaultId, ids: impl IntoIterator<Item = String>) {
         for raw in ids {
             let Ok(id) = CredentialId::parse(&raw) else { continue };

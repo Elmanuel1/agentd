@@ -20,6 +20,7 @@ pub(super) const MARGIN: Duration = Duration::from_secs(5);
 
 impl Follow {
     /// A fill for a gap, which may hide the archived end.
+    #[tracing::instrument(skip_all, name = "sessions.service::stream::fill::recover")]
     pub(super) async fn recover(&mut self) -> Next {
         // The mark first: an end after it reaches the tail live, and one before it
         // was committed before the session read that follows.
@@ -50,6 +51,11 @@ impl Follow {
     }
 
     /// The session's end: deleted, or archived where the tail's streams end on the archive.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::stream::fill::ended",
+        err(Debug, level = "debug")
+    )]
     pub(super) async fn ended(&mut self) -> Result<Option<Next>, StoreError> {
         match self.store.get(&self.ws, &self.id).await {
             Ok(session) => Ok(session.archived_at.filter(|_| self.ends_on_archive).map(|_| Next::Archived)),
@@ -58,6 +64,7 @@ impl Follow {
         }
     }
 
+    #[tracing::instrument(skip_all, name = "sessions.service::stream::fill::read_log")]
     pub(super) async fn read_log(&mut self, mark: Option<Mark>) -> Next {
         // From before the stream opened too: the writer's clock may run behind the reader's.
         let since = self.since.earlier_by(MARGIN);
@@ -89,12 +96,14 @@ impl Follow {
     }
 
     /// Read what the subscription may have missed.
+    #[tracing::instrument(skip_all, name = "sessions.service::stream::fill::caught_up")]
     pub(super) async fn caught_up(&mut self) -> Next {
         // With no position, the epoch the tail sees may not be its first: the log holds what it missed.
         let Some(at) = self.at.clone() else { return self.recover().await };
         self.read_history(&at.epoch, at.top).await
     }
 
+    #[tracing::instrument(skip_all, name = "sessions.service::stream::fill::read_history")]
     pub(super) async fn read_history(&mut self, epoch: &str, after: u64) -> Next {
         match self.live.history(&self.ws, &self.id, epoch, after).await {
             Ok(Some(entries)) => {

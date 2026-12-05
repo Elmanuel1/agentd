@@ -27,11 +27,12 @@ impl Cluster {
     }
 
     /// The shared connection, waiting until it is made; bound the wait with a timeout.
+    #[tracing::instrument(skip_all, name = "signals.valkey.valkey::cluster::shared")]
     pub(super) async fn shared(self: &Arc<Self>) -> RedisResult<ClusterConnection> {
         if let Some(conn) = self.shared.get() {
             return Ok(conn.clone());
         }
-        self.connecting.call_once(|| drop(tokio::spawn(self.clone().connect())));
+        self.connecting.call_once(|| drop(shared::task::spawn(self.clone().connect())));
         let made = self.made.notified();
         tokio::pin!(made);
         made.as_mut().enable();
@@ -42,6 +43,7 @@ impl Cluster {
         conn.ok_or_else(|| RedisError::from((ErrorKind::Io, "the cluster connection was not made")))
     }
 
+    #[tracing::instrument(skip_all, name = "signals.valkey.valkey::cluster::connect")]
     async fn connect(self: Arc<Self>) {
         loop {
             match self.client.get_async_connection().await {
