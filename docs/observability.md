@@ -92,20 +92,27 @@ model output, secret or token.
 
 ## SLOs
 
-Each SLO is a ratio of good events to valid events over 4 rolling weeks.
+Latency SLOs are percentiles of a histogram. Success SLOs are a ratio of good events to valid events over 4 rolling
+weeks.
 
-| SLO | Good event | Target |
+| SLO | Measure | Target |
 |---|---|---|
-| API availability | a response that is not 5xx | 99.9% |
-| API latency | a response under 100 ms; under 500 ms (event streams excluded) | 90%; 99% |
-| Agent turns | a turn that ends `end_turn`, `requires_action` or `budget_reached` | 99% |
-| Step start | a due step claimed within 5 s | 99% |
-| Stream delivery | a live event sent within 1 s of its commit | 99% |
-| Scheduled fires | a fire that ran within 60 s of its due time | 99% |
-| Webhooks | a delivery answered 2xx within its 3 attempts (`agentd.webhook.deliveries`) | 99% |
+| API latency | `http.server.request.duration`, event streams excluded | p90 at most 100 ms, p99 at most 500 ms |
+| Step start | `agentd.loop.step_wait`: time a due step waits before a worker claims it | p99 at most 5 s |
+| Stream delivery | `agentd.stream.delivery_lag`: time from an event's commit to its send | p99 at most 1 s |
+| Scheduled fire lag | `agentd.scheduler.fire.lag`: a fire's start minus its due time | p99 at most 60 s |
+| API availability | responses that are not 5xx | 99.9% |
+| Agent turns | turns that end `end_turn`, `requires_action` or `budget_reached` | 99% |
+| Scheduled fires | fires that ran or were skipped, not dropped | 99% |
+| Webhooks | deliveries answered 2xx within their 3 attempts (`agentd.webhook.deliveries`) | 99% |
 
-`docker/observability/grafana/slo-alerts.yaml` holds one page and one ticket rule per SLO. A rule fires when the
-budget burns fast over a long and a short window together: page at burn rate 14.4 (1 h and 5 min) or 6 (6 h and
-30 min), ticket at 3 (1 day and 2 h) or 1 (3 days and 6 h). Burn rate 1 spends the budget exactly over the 4
-weeks. The **agentd SLOs** dashboard shows each SLI, the budget left, the burn rates and the operation metric by
-area.
+`docker/observability/grafana/slo-alerts.yaml` holds one page and one ticket rule per SLO.
+
+- A latency rule fires when the percentile is over its target in a long and a short window together: page over
+  1 h and 5 min, ticket over 6 h and 30 min.
+- A success rule fires when the error budget burns fast over a long and a short window together: page at burn rate
+  14.4 (1 h and 5 min) or 6 (6 h and 30 min), ticket at 3 (1 day and 2 h) or 1 (3 days and 6 h). Burn rate 1
+  spends the budget exactly over the 4 weeks.
+
+The **agentd SLOs** dashboard shows p50, p90, p95 and p99 of each latency against its target, each success SLI with
+its budget left and burn rate, and the operation metric by area (rate, error ratio, p50, p95, p99).

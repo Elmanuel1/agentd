@@ -16,7 +16,7 @@
     {
       "id": 1,
       "type": "row",
-      "title": "SLIs over the selected range (good / valid) and budget left",
+      "title": "Latency: p50, p90, p95, p99 against the target (red line)",
       "gridPos": {
         "x": 0,
         "y": 0,
@@ -29,12 +29,541 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "API availability (SLO 99.9%)",
+      "title": "API latency now (p90 \u2264 100 ms, p99 \u2264 500 ms)",
       "gridPos": {
         "x": 0,
         "y": 1,
         "w": 6,
-        "h": 5
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\"}[5m])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.9, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\"}[5m])))",
+          "legendFormat": "p90"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\"}[5m])))",
+          "legendFormat": "p95"
+        },
+        {
+          "refId": "D",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\"}[5m])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "orientation": "horizontal"
+      },
+      "description": "request duration, event streams excluded"
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "API latency percentiles (p90 \u2264 100 ms, p99 \u2264 500 ms)",
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 18,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\"}[$__rate_interval])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.9, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\"}[$__rate_interval])))",
+          "legendFormat": "p90"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\"}[$__rate_interval])))",
+          "legendFormat": "p95"
+        },
+        {
+          "refId": "D",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\"}[$__rate_interval])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.5
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "description": "request duration, event streams excluded"
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Step start now (p99 \u2264 5 s)",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(agentd_loop_step_wait_seconds_bucket{}[5m])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.9, sum by (le) (rate(agentd_loop_step_wait_seconds_bucket{}[5m])))",
+          "legendFormat": "p90"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentd_loop_step_wait_seconds_bucket{}[5m])))",
+          "legendFormat": "p95"
+        },
+        {
+          "refId": "D",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(agentd_loop_step_wait_seconds_bucket{}[5m])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "orientation": "horizontal"
+      },
+      "description": "time a due step waits before a worker claims it"
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Step start percentiles (p99 \u2264 5 s)",
+      "gridPos": {
+        "x": 6,
+        "y": 8,
+        "w": 18,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(agentd_loop_step_wait_seconds_bucket{}[$__rate_interval])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.9, sum by (le) (rate(agentd_loop_step_wait_seconds_bucket{}[$__rate_interval])))",
+          "legendFormat": "p90"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentd_loop_step_wait_seconds_bucket{}[$__rate_interval])))",
+          "legendFormat": "p95"
+        },
+        {
+          "refId": "D",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(agentd_loop_step_wait_seconds_bucket{}[$__rate_interval])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 5
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "description": "time a due step waits before a worker claims it"
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Stream delivery now (p99 \u2264 1 s)",
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 6,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(agentd_stream_delivery_lag_seconds_bucket{}[5m])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.9, sum by (le) (rate(agentd_stream_delivery_lag_seconds_bucket{}[5m])))",
+          "legendFormat": "p90"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentd_stream_delivery_lag_seconds_bucket{}[5m])))",
+          "legendFormat": "p95"
+        },
+        {
+          "refId": "D",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(agentd_stream_delivery_lag_seconds_bucket{}[5m])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "orientation": "horizontal"
+      },
+      "description": "time from an event's commit to its send on a stream"
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Stream delivery percentiles (p99 \u2264 1 s)",
+      "gridPos": {
+        "x": 6,
+        "y": 15,
+        "w": 18,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(agentd_stream_delivery_lag_seconds_bucket{}[$__rate_interval])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.9, sum by (le) (rate(agentd_stream_delivery_lag_seconds_bucket{}[$__rate_interval])))",
+          "legendFormat": "p90"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentd_stream_delivery_lag_seconds_bucket{}[$__rate_interval])))",
+          "legendFormat": "p95"
+        },
+        {
+          "refId": "D",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(agentd_stream_delivery_lag_seconds_bucket{}[$__rate_interval])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "description": "time from an event's commit to its send on a stream"
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Scheduled fire lag now (p99 \u2264 60 s)",
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 6,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(agentd_scheduler_fire_lag_seconds_bucket{}[5m])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.9, sum by (le) (rate(agentd_scheduler_fire_lag_seconds_bucket{}[5m])))",
+          "legendFormat": "p90"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentd_scheduler_fire_lag_seconds_bucket{}[5m])))",
+          "legendFormat": "p95"
+        },
+        {
+          "refId": "D",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(agentd_scheduler_fire_lag_seconds_bucket{}[5m])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 60
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "orientation": "horizontal"
+      },
+      "description": "a fire's start minus its due time"
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Scheduled fire lag percentiles (p99 \u2264 60 s)",
+      "gridPos": {
+        "x": 6,
+        "y": 22,
+        "w": 18,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(agentd_scheduler_fire_lag_seconds_bucket{}[$__rate_interval])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.9, sum by (le) (rate(agentd_scheduler_fire_lag_seconds_bucket{}[$__rate_interval])))",
+          "legendFormat": "p90"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(agentd_scheduler_fire_lag_seconds_bucket{}[$__rate_interval])))",
+          "legendFormat": "p95"
+        },
+        {
+          "refId": "D",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(agentd_scheduler_fire_lag_seconds_bucket{}[$__rate_interval])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 60
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "description": "a fire's start minus its due time"
+    },
+    {
+      "id": 10,
+      "type": "row",
+      "title": "Success SLOs: good / valid over the selected range, budget left, burn rate",
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "API availability (SLO 99.9%)",
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 6,
+        "h": 7
       },
       "datasource": {
         "type": "prometheus",
@@ -70,327 +599,13 @@
       "description": "Good: responses that are not 5xx."
     },
     {
-      "id": 3,
-      "type": "stat",
-      "title": "API latency under 100 ms (SLO 90%)",
-      "gridPos": {
-        "x": 6,
-        "y": 1,
-        "w": 6,
-        "h": 5
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "1 - ((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[$__range])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.1\"}[$__range]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[$__range])), 1e-9))",
-          "legendFormat": "SLI"
-        },
-        {
-          "refId": "B",
-          "expr": "1 - ((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[$__range])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.1\"}[$__range]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[$__range])), 1e-9)) / 0.1",
-          "legendFormat": "budget left"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit"
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "textMode": "value_and_name",
-        "colorMode": "value"
-      },
-      "description": "Good: responses under 100 ms, event streams excluded."
-    },
-    {
-      "id": 4,
-      "type": "stat",
-      "title": "API latency under 500 ms (SLO 99%)",
-      "gridPos": {
-        "x": 12,
-        "y": 1,
-        "w": 6,
-        "h": 5
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "1 - ((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[$__range])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.5\"}[$__range]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[$__range])), 1e-9))",
-          "legendFormat": "SLI"
-        },
-        {
-          "refId": "B",
-          "expr": "1 - ((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[$__range])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.5\"}[$__range]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[$__range])), 1e-9)) / 0.01",
-          "legendFormat": "budget left"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit"
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "textMode": "value_and_name",
-        "colorMode": "value"
-      },
-      "description": "Good: responses under 500 ms, event streams excluded."
-    },
-    {
-      "id": 5,
-      "type": "stat",
-      "title": "Agent turns (SLO 99%)",
-      "gridPos": {
-        "x": 18,
-        "y": 1,
-        "w": 6,
-        "h": 5
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "1 - (sum(rate(agentd_loop_turns_total{stop_reason=\"retries_exhausted\"}[$__range])) / clamp_min(sum(rate(agentd_loop_turns_total[$__range])), 1e-9))",
-          "legendFormat": "SLI"
-        },
-        {
-          "refId": "B",
-          "expr": "1 - (sum(rate(agentd_loop_turns_total{stop_reason=\"retries_exhausted\"}[$__range])) / clamp_min(sum(rate(agentd_loop_turns_total[$__range])), 1e-9)) / 0.01",
-          "legendFormat": "budget left"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit"
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "textMode": "value_and_name",
-        "colorMode": "value"
-      },
-      "description": "Good: turns that end end_turn, requires_action or budget_reached."
-    },
-    {
-      "id": 6,
-      "type": "stat",
-      "title": "Step start within 5 s (SLO 99%)",
-      "gridPos": {
-        "x": 0,
-        "y": 6,
-        "w": 6,
-        "h": 5
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "1 - ((sum(rate(agentd_loop_step_wait_seconds_count[$__range])) - sum(rate(agentd_loop_step_wait_seconds_bucket{le=~\"5|5.0\"}[$__range]))) / clamp_min(sum(rate(agentd_loop_step_wait_seconds_count[$__range])), 1e-9))",
-          "legendFormat": "SLI"
-        },
-        {
-          "refId": "B",
-          "expr": "1 - ((sum(rate(agentd_loop_step_wait_seconds_count[$__range])) - sum(rate(agentd_loop_step_wait_seconds_bucket{le=~\"5|5.0\"}[$__range]))) / clamp_min(sum(rate(agentd_loop_step_wait_seconds_count[$__range])), 1e-9)) / 0.01",
-          "legendFormat": "budget left"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit"
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "textMode": "value_and_name",
-        "colorMode": "value"
-      },
-      "description": "Good: due steps claimed within 5 s."
-    },
-    {
-      "id": 7,
-      "type": "stat",
-      "title": "Stream delivery within 1 s (SLO 99%)",
-      "gridPos": {
-        "x": 6,
-        "y": 6,
-        "w": 6,
-        "h": 5
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "1 - ((sum(rate(agentd_stream_delivery_lag_seconds_count[$__range])) - sum(rate(agentd_stream_delivery_lag_seconds_bucket{le=~\"1|1.0\"}[$__range]))) / clamp_min(sum(rate(agentd_stream_delivery_lag_seconds_count[$__range])), 1e-9))",
-          "legendFormat": "SLI"
-        },
-        {
-          "refId": "B",
-          "expr": "1 - ((sum(rate(agentd_stream_delivery_lag_seconds_count[$__range])) - sum(rate(agentd_stream_delivery_lag_seconds_bucket{le=~\"1|1.0\"}[$__range]))) / clamp_min(sum(rate(agentd_stream_delivery_lag_seconds_count[$__range])), 1e-9)) / 0.01",
-          "legendFormat": "budget left"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit"
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "textMode": "value_and_name",
-        "colorMode": "value"
-      },
-      "description": "Good: live events sent within 1 s of commit."
-    },
-    {
-      "id": 8,
-      "type": "stat",
-      "title": "Scheduled fires (SLO 99%)",
-      "gridPos": {
-        "x": 12,
-        "y": 6,
-        "w": 6,
-        "h": 5
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "1 - ((sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[$__range])) + sum(rate(agentd_scheduler_fire_lag_seconds_count[$__range])) - sum(rate(agentd_scheduler_fire_lag_seconds_bucket{le=~\"60|60.0\"}[$__range]))) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[$__range])), 1e-9))",
-          "legendFormat": "SLI"
-        },
-        {
-          "refId": "B",
-          "expr": "1 - ((sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[$__range])) + sum(rate(agentd_scheduler_fire_lag_seconds_count[$__range])) - sum(rate(agentd_scheduler_fire_lag_seconds_bucket{le=~\"60|60.0\"}[$__range]))) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[$__range])), 1e-9)) / 0.01",
-          "legendFormat": "budget left"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit"
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "textMode": "value_and_name",
-        "colorMode": "value"
-      },
-      "description": "Good: fires that ran within 60 s of due."
-    },
-    {
-      "id": 9,
-      "type": "stat",
-      "title": "Webhooks delivered (SLO 99%)",
-      "gridPos": {
-        "x": 18,
-        "y": 6,
-        "w": 6,
-        "h": 5
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "1 - (sum(rate(agentd_webhook_deliveries_total{outcome=\"dropped\"}[$__range])) / clamp_min(sum(rate(agentd_webhook_deliveries_total[$__range])), 1e-9))",
-          "legendFormat": "SLI"
-        },
-        {
-          "refId": "B",
-          "expr": "1 - (sum(rate(agentd_webhook_deliveries_total{outcome=\"dropped\"}[$__range])) / clamp_min(sum(rate(agentd_webhook_deliveries_total[$__range])), 1e-9)) / 0.01",
-          "legendFormat": "budget left"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit"
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "textMode": "value_and_name",
-        "colorMode": "value"
-      },
-      "description": "Good: deliveries answered 2xx within 3 attempts."
-    },
-    {
-      "id": 10,
-      "type": "row",
-      "title": "Burn rate (1 = budget spent exactly over 4 weeks)",
-      "gridPos": {
-        "x": 0,
-        "y": 11,
-        "w": 24,
-        "h": 1
-      },
-      "collapsed": false,
-      "panels": []
-    },
-    {
-      "id": 11,
+      "id": 12,
       "type": "timeseries",
-      "title": "API availability: burn rate",
+      "title": "API availability: burn rate (1 spends the budget over 4 weeks)",
       "gridPos": {
-        "x": 0,
-        "y": 12,
-        "w": 12,
+        "x": 6,
+        "y": 30,
+        "w": 18,
         "h": 7
       },
       "datasource": {
@@ -444,73 +659,13 @@
       }
     },
     {
-      "id": 12,
-      "type": "timeseries",
-      "title": "API latency under 100 ms: burn rate",
-      "gridPos": {
-        "x": 12,
-        "y": 12,
-        "w": 12,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[5m])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.1\"}[5m]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[5m])), 1e-9)) / 0.1",
-          "legendFormat": "5m"
-        },
-        {
-          "refId": "B",
-          "expr": "((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[1h])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.1\"}[1h]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[1h])), 1e-9)) / 0.1",
-          "legendFormat": "1h"
-        },
-        {
-          "refId": "C",
-          "expr": "((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[6h])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.1\"}[6h]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[6h])), 1e-9)) / 0.1",
-          "legendFormat": "6h"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 6
-              },
-              {
-                "color": "red",
-                "value": 14.4
-              }
-            ]
-          },
-          "custom": {
-            "thresholdsStyle": {
-              "mode": "line"
-            }
-          }
-        },
-        "overrides": []
-      }
-    },
-    {
       "id": 13,
-      "type": "timeseries",
-      "title": "API latency under 500 ms: burn rate",
+      "type": "stat",
+      "title": "Agent turns (SLO 99%)",
       "gridPos": {
         "x": 0,
-        "y": 19,
-        "w": 12,
+        "y": 37,
+        "w": 6,
         "h": 7
       },
       "datasource": {
@@ -520,57 +675,40 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[5m])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.5\"}[5m]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[5m])), 1e-9)) / 0.01",
-          "legendFormat": "5m"
+          "expr": "1 - (sum(rate(agentd_loop_turns_total{stop_reason=\"retries_exhausted\"}[$__range])) / clamp_min(sum(rate(agentd_loop_turns_total[$__range])), 1e-9))",
+          "legendFormat": "SLI"
         },
         {
           "refId": "B",
-          "expr": "((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[1h])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.5\"}[1h]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[1h])), 1e-9)) / 0.01",
-          "legendFormat": "1h"
-        },
-        {
-          "refId": "C",
-          "expr": "((sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[6h])) - sum(rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\",le=\"0.5\"}[6h]))) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job=\"agentd\",http_route!~\".*/stream\"}[6h])), 1e-9)) / 0.01",
-          "legendFormat": "6h"
+          "expr": "1 - (sum(rate(agentd_loop_turns_total{stop_reason=\"retries_exhausted\"}[$__range])) / clamp_min(sum(rate(agentd_loop_turns_total[$__range])), 1e-9)) / 0.01",
+          "legendFormat": "budget left"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "none",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 6
-              },
-              {
-                "color": "red",
-                "value": 14.4
-              }
-            ]
-          },
-          "custom": {
-            "thresholdsStyle": {
-              "mode": "line"
-            }
-          }
+          "unit": "percentunit"
         },
         "overrides": []
-      }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value"
+      },
+      "description": "Good: turns that end end_turn, requires_action or budget_reached."
     },
     {
       "id": 14,
       "type": "timeseries",
-      "title": "Agent turns: burn rate",
+      "title": "Agent turns: burn rate (1 spends the budget over 4 weeks)",
       "gridPos": {
-        "x": 12,
-        "y": 19,
-        "w": 12,
+        "x": 6,
+        "y": 37,
+        "w": 18,
         "h": 7
       },
       "datasource": {
@@ -625,12 +763,12 @@
     },
     {
       "id": 15,
-      "type": "timeseries",
-      "title": "Step start within 5 s: burn rate",
+      "type": "stat",
+      "title": "Scheduled fires (SLO 99%)",
       "gridPos": {
         "x": 0,
-        "y": 26,
-        "w": 12,
+        "y": 44,
+        "w": 6,
         "h": 7
       },
       "datasource": {
@@ -640,57 +778,40 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "((sum(rate(agentd_loop_step_wait_seconds_count[5m])) - sum(rate(agentd_loop_step_wait_seconds_bucket{le=~\"5|5.0\"}[5m]))) / clamp_min(sum(rate(agentd_loop_step_wait_seconds_count[5m])), 1e-9)) / 0.01",
-          "legendFormat": "5m"
+          "expr": "1 - (sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[$__range])) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[$__range])), 1e-9))",
+          "legendFormat": "SLI"
         },
         {
           "refId": "B",
-          "expr": "((sum(rate(agentd_loop_step_wait_seconds_count[1h])) - sum(rate(agentd_loop_step_wait_seconds_bucket{le=~\"5|5.0\"}[1h]))) / clamp_min(sum(rate(agentd_loop_step_wait_seconds_count[1h])), 1e-9)) / 0.01",
-          "legendFormat": "1h"
-        },
-        {
-          "refId": "C",
-          "expr": "((sum(rate(agentd_loop_step_wait_seconds_count[6h])) - sum(rate(agentd_loop_step_wait_seconds_bucket{le=~\"5|5.0\"}[6h]))) / clamp_min(sum(rate(agentd_loop_step_wait_seconds_count[6h])), 1e-9)) / 0.01",
-          "legendFormat": "6h"
+          "expr": "1 - (sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[$__range])) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[$__range])), 1e-9)) / 0.01",
+          "legendFormat": "budget left"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "none",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 6
-              },
-              {
-                "color": "red",
-                "value": 14.4
-              }
-            ]
-          },
-          "custom": {
-            "thresholdsStyle": {
-              "mode": "line"
-            }
-          }
+          "unit": "percentunit"
         },
         "overrides": []
-      }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value"
+      },
+      "description": "Good: fires that ran or were skipped by policy, not dropped."
     },
     {
       "id": 16,
       "type": "timeseries",
-      "title": "Stream delivery within 1 s: burn rate",
+      "title": "Scheduled fires: burn rate (1 spends the budget over 4 weeks)",
       "gridPos": {
-        "x": 12,
-        "y": 26,
-        "w": 12,
+        "x": 6,
+        "y": 44,
+        "w": 18,
         "h": 7
       },
       "datasource": {
@@ -700,17 +821,17 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "((sum(rate(agentd_stream_delivery_lag_seconds_count[5m])) - sum(rate(agentd_stream_delivery_lag_seconds_bucket{le=~\"1|1.0\"}[5m]))) / clamp_min(sum(rate(agentd_stream_delivery_lag_seconds_count[5m])), 1e-9)) / 0.01",
+          "expr": "(sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[5m])) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[5m])), 1e-9)) / 0.01",
           "legendFormat": "5m"
         },
         {
           "refId": "B",
-          "expr": "((sum(rate(agentd_stream_delivery_lag_seconds_count[1h])) - sum(rate(agentd_stream_delivery_lag_seconds_bucket{le=~\"1|1.0\"}[1h]))) / clamp_min(sum(rate(agentd_stream_delivery_lag_seconds_count[1h])), 1e-9)) / 0.01",
+          "expr": "(sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[1h])) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[1h])), 1e-9)) / 0.01",
           "legendFormat": "1h"
         },
         {
           "refId": "C",
-          "expr": "((sum(rate(agentd_stream_delivery_lag_seconds_count[6h])) - sum(rate(agentd_stream_delivery_lag_seconds_bucket{le=~\"1|1.0\"}[6h]))) / clamp_min(sum(rate(agentd_stream_delivery_lag_seconds_count[6h])), 1e-9)) / 0.01",
+          "expr": "(sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[6h])) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[6h])), 1e-9)) / 0.01",
           "legendFormat": "6h"
         }
       ],
@@ -745,12 +866,12 @@
     },
     {
       "id": 17,
-      "type": "timeseries",
-      "title": "Scheduled fires: burn rate",
+      "type": "stat",
+      "title": "Webhooks delivered (SLO 99%)",
       "gridPos": {
         "x": 0,
-        "y": 33,
-        "w": 12,
+        "y": 51,
+        "w": 6,
         "h": 7
       },
       "datasource": {
@@ -760,57 +881,40 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "((sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[5m])) + sum(rate(agentd_scheduler_fire_lag_seconds_count[5m])) - sum(rate(agentd_scheduler_fire_lag_seconds_bucket{le=~\"60|60.0\"}[5m]))) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[5m])), 1e-9)) / 0.01",
-          "legendFormat": "5m"
+          "expr": "1 - (sum(rate(agentd_webhook_deliveries_total{outcome=\"dropped\"}[$__range])) / clamp_min(sum(rate(agentd_webhook_deliveries_total[$__range])), 1e-9))",
+          "legendFormat": "SLI"
         },
         {
           "refId": "B",
-          "expr": "((sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[1h])) + sum(rate(agentd_scheduler_fire_lag_seconds_count[1h])) - sum(rate(agentd_scheduler_fire_lag_seconds_bucket{le=~\"60|60.0\"}[1h]))) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[1h])), 1e-9)) / 0.01",
-          "legendFormat": "1h"
-        },
-        {
-          "refId": "C",
-          "expr": "((sum(rate(agentd_scheduler_fires_total{outcome=\"dropped\"}[6h])) + sum(rate(agentd_scheduler_fire_lag_seconds_count[6h])) - sum(rate(agentd_scheduler_fire_lag_seconds_bucket{le=~\"60|60.0\"}[6h]))) / clamp_min(sum(rate(agentd_scheduler_fires_total{outcome=~\"ran|skipped|dropped\"}[6h])), 1e-9)) / 0.01",
-          "legendFormat": "6h"
+          "expr": "1 - (sum(rate(agentd_webhook_deliveries_total{outcome=\"dropped\"}[$__range])) / clamp_min(sum(rate(agentd_webhook_deliveries_total[$__range])), 1e-9)) / 0.01",
+          "legendFormat": "budget left"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "none",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 6
-              },
-              {
-                "color": "red",
-                "value": 14.4
-              }
-            ]
-          },
-          "custom": {
-            "thresholdsStyle": {
-              "mode": "line"
-            }
-          }
+          "unit": "percentunit"
         },
         "overrides": []
-      }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value"
+      },
+      "description": "Good: deliveries answered 2xx within 3 attempts."
     },
     {
       "id": 18,
       "type": "timeseries",
-      "title": "Webhooks delivered: burn rate",
+      "title": "Webhooks delivered: burn rate (1 spends the budget over 4 weeks)",
       "gridPos": {
-        "x": 12,
-        "y": 33,
-        "w": 12,
+        "x": 6,
+        "y": 51,
+        "w": 18,
         "h": 7
       },
       "datasource": {
@@ -866,10 +970,10 @@
     {
       "id": 19,
       "type": "row",
-      "title": "Operations (from spans)",
+      "title": "Operations by area (from spans)",
       "gridPos": {
         "x": 0,
-        "y": 40,
+        "y": 58,
         "w": 24,
         "h": 1
       },
@@ -879,11 +983,11 @@
     {
       "id": 20,
       "type": "timeseries",
-      "title": "Operations per second by area",
+      "title": "Operations per second",
       "gridPos": {
         "x": 0,
-        "y": 41,
-        "w": 8,
+        "y": 59,
+        "w": 12,
         "h": 8
       },
       "datasource": {
@@ -907,11 +1011,11 @@
     {
       "id": 21,
       "type": "timeseries",
-      "title": "Error ratio by area",
+      "title": "Error ratio",
       "gridPos": {
-        "x": 8,
-        "y": 41,
-        "w": 8,
+        "x": 12,
+        "y": 59,
+        "w": 12,
         "h": 8
       },
       "datasource": {
@@ -935,10 +1039,10 @@
     {
       "id": 22,
       "type": "timeseries",
-      "title": "p95 duration by area",
+      "title": "p50 duration",
       "gridPos": {
-        "x": 16,
-        "y": 41,
+        "x": 0,
+        "y": 67,
         "w": 8,
         "h": 8
       },
@@ -949,7 +1053,63 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (agentd_area, le) (rate(agentd_operation_duration_seconds_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le, agentd_area) (rate(agentd_operation_duration_seconds_bucket{}[$__rate_interval])))",
+          "legendFormat": "{{agentd_area}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "p95 duration",
+      "gridPos": {
+        "x": 8,
+        "y": 67,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, agentd_area) (rate(agentd_operation_duration_seconds_bucket{}[$__rate_interval])))",
+          "legendFormat": "{{agentd_area}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 24,
+      "type": "timeseries",
+      "title": "p99 duration",
+      "gridPos": {
+        "x": 16,
+        "y": 67,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.99, sum by (le, agentd_area) (rate(agentd_operation_duration_seconds_bucket{}[$__rate_interval])))",
           "legendFormat": "{{agentd_area}}"
         }
       ],
