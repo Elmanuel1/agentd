@@ -1,0 +1,112 @@
+name: Release images
+
+# On a version tag (v*): agentd's image and its migrations image for linux/amd64 and linux/arm64, each architecture
+# built natively on its own runner and joined into one multi-architecture image, published to GitHub's container
+# registry with this run's own token, with build provenance and an SBOM attached, and signed keylessly with Sigstore
+# (cosign) through this workflow's OIDC identity. The workflow holds no cloud credential: a deployer pins an image by
+# digest and checks its signature (see docs/release-images.md).
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - name: agentd
+            dockerfile: docker/Dockerfile
+          - name: agentd-migrations
+            dockerfile: deploy/migrations.Dockerfile
+        platform:
+          - os: linux/amd64
+            runner: ubuntu-24.04
+          - os: linux/arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Image name
+        env:
+          IMAGE: ${{ matrix.image.name }}
+        run: echo "REPOSITORY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$IMAGE" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Pushed by digest only; the join job below tags the multi-architecture image.
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.image.dockerfile }}
+          platforms: ${{ matrix.platform.os }}
+          outputs: type=image,name=${{ env.REPOSITORY }},push-by-digest=true,name-canonical=true,push=true
+          provenance: mode=max
+          sbom: true
+      - name: Keep the digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: mkdir -p digests && touch "digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digests-${{ matrix.image.name }}-${{ strategy.job-index }}
+          path: digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      # The OIDC token Sigstore's keyless signing binds to this workflow and tag.
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [agentd, agentd-migrations]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digests-${{ matrix.image }}-*
+          merge-multiple: true
+          path: digests
+      - name: Image name
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: echo "REPOSITORY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$IMAGE" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Join, tag and sign
+        working-directory: digests
+        run: |
+          sources=()
+          for digest in *; do sources+=("$REPOSITORY@sha256:$digest"); done
+          docker buildx imagetools create -t "$REPOSITORY:$GITHUB_REF_NAME" "${sources[@]}"
+          digest=$(docker buildx imagetools inspect "$REPOSITORY:$GITHUB_REF_NAME" --format '{{json .Manifest}}' | jq -r .digest)
+          test -n "$digest"
+          cosign sign --yes "$REPOSITORY@$digest"
+          echo "\`$REPOSITORY:$GITHUB_REF_NAME\` = \`$REPOSITORY@$digest\`" >> "$GITHUB_STEP_SUMMARY"
