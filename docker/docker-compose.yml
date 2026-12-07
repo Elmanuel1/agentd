@@ -153,7 +153,7 @@ services:
   # debezium/application.properties, from the WAL into Kafka. One instance:
   # a second could not take the replication slot.
   debezium:
-    image: quay.io/debezium/server:3.3.1.Final
+    image: quay.io/debezium/server:3.5.2.Final
     environment:
       DEBEZIUM_SOURCE_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       DEBEZIUM_SOURCE_OFFSET_STORAGE_JDBC_CONNECTION_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}

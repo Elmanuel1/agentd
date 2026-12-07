@@ -128,6 +128,15 @@ impl Follow {
                 },
             };
             let Some(notice) = notice else { break };
+            match &notice {
+                Notice::Appended { epoch, entries, .. } => {
+                    let numbers: Vec<u64> = entries.iter().map(|e| e.n).collect();
+                    tracing::debug!(session = %self.id, at = ?self.at, %epoch, ?numbers, "sessions: a tail heard entries");
+                }
+                Notice::Missed(of) => {
+                    tracing::debug!(session = %self.id, ?of, "sessions: a tail may have missed entries")
+                }
+            }
             next = match notice {
                 Notice::Appended { epoch, entries, .. } => self.appended(&epoch, &entries).await,
                 Notice::Missed(_) => self.caught_up().await,

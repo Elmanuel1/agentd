@@ -142,6 +142,9 @@ impl ValkeyChanges {
         if entries.is_empty() {
             entries = self.read(conn, stream).await?;
         }
+        if !entries.is_empty() {
+            tracing::debug!(%stream, entries = entries.len(), "changes: an ordered pass took entries");
+        }
         for entry in entries {
             if !handler.consume(&entry).await {
                 tokio::time::sleep(BACKOFF).await;
