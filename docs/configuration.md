@@ -739,8 +739,11 @@ In production:
   writes the table, and compose and CI leave it out of the publication.
 - **Debezium Server** runs as exactly one instance (`quay.io/debezium/server`,
   the version compose pins), restarted when it stops; a second instance
-  cannot take the slot. Its connections come from the environment:
-  `DEBEZIUM_SOURCE_DATABASE_HOSTNAME`, `_PORT`, `_DBNAME`, `_USER`,
+  cannot take the slot. With the Redis sink in cluster mode it must be
+  3.5.2 or later: earlier releases never close the pipeline a batch to one
+  slot opens, so each such batch keeps a pooled connection, and once the pool
+  is empty the sink stops writing without an error. Its connections come
+  from the environment: `DEBEZIUM_SOURCE_DATABASE_HOSTNAME`, `_PORT`, `_DBNAME`, `_USER`,
   `_PASSWORD` and `_SSLMODE` (`require`); the offsets' JDBC URL, user and
   password in `DEBEZIUM_SOURCE_OFFSET_STORAGE_JDBC_CONNECTION_URL`, `_USER`
   and `_PASSWORD`; and the Kafka sink's
