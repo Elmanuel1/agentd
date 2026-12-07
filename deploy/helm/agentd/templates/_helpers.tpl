@@ -15,8 +15,7 @@ seccompProfile:
   type: RuntimeDefault
 {{- end -}}
 
-{{- /* PGUSER and PGPASSWORD from the Secret a login names: `database` for agentd, `migrations.database` for the
-migrations. */ -}}
+{{- /* PGUSER and PGPASSWORD from the Secret `database` names. */ -}}
 {{- define "agentd.databaseCredentials" -}}
 - name: PGUSER
   valueFrom:
@@ -58,15 +57,6 @@ alone, and agentd signs an RDS IAM token for it on each connection. */ -}}
   value: "host={{ $db.host }} port={{ $db.port }} dbname={{ $db.name }} {{ $login }} sslmode={{ $db.sslMode }}{{ if $db.caBundle.configMapName }} sslrootcert={{ include "agentd.databaseCaPath" . }}{{ end }}"
 {{- end -}}
 
-{{- /* Flyway's JDBC URL with the same TLS: the CA bundle when one is mounted, else Java's own trust store for the
-verify modes, as agentd uses the operating system's roots. */ -}}
-{{- define "agentd.flywayUrl" -}}
-jdbc:postgresql://{{ .Values.database.host }}:{{ .Values.database.port }}/{{ .Values.database.name }}?sslmode={{ .Values.database.sslMode }}
-{{- if .Values.database.caBundle.configMapName }}&sslrootcert={{ include "agentd.databaseCaPath" . }}
-{{- else if hasPrefix "verify-" .Values.database.sslMode }}&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory
-{{- end }}
-{{- end -}}
-
 {{- /* The CA bundle's volume and mount, for a pod spec and its container. */ -}}
 {{- define "agentd.databaseCaVolume" -}}
 {{- with .Values.database.caBundle.configMapName }}
@@ -84,7 +74,7 @@ jdbc:postgresql://{{ .Values.database.host }}:{{ .Values.database.port }}/{{ .Va
 {{- end }}
 {{- end -}}
 
-{{- /* The pod-level security settings every agentd pod and the migrations share. */ -}}
+{{- /* The pod-level security settings every agentd pod shares. */ -}}
 {{- define "agentd.podSecurityContext" -}}
 runAsUser: 10001
 runAsGroup: 10001
@@ -94,8 +84,8 @@ seccompProfile:
   type: RuntimeDefault
 {{- end -}}
 
-{{- /* Where a pod runs: each setting from the role (or the migrations) when it has the key, even set empty to
-clear it, else the chart-wide value. */ -}}
+{{- /* Where a pod runs: each setting from the role when it has the key, even set empty to clear it, else the
+chart-wide value. */ -}}
 {{- define "agentd.scheduling" -}}
 {{- range $key := list "nodeSelector" "tolerations" "affinity" "topologySpreadConstraints" "priorityClassName" }}
 {{- $value := ternary (index $.spec $key) (index $.Values $key) (hasKey $.spec $key) }}

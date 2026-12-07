@@ -9,29 +9,12 @@ image:
   digest: ""
   pullPolicy: IfNotPresent
 
-# Flyway 11 with crates/adapters/store-postgres/migrations (deploy/migrations.Dockerfile), run as a hook Job
-# before each install and upgrade rolls agentd out.
-migrations:
-  image:
-    repository: agentd-migrations
-    tag: dev
-    digest: ""
-    pullPolicy: IfNotPresent
-  serviceAccount:
-    annotations: {}
-  # The migrations' own login, a user that may change the schema, from a Secret made before the install. With no
-  # `secretName` they use `database.secretName`; with `database.auth: aws_iam` it is required.
-  database:
-    secretName: ""
-    userKey: username
-    passwordKey: password
-  resources:
-    requests: { cpu: 100m, memory: 256Mi }
-    limits: { memory: 512Mi }
+# agentd's schema is not part of the chart: apply the release's SQL migrations (agentd-migrations-<tag>.tar.gz,
+# docs/releases.md) with your own tool before each install and upgrade.
 
 # One Deployment per role (AGENTD_ROLE). The Service sends traffic to `api` only: a `loop` replica answers 404.
-# Each role and the migrations run as their own ServiceAccount (`<release>-<role>`, `<release>-migrations`), whose
-# annotations bind a cloud role, for example `eks.amazonaws.com/role-arn` for IRSA.
+# Each role runs as its own ServiceAccount (`<release>-<role>`), whose annotations bind a cloud role, for example
+# `eks.amazonaws.com/role-arn` for IRSA.
 roles:
   api:
     replicas: 2
@@ -62,7 +45,7 @@ database:
   port: 5432
   name: agentd
   # libpq's sslmode: verify-full (TLS, checking the certificate's chain and host name), verify-ca, require,
-  # prefer or disable. agentd and the migrations honour it.
+  # prefer or disable.
   sslMode: verify-full
   # The CA bundle that signs the server's certificate (for RDS, AWS's regional bundle), from a ConfigMap made
   # before the install. Unset, the server's certificate is checked against the operating system's roots.
@@ -89,13 +72,12 @@ envFromSecrets:
   - name: agentd-model
     optional: true
 
-# Labels and annotations on every pod (the migrations' pod takes the annotations), merged under each role's own
+# Labels and annotations on every pod, merged under each role's own
 # `podLabels` and `podAnnotations`, for example an autoscaler's do-not-disrupt annotation.
 podLabels: {}
 podAnnotations: {}
 
-# Where pods run, for every role and the migrations; a role (`roles.api.nodeSelector`, ...) or `migrations`
-# setting its own replaces the value here. For example, spot capacity for one node pool:
+# Where pods run, for every role; a role (`roles.api.nodeSelector`, ...) setting its own replaces the value here. For example, spot capacity for one node pool:
 #   nodeSelector: { node-pool: agentd, capacity-type: spot }
 #   tolerations: [{ key: spot, operator: Exists, effect: NoSchedule }]
 nodeSelector: {}
