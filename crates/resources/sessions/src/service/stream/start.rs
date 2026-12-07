@@ -31,6 +31,7 @@ pub(super) async fn start(mut follow: Follow, inbox: mpsc::Receiver<Notice>, rea
     };
     match started {
         Ok((mark, end)) => {
+            tracing::debug!(session = %id, ?mark, ended = end.is_some(), "sessions: a tail started");
             ready.send_replace(Some(Ok(())));
             follow.run(inbox, mark, end.unwrap_or(Next::Go)).await;
         }

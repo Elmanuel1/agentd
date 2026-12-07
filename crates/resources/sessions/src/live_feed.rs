@@ -56,6 +56,7 @@ impl NativeChangeHandler for LiveEvents {
             return Ok(());
         }
         let committed_at = change.position.as_ref().map_or_else(Timestamp::now, |p| p.committed_at);
+        tracing::debug!(session = %id, event = event.id.as_str(), "sessions: the change feed appends an event to its live stream");
         self.0.append(&ws, &id, &[LiveItem::Event { event: Box::new(event), committed_at }]).await
     }
 }
@@ -85,6 +86,7 @@ impl NativeChangeHandler for LiveEnds {
             tracing::error!(table = "sessions", "sessions: a change names no session; passed over");
             return Ok(());
         };
+        tracing::debug!(session = %id, ?item, "sessions: the change feed appends an end to its live stream");
         self.0.append(&ws, &id, &[item]).await
     }
 }
