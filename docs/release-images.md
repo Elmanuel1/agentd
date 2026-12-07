@@ -36,3 +36,7 @@ Tag a commit on `main` and push the tag:
 ```bash
 git tag v0.1.0 <commit> && git push origin v0.1.0
 ```
+
+GitHub's container registry makes a package private when it is first pushed, and the workflow's token cannot change
+that. After the first release, set `agentd` and `agentd-migrations` to public once, in each package's settings
+(Package settings, Danger Zone, Change visibility). Later releases keep that visibility.
