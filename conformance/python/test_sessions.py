@@ -36,7 +36,7 @@ def test_the_stream_names_every_event_and_ends_with_session_deleted(client, setu
         for event in client.beta.sessions.events.stream(session.id):
             seen.append(event.type)
 
-    reader = threading.Thread(target=read)
+    reader = threading.Thread(target=read, daemon=True)
     reader.start()
     time.sleep(0.5)
     client.beta.sessions.events.send(session.id, events=[{"type": "user.message", "content": [{"type": "text", "text": "hi"}]}])
