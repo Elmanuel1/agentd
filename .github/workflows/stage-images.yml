@@ -1,8 +1,8 @@
 name: Stage images
 
-# On each merge to main: agentd's image and its migrations image, built for arm64 and pushed to Stage ECR, where the
-# stage cluster config pins them by the digests this run prints. A pull request that changes this workflow or either
-# Dockerfile builds both and pushes nothing.
+# On each merge to main: agentd's image and its migrations image, built for arm64 and pushed to ECR in Tosspaper's
+# stage account (318724431231, us-west-2), where the stage cluster config pins them by the digests this run prints. A
+# pull request that changes this workflow or either Dockerfile builds both and pushes nothing.
 on:
   push:
     branches: [main]
@@ -43,7 +43,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-      # The OIDC token agentd-push-agentd trusts, for main only.
+      # The OIDC token tosspaper-stage-agentd-image-push trusts, for main only.
       id-token: write
     strategy:
       fail-fast: false
@@ -54,7 +54,7 @@ jobs:
           - repository: agentd-migrations
             dockerfile: deploy/migrations.Dockerfile
     env:
-      REGISTRY: 838736784577.dkr.ecr.us-east-2.amazonaws.com
+      REGISTRY: 318724431231.dkr.ecr.us-west-2.amazonaws.com
       REPOSITORY: ${{ matrix.repository }}
       DOCKERFILE: ${{ matrix.dockerfile }}
     steps:
@@ -63,9 +63,9 @@ jobs:
           persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
-          role-to-assume: arn:aws:iam::838736784577:role/agentd/agentd-push-agentd
+          role-to-assume: arn:aws:iam::318724431231:role/tosspaper-stage-agentd-image-push
           role-session-name: agentd-images-${{ github.run_id }}
-          aws-region: us-east-2
+          aws-region: us-west-2
       - name: Sign in to ECR
         run: aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
       # ECR tags are immutable, so each attempt gets its own tag; the cluster pins the digest, not the tag.
