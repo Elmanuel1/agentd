@@ -34,7 +34,7 @@ yourself.
    ```
 
 3. Apply `migrations/V*.sql` in version order with your tool, as a login that owns agentd's schema. The files follow
-   Flyway's naming (`V<version>__<description>.sql`); `deploy/migrations.Dockerfile` builds a Flyway image from them.
+   Flyway's naming (`V<version>__<description>.sql`).
 
 4. Run the image, pinned by digest, never by tag.
 
