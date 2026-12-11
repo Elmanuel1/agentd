@@ -23,6 +23,7 @@ impl Watch {
     /// Resolve with the interrupts the client sent once there is one; until
     /// then, pend. The log is read first, for an interrupt sent before the
     /// watch subscribed, and again on each signal or missed signal.
+    #[tracing::instrument(skip_all, name = "engine.worker::watch::interrupted")]
     pub(super) async fn interrupted(&mut self) -> Vec<EventId> {
         let mut heard = false;
         loop {

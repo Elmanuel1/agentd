@@ -27,6 +27,7 @@ pub struct Called {
 }
 
 /// Open the session: `rpc` comes back holding the server's session id.
+#[tracing::instrument(skip_all, name = "engine.mcp::server::initialize", err(Debug, level = "debug"))]
 pub async fn initialize(rpc: &mut Rpc) -> Result<(), Failure> {
     rpc.session = None;
     let answer = rpc.request("initialize", initialize_params(CLIENT)).await?;
@@ -37,6 +38,7 @@ pub async fn initialize(rpc: &mut Rpc) -> Result<(), Failure> {
 }
 
 /// Every tool the server lists, across its pages.
+#[tracing::instrument(skip_all, name = "engine.mcp::server::list", err(Debug, level = "debug"))]
 pub async fn list(rpc: &mut Rpc) -> Result<Vec<Value>, Failure> {
     let mut tools = Vec::new();
     let mut cursor: Option<String> = None;
@@ -56,6 +58,7 @@ pub async fn list(rpc: &mut Rpc) -> Result<Vec<Value>, Failure> {
 
 /// Call `name` with `input`. A JSON-RPC error is the tool's error, not the
 /// connection's.
+#[tracing::instrument(skip_all, name = "engine.mcp::server::call", err(Debug, level = "debug"))]
 pub async fn call(rpc: &mut Rpc, name: &str, input: &Value) -> Result<Called, Failure> {
     let answer = rpc.request("tools/call", json!({"name": name, "arguments": input})).await?;
     let list_changed = answer.list_changed;

@@ -13,6 +13,11 @@ use shared::ports::changes::{Change, ChangeOp, NativeChangeHandler, Source};
 use shared::ports::{ScheduleChange, SchedulerError, SchedulerPort};
 
 /// Record `changes`, in order, in the transaction on `c`.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::schedules::outbox::record",
+    err(Debug, level = "debug")
+)]
 pub(crate) async fn record(
     c: &mut AsyncPgConnection,
     changes: &[ScheduleChange],
@@ -82,6 +87,11 @@ impl NativeChangeHandler for ScheduleOutbox {
     /// A change that never decodes, or that the sink refuses as invalid, is
     /// passed over, so it cannot hold back the ones after it; a sink that is
     /// unavailable is retried.
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::schedules::outbox::handle",
+        err(Debug, level = "debug")
+    )]
     async fn handle(&self, change: &Change) -> Result<(), BackendError> {
         let Some(row) = change.after.as_ref().filter(|_| change.op == ChangeOp::Insert) else {
             return Ok(());

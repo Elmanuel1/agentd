@@ -33,6 +33,7 @@ pub(super) fn router() -> Router {
         .route("/v1/memory_stores/{id}/memory_versions/{vid}/redact", post(redact_version))
 }
 
+#[tracing::instrument(skip_all, name = "memory.routes::versions::list_versions", err(Debug, level = "debug"))]
 async fn list_versions(
     Extension(svc): Extension<Arc<MemoriesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -61,6 +62,7 @@ async fn list_versions(
     Ok(Json(Page::from_fetched(versions, &page)).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "memory.routes::versions::get_version", err(Debug, level = "debug"))]
 async fn get_version(
     Extension(svc): Extension<Arc<MemoriesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -69,6 +71,11 @@ async fn get_version(
     Ok(Json(svc.get_version(&ctx, &id, &vid).await?).into_response())
 }
 
+#[tracing::instrument(
+    skip_all,
+    name = "memory.routes::versions::redact_version",
+    err(Debug, level = "debug")
+)]
 async fn redact_version(
     Extension(svc): Extension<Arc<MemoriesService>>,
     Extension(ctx): Extension<AuthContext>,

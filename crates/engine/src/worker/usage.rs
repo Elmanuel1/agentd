@@ -79,6 +79,7 @@ pub(super) fn final_text(r: &ModelResponse) -> String {
 
 impl Loop {
     /// The session's calls added up, every thread's.
+    #[tracing::instrument(skip_all, name = "engine.worker::usage::calls", err(Debug, level = "debug"))]
     pub(super) async fn calls(&self, claim: &Claim) -> Result<Calls, BackendError> {
         let calls = self.stores.log.calls(&claim.workspace, &claim.session, KEPT).await;
         calls.map_err(BackendError::new)
@@ -87,6 +88,7 @@ impl Loop {
     /// The account-wide budget lets `claim`'s step call `provider` now (M-4);
     /// otherwise the step is deferred, to the next minute or, with the budget
     /// unreadable, for a second.
+    #[tracing::instrument(skip_all, name = "engine.worker::usage::admitted", err(Debug, level = "debug"))]
     pub(super) async fn admitted(&self, claim: &Claim, provider: &str) -> Result<bool, BackendError> {
         let wait = match self.models.budget.admit(provider).await {
             Ok(Admit::Yes) => return Ok(true),

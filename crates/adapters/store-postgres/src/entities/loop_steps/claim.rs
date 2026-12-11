@@ -13,6 +13,11 @@ use super::rows::{Claimed, Counts, Due, Flag};
 use crate::{PgBackend, diesel_be, pool_be};
 
 /// The oldest due step, held by `owner`; see `Steps::claim`.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::loop_steps::claim::claim",
+    err(Debug, level = "debug")
+)]
 pub(super) async fn claim(
     backend: &PgBackend,
     owner: &str,

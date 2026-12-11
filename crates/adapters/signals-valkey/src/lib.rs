@@ -53,12 +53,13 @@ impl ValkeySignals {
     pub fn connect(valkey: &Valkey) -> Result<Self, RedisError> {
         let publisher = valkey.shared()?;
         let received = broadcast::channel(CAPACITY).0;
-        tokio::spawn(subscribe(valkey.clone(), received.clone()));
+        shared::task::detach(subscribe(valkey.clone(), received.clone()));
         Ok(Self { publisher, received })
     }
 }
 
 impl NativeSignals for ValkeySignals {
+    #[tracing::instrument(skip_all, name = "signals.valkey.publish", err(Debug, level = "debug"))]
     async fn publish(&self, signal: &Signal) -> Result<(), BackendError> {
         let payload = format!("{} {}", signal.workspace.as_str(), signal.session);
         let published = tokio::time::timeout(PUBLISH_WAIT, async {

@@ -53,6 +53,7 @@ fn block(params: &HashMap<String, String>) -> Result<Duration, RouteError> {
     }
 }
 
+#[tracing::instrument(skip_all, name = "work.routes::list", err(Debug, level = "debug"))]
 async fn list(
     Extension(svc): Extension<Arc<WorkService>>,
     Extension(caller): Extension<WorkCaller>,
@@ -63,6 +64,7 @@ async fn list(
     Ok(Json(svc.list(&caller, &env, &page).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "work.routes::poll", err(Debug, level = "debug"))]
 async fn poll(
     Extension(svc): Extension<Arc<WorkService>>,
     Extension(caller): Extension<WorkCaller>,
@@ -75,6 +77,7 @@ async fn poll(
     Ok(Json(svc.poll(&caller, block(&params)?, reclaim(&params)?).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "work.routes::stats", err(Debug, level = "debug"))]
 async fn stats(
     Extension(svc): Extension<Arc<WorkService>>,
     Extension(caller): Extension<WorkCaller>,
@@ -83,6 +86,7 @@ async fn stats(
     Ok(Json(svc.stats(&caller, &env).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "work.routes::retrieve", err(Debug, level = "debug"))]
 async fn retrieve(
     Extension(svc): Extension<Arc<WorkService>>,
     Extension(caller): Extension<WorkCaller>,
@@ -98,6 +102,7 @@ struct UpdateBody {
     metadata: BTreeMap<String, Option<String>>,
 }
 
+#[tracing::instrument(skip_all, name = "work.routes::update", err(Debug, level = "debug"))]
 async fn update(
     Extension(svc): Extension<Arc<WorkService>>,
     Extension(caller): Extension<WorkCaller>,
@@ -107,6 +112,7 @@ async fn update(
     Ok(Json(svc.update(&caller, &env, &id, body.metadata).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "work.routes::ack", err(Debug, level = "debug"))]
 async fn ack(
     Extension(svc): Extension<Arc<WorkService>>,
     Extension(caller): Extension<WorkCaller>,
@@ -115,6 +121,7 @@ async fn ack(
     Ok(Json(svc.ack(&caller, &env, &id).await?).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "work.routes::heartbeat", err(Debug, level = "debug"))]
 async fn heartbeat(
     Extension(svc): Extension<Arc<WorkService>>,
     Extension(caller): Extension<WorkCaller>,
@@ -141,6 +148,7 @@ struct StopBody {
     force: bool,
 }
 
+#[tracing::instrument(skip_all, name = "work.routes::stop", err(Debug, level = "debug"))]
 async fn stop(
     Extension(svc): Extension<Arc<WorkService>>,
     Extension(caller): Extension<WorkCaller>,

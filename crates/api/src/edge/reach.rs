@@ -136,6 +136,7 @@ impl<T: NativeSessionGrants> SessionGrants for T {
 /// Whether `session`'s grants cover a skill or memory route; other routes
 /// need nothing from the session. A skill or store it does not grant does not
 /// exist for its token; a write to a store it attaches `read_only` is a 403.
+#[tracing::instrument(skip_all, name = "api.edge::reach::granted", err(Debug, level = "debug"))]
 pub(super) async fn granted(
     method: &Method,
     path: &str,

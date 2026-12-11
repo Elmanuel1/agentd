@@ -9,6 +9,7 @@ use shared::{BackendError, WorkspaceId};
 
 /// The text of each rubric file the outcomes in `log` name, by file id; a
 /// file deleted since reads as an empty rubric.
+#[tracing::instrument(skip_all, name = "engine.worker::rubrics::read", err(Debug, level = "debug"))]
 pub(super) async fn read(
     files: &FilesService,
     ws: &WorkspaceId,

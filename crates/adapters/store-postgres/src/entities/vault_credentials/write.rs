@@ -22,6 +22,11 @@ use crate::{diesel_be, parse_doc, pool_be, to_doc};
 
 #[async_trait]
 impl CredentialWrites for PgVaultsStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_credentials::write::insert_credential",
+        err(Debug, level = "debug")
+    )]
     async fn insert_credential(
         &self,
         ws: &WorkspaceId,
@@ -73,6 +78,11 @@ impl CredentialWrites for PgVaultsStore {
         inserted
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_credentials::write::archive_credential",
+        err(Debug, level = "debug")
+    )]
     async fn archive_credential(
         &self,
         ws: &WorkspaceId,
@@ -131,6 +141,11 @@ impl CredentialWrites for PgVaultsStore {
         Err(exists.map_or(StoreError::CredentialNotFound, |_| StoreError::CredentialArchived))
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_credentials::write::delete_credential",
+        err(Debug, level = "debug")
+    )]
     async fn delete_credential(
         &self,
         ws: &WorkspaceId,
@@ -164,6 +179,11 @@ impl CredentialWrites for PgVaultsStore {
         Ok(StoredCredential { wire, auth: None })
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_credentials::write::insert_deliveries",
+        err(Debug, level = "debug")
+    )]
     async fn insert_deliveries(&self, deliveries: &[Delivery]) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         crate::entities::webhook_deliveries::insert_deliveries(&mut conn, deliveries).await.map_err(diesel_be)

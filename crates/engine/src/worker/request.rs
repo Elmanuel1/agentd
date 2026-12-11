@@ -16,6 +16,7 @@ use crate::turn::prompt::{SkillInfo, system_prompt};
 
 impl Loop {
     /// The request `thread` sends with `messages`, and the tools it offers.
+    #[tracing::instrument(skip_all, name = "engine.worker::request::request")]
     pub(super) async fn request(
         &self,
         ws: &WorkspaceId,
@@ -62,6 +63,7 @@ impl Loop {
     /// The skills `agent` names, as its prompt lists them; one that cannot be
     /// read (deleted since, or an Anthropic skill agentd does not have) is
     /// left out.
+    #[tracing::instrument(skip_all, name = "engine.worker::request::skills")]
     async fn skills(&self, ws: &WorkspaceId, agent: &AgentSnapshot) -> Vec<SkillInfo> {
         let refs: Vec<(&str, &str)> = agent
             .config

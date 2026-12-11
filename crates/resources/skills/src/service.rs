@@ -31,6 +31,7 @@ impl SkillsService {
 
     /// `POST /v1/skills`: a custom skill and its first version. The label is
     /// `display_name` when sent, else the frontmatter `name` (live skills/02).
+    #[tracing::instrument(skip_all, name = "skills.service::create", err(Debug, level = "debug"))]
     pub async fn create(
         &self,
         ctx: &AuthContext,
@@ -61,6 +62,7 @@ impl SkillsService {
 
     /// `GET /v1/skills/{id}`. Live (skills/44, 45): an unknown or malformed id
     /// is ``Skill not found: <id>``.
+    #[tracing::instrument(skip_all, name = "skills.service::get", err(Debug, level = "debug"))]
     pub async fn get(&self, ctx: &AuthContext, raw_id: &str) -> Result<Skill, ApiError> {
         let id = SkillId::parse(raw_id).map_err(|_| map_store(StoreError::SkillNotFound, raw_id, ""))?;
         self.store.get(&ctx.workspace, &id).await.map_err(|e| map_store(e, raw_id, ""))
@@ -68,6 +70,7 @@ impl SkillsService {
 
     /// `GET /v1/skills`. agentd has no Anthropic prebuilt skills, so
     /// `source=anthropic` is an empty list.
+    #[tracing::instrument(skip_all, name = "skills.service::list", err(Debug, level = "debug"))]
     pub async fn list(
         &self,
         ctx: &AuthContext,
@@ -81,6 +84,7 @@ impl SkillsService {
     }
 
     /// `DELETE /v1/skills/{id}`: the skill and every version (live skills/29).
+    #[tracing::instrument(skip_all, name = "skills.service::delete", err(Debug, level = "debug"))]
     pub async fn delete(&self, ctx: &AuthContext, raw_id: &str) -> Result<(), ApiError> {
         let skill = self.get(ctx, raw_id).await?;
         self.store.delete_skill(&ctx.workspace, &skill.id).await.map_err(|e| map_store(e, raw_id, ""))

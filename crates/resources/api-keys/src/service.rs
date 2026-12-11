@@ -52,6 +52,7 @@ pub(crate) fn mint(
 
 /// The unrevoked key `key` is, under any pepper of `peppers`. A key found
 /// under an older pepper is stored under the current one from then on.
+#[tracing::instrument(skip_all, name = "api.keys.service::find", err(Debug, level = "debug"))]
 pub(crate) async fn find<K: Keyed + Send, S: KeyDigests<K> + ?Sized>(
     store: &S,
     peppers: &PepperRing,
@@ -76,6 +77,7 @@ impl ApiKeysService {
 
     /// A new key for `org` and `workspace`, both in the id charset. The key is
     /// in the return value only: it is not stored and cannot be read again.
+    #[tracing::instrument(skip_all, name = "api.keys.service::create", err(Debug, level = "debug"))]
     pub async fn create(
         &self,
         org: &str,
@@ -97,11 +99,13 @@ impl ApiKeysService {
     }
 
     /// Every key, revoked ones included.
+    #[tracing::instrument(skip_all, name = "api.keys.service::list", err(Debug, level = "debug"))]
     pub async fn list(&self) -> Result<Vec<ApiKey>, KeyError> {
         self.store.list().await.map_err(key_error)
     }
 
     /// Revoke `id`; `false` when no active key has it.
+    #[tracing::instrument(skip_all, name = "api.keys.service::revoke", err(Debug, level = "debug"))]
     pub async fn revoke(&self, id: &str) -> Result<bool, KeyError> {
         self.store.revoke(id, Timestamp::now()).await.map_err(key_error)
     }
@@ -109,6 +113,7 @@ impl ApiKeysService {
 
 #[async_trait]
 impl KeySource for ApiKeysService {
+    #[tracing::instrument(skip_all, name = "api.keys.service::resolve", err(Debug, level = "debug"))]
     async fn resolve(&self, key: &str) -> Result<Option<AuthContext>, KeyError> {
         if !material::well_formed(KeyKind::Workspace, key) {
             return Ok(None);

@@ -40,6 +40,7 @@ impl std::fmt::Debug for WorkAccess {
 
 /// An environment key. Live: it is a Bearer token only, and a route its
 /// worker does not use is a 403.
+#[tracing::instrument(skip_all, name = "api.edge::scoped::environment_key")]
 pub(super) async fn environment_key(
     keys: &dyn EnvironmentKeySource,
     work: &WorkAccess,
@@ -76,6 +77,7 @@ fn runtime_ctx(org: OrgId, workspace: WorkspaceId) -> AuthContext {
 /// agentd's runtime key: the runtime queue's routes, whose items span
 /// workspaces, and the environment of a session on the runtime queue (D39).
 /// A route naming a session runs in that session's workspace.
+#[tracing::instrument(skip_all, name = "api.edge::scoped::runtime_key")]
 async fn runtime_key(items: &dyn WorkReads, mut req: Request, next: Next) -> Response {
     let (method, path) = (req.method().clone(), req.uri().path().to_owned());
     if let Some(environment) = environment_read(&method, &path) {
@@ -109,6 +111,7 @@ async fn runtime_key(items: &dyn WorkReads, mut req: Request, next: Next) -> Res
 
 /// A session's work token: valid while its item is not `stopped`, on its
 /// routes only, reaching what its session grants.
+#[tracing::instrument(skip_all, name = "api.edge::scoped::work_token")]
 pub(super) async fn work_token(work: &WorkAccess, mut req: Request, next: Next, key: &str) -> Response {
     let invalid = || wire_response(&ApiError::authentication("invalid work token"));
     let Some(claims) = work.tokens.verify(key).filter(|c| work_route(req.method(), req.uri().path(), c))

@@ -40,6 +40,11 @@ impl ListQuery {
 impl<S: Send + Sync> FromRequestParts<S> for ListQuery {
     type Rejection = RouteError;
 
+    #[tracing::instrument(
+        skip_all,
+        name = "shared.page::query::from_request_parts",
+        err(Debug, level = "debug")
+    )]
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
         Ok(Self::parse(parts.uri.query().unwrap_or_default())?)
     }

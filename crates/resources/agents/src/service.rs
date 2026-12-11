@@ -33,6 +33,7 @@ impl AgentsService {
     }
 
     /// `POST /v1/agents`.
+    #[tracing::instrument(skip_all, name = "agents.service::create", err(Debug, level = "debug"))]
     pub async fn create(&self, ctx: &AuthContext, req: CreateAgentRequest) -> Result<Agent, ApiError> {
         let draft = req.into_draft(&self.catalog)?;
         let id = AgentId::generate();
@@ -55,6 +56,7 @@ impl AgentsService {
 
     /// `GET /v1/agents/{id}` — malformed id → 400 "Invalid agent ID."
     /// (live-verified: not 404).
+    #[tracing::instrument(skip_all, name = "agents.service::get", err(Debug, level = "debug"))]
     pub async fn get(
         &self,
         ctx: &AuthContext,
@@ -81,6 +83,7 @@ impl AgentsService {
     }
 
     /// `GET /v1/agents/{id}/versions` — ascending.
+    #[tracing::instrument(skip_all, name = "agents.service::versions", err(Debug, level = "debug"))]
     pub async fn versions(&self, ctx: &AuthContext, raw_id: &str) -> Result<Vec<Agent>, ApiError> {
         let id = parse_id(raw_id)?;
         self.store.versions(&ctx.workspace, &id).await.map_err(map_store)
@@ -132,6 +135,7 @@ impl AgentsService {
     }
 
     /// `POST /v1/agents/{id}/archive` — permanent, idempotent stamp.
+    #[tracing::instrument(skip_all, name = "agents.service::archive", err(Debug, level = "debug"))]
     pub async fn archive(&self, ctx: &AuthContext, raw_id: &str) -> Result<Agent, ApiError> {
         let id = parse_id(raw_id)?;
         let mut current = self.store.latest(&ctx.workspace, &id).await.map_err(map_store)?;

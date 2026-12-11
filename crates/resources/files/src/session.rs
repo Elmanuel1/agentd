@@ -57,6 +57,7 @@ impl std::fmt::Debug for Mounts {
 impl FilesService {
     /// `GET /v1/files/{id}` from a session's token: one of its outputs or a
     /// file it mounts.
+    #[tracing::instrument(skip_all, name = "files.session::metadata_for", err(Debug, level = "debug"))]
     pub async fn metadata_for(
         &self,
         ctx: &AuthContext,
@@ -75,6 +76,7 @@ impl FilesService {
 
     /// `GET /v1/files/{id}/content` from a session's token: one of its
     /// outputs, or a file it mounts, which a client cannot download.
+    #[tracing::instrument(skip_all, name = "files.session::download_for", err(Debug, level = "debug"))]
     pub async fn download_for(
         &self,
         ctx: &AuthContext,
@@ -89,6 +91,7 @@ impl FilesService {
     /// `POST /v1/files` from a session's token: an output, scoped to the
     /// session whatever `scope_id` says, and downloadable, as live serves
     /// outputs.
+    #[tracing::instrument(skip_all, name = "files.session::upload_for", err(Debug, level = "debug"))]
     pub async fn upload_for(
         &self,
         ctx: &AuthContext,
@@ -102,6 +105,7 @@ impl FilesService {
     }
 
     /// `DELETE /v1/files/{id}` from a session's token: its own outputs only.
+    #[tracing::instrument(skip_all, name = "files.session::delete_for", err(Debug, level = "debug"))]
     pub async fn delete_for(
         &self,
         ctx: &AuthContext,

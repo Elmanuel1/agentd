@@ -42,6 +42,11 @@ impl PgSkillVersionsStore {
 
 #[async_trait]
 impl SkillVersionsStore for PgSkillVersionsStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::skill_versions::versions",
+        err(Debug, level = "debug")
+    )]
     async fn versions(
         &self,
         ws: &WorkspaceId,
@@ -69,6 +74,11 @@ impl SkillVersionsStore for PgSkillVersionsStore {
         docs.into_iter().map(parse_doc).collect()
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::skill_versions::add",
+        err(Debug, level = "debug")
+    )]
     async fn add(&self, ws: &WorkspaceId, version: SkillVersion, bundle: Bytes) -> Result<(), StoreError> {
         let key = PgSkillsStore::key(ws, &version.skill_id, version.id.as_str());
         self.blobs.put(&key, bundle).await.map_err(blob_be)?;
@@ -110,6 +120,11 @@ impl SkillVersionsStore for PgSkillVersionsStore {
         added
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::skill_versions::get",
+        err(Debug, level = "debug")
+    )]
     async fn get(
         &self,
         ws: &WorkspaceId,
@@ -120,6 +135,11 @@ impl SkillVersionsStore for PgSkillVersionsStore {
         found.pop().ok_or(StoreError::VersionNotFound)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::skill_versions::listed",
+        err(Debug, level = "debug")
+    )]
     async fn listed(
         &self,
         ws: &WorkspaceId,
@@ -128,6 +148,11 @@ impl SkillVersionsStore for PgSkillVersionsStore {
         listed::listed(&self.backend, ws, refs).await
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::skill_versions::count",
+        err(Debug, level = "debug")
+    )]
     async fn count(&self, ws: &WorkspaceId, id: &SkillId) -> Result<usize, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let n: i64 = skill_versions::table
@@ -140,10 +165,20 @@ impl SkillVersionsStore for PgSkillVersionsStore {
         Ok(usize::try_from(n).unwrap_or_default())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::skill_versions::bundle",
+        err(Debug, level = "debug")
+    )]
     async fn bundle(&self, ws: &WorkspaceId, version: &SkillVersion) -> Result<Bytes, StoreError> {
         self.blobs.get(&PgSkillsStore::key(ws, &version.skill_id, version.id.as_str())).await.map_err(blob_be)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::skill_versions::delete_version",
+        err(Debug, level = "debug")
+    )]
     async fn delete_version(&self, ws: &WorkspaceId, version: &SkillVersion) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let now = to_doc(&shared::Timestamp::now())?;

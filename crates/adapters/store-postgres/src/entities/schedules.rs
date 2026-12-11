@@ -63,6 +63,11 @@ impl PgScheduler {
 
 #[async_trait]
 impl SchedulerPort for PgScheduler {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::schedules::upsert",
+        err(Debug, level = "debug")
+    )]
     async fn upsert(&self, spec: ScheduleSpec) -> Result<(), SchedulerError> {
         let next = compile(&spec)?.next_fires(Utc::now(), 1).into_iter().next();
         let next = next.ok_or_else(|| SchedulerError::InvalidSpec("the schedule never fires".into()))?;
@@ -83,6 +88,11 @@ impl SchedulerPort for PgScheduler {
         .map_err(unavailable)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::schedules::pause",
+        err(Debug, level = "debug")
+    )]
     async fn pause(&self, target: &FireTarget) -> Result<(), SchedulerError> {
         let mut conn = self.backend.diesel.write().await.map_err(unavailable)?;
         let changed = diesel::sql_query("UPDATE schedules SET paused = true WHERE target = $1")
@@ -96,6 +106,11 @@ impl SchedulerPort for PgScheduler {
         }
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::schedules::unpause",
+        err(Debug, level = "debug")
+    )]
     async fn unpause(&self, target: &FireTarget) -> Result<(), SchedulerError> {
         let mut conn = self.backend.diesel.write().await.map_err(unavailable)?;
         for _ in 0..UNPAUSE_ATTEMPTS {
@@ -133,6 +148,11 @@ impl SchedulerPort for PgScheduler {
         Err(SchedulerError::Unavailable(format!("{}: the schedule kept changing", target.key())))
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::schedules::delete",
+        err(Debug, level = "debug")
+    )]
     async fn delete(&self, target: &FireTarget) -> Result<(), SchedulerError> {
         let mut conn = self.backend.diesel.write().await.map_err(unavailable)?;
         let gone = diesel::sql_query("DELETE FROM schedules WHERE target = $1")
@@ -146,6 +166,11 @@ impl SchedulerPort for PgScheduler {
         }
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::schedules::describe",
+        err(Debug, level = "debug")
+    )]
     async fn describe(&self, target: &FireTarget) -> Result<ScheduleState, SchedulerError> {
         let mut conn = self.backend.diesel.get().await.map_err(unavailable)?;
         let row: Option<Paused> = diesel::sql_query("SELECT paused FROM schedules WHERE target = $1")

@@ -52,6 +52,7 @@ impl Sweep {
 
     /// Sweep once if no other replica is sweeping, leaving what was written after `now` less a day;
     /// `false` while another replica holds the lock.
+    #[tracing::instrument(skip_all, name = "store.postgres.sweep::run", err(Debug, level = "debug"))]
     pub async fn run(&self, now: Timestamp) -> Result<bool, StoreError> {
         let before = now.earlier_by(GRACE);
         let pass = async move {
@@ -71,7 +72,7 @@ impl Sweep {
 
     /// Try a run every hour, the first an hour after the start.
     pub fn spawn(self) -> tokio::task::JoinHandle<()> {
-        tokio::spawn(async move {
+        shared::task::detach(async move {
             let mut every = hourly();
             loop {
                 every.tick().await;
@@ -82,6 +83,7 @@ impl Sweep {
         })
     }
 
+    #[tracing::instrument(skip_all, name = "store.postgres.sweep::secrets", err(Debug, level = "debug"))]
     async fn secrets(&self, before: Timestamp) -> Result<Removed, StoreError> {
         let (mut removed, mut after) = (Removed::default(), None);
         loop {
@@ -106,6 +108,7 @@ impl Sweep {
         }
     }
 
+    #[tracing::instrument(skip_all, name = "store.postgres.sweep::blobs", err(Debug, level = "debug"))]
     async fn blobs(&self, before: Timestamp) -> Result<Removed, StoreError> {
         let (mut removed, mut after) = (Removed::default(), None);
         loop {

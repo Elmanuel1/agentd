@@ -53,6 +53,11 @@ impl Drop for Held {
 }
 
 impl NativeRunLock for PgRunLock {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::run_lock::exclusive",
+        err(Debug, level = "debug")
+    )]
     async fn exclusive(
         &self,
         name: &str,

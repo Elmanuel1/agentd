@@ -22,6 +22,7 @@ pub(super) enum Secrets {
 impl Secrets {
     /// Connect the store `config` names; an AWS store checks its KMS key
     /// before the record store's pool opens.
+    #[tracing::instrument(skip_all, name = "api.backends::secrets::connect", err(Debug, level = "debug"))]
     pub(super) async fn connect(config: &SecretsConfig, metrics: &Arc<Metrics>) -> Result<Self, SecretError> {
         let store: Arc<dyn SecretStore> = match config {
             SecretsConfig::Postgres(keys) => return Ok(Self::Postgres(keys.clone())),

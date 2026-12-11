@@ -35,6 +35,7 @@ pub fn router() -> Router {
         .route("/v1/agents/{id}/versions", get(versions))
 }
 
+#[tracing::instrument(skip_all, name = "agents.routes::create", err(Debug, level = "debug"))]
 async fn create(
     Extension(svc): Extension<Arc<AgentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -44,6 +45,7 @@ async fn create(
     Ok(Json(agent).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "agents.routes::list", err(Debug, level = "debug"))]
 async fn list(
     Extension(svc): Extension<Arc<AgentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -58,6 +60,7 @@ async fn list(
     Ok(Json(Page::from_fetched(agents, &page)).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "agents.routes::get_one", err(Debug, level = "debug"))]
 async fn get_one(
     Extension(svc): Extension<Arc<AgentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -70,6 +73,7 @@ async fn get_one(
     Ok(Json(agent).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "agents.routes::update", err(Debug, level = "debug"))]
 async fn update(
     Extension(svc): Extension<Arc<AgentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -80,6 +84,7 @@ async fn update(
     Ok(Json(agent).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "agents.routes::archive", err(Debug, level = "debug"))]
 async fn archive(
     Extension(svc): Extension<Arc<AgentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -89,6 +94,7 @@ async fn archive(
     Ok(Json(agent).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "agents.routes::versions", err(Debug, level = "debug"))]
 async fn versions(
     Extension(svc): Extension<Arc<AgentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -102,6 +108,7 @@ async fn versions(
 
 /// Live: `DELETE /v1/agents/{id}` returns 404 (agents cannot be deleted; the
 /// method exists only so 405 `Allow` headers advertise it).
+#[tracing::instrument(skip_all, name = "agents.routes::delete_not_supported", err(Debug, level = "debug"))]
 async fn delete_not_supported() -> Result<Response, RouteError> {
     Err(RouteError(ApiError::not_found("not found")))
 }

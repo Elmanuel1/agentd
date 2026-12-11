@@ -9,6 +9,11 @@ use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Histogram};
 use sessions::events::{Event, EventPayload, SessionEvent, StopReason};
 
+/// Seconds, with edges at the step-start SLO (5 s) and the scheduler's 60 s; the SDK's defaults are sized for
+/// milliseconds.
+const SECONDS: [f64; 16] =
+    [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0];
+
 struct Instruments {
     step_wait: Histogram<f64>,
     model_call: Histogram<f64>,
@@ -27,16 +32,19 @@ fn instruments() -> &'static Instruments {
             step_wait: m
                 .f64_histogram("agentd.loop.step_wait")
                 .with_unit("s")
+                .with_boundaries(SECONDS.to_vec())
                 .with_description("Time a due step waited before a worker claimed it")
                 .build(),
             model_call: m
                 .f64_histogram("agentd.loop.model_call_duration")
                 .with_unit("s")
+                .with_boundaries(SECONDS.to_vec())
                 .with_description("One model call, its retries included")
                 .build(),
             turns: m.u64_counter("agentd.loop.turns").with_description("Turns ended, by stop reason").build(),
             events_read: m
                 .u64_histogram("agentd.loop.events_read")
+                .with_boundaries(vec![1.0, 10.0, 100.0, 1_000.0, 10_000.0])
                 .with_description("Events one step read from its session's log")
                 .build(),
             events_appended: m
@@ -56,6 +64,14 @@ fn instruments() -> &'static Instruments {
 }
 
 /// A claim that waited `ms` past its due time.
+/// Every stop reason at 0, so the first turn of each after a restart is an
+/// increase Prometheus can see.
+pub(crate) fn prime() {
+    for why in ["end_turn", "requires_action", "retries_exhausted", "budget_reached"] {
+        instruments().turns.add(0, &[KeyValue::new("stop_reason", why)]);
+    }
+}
+
 pub(crate) fn claimed(ms: i64) {
     instruments().step_wait.record(f64::from(u32::try_from(ms.max(0)).unwrap_or(u32::MAX)) / 1000.0, &[]);
 }

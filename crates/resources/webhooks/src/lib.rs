@@ -8,6 +8,7 @@
 
 mod endpoints;
 mod event;
+mod metrics;
 mod sender;
 mod sign;
 

@@ -164,7 +164,7 @@ impl Retention {
 
     /// Try a run every [`EVERY`]; `done` hears each run this replica completes.
     pub fn spawn(self, done: impl Fn(Timestamp) + Send + 'static) -> tokio::task::JoinHandle<()> {
-        tokio::spawn(async move {
+        shared::task::detach(async move {
             let mut first = true;
             let mut every = tokio::time::interval(EVERY);
             loop {

@@ -37,6 +37,7 @@ impl NativeConsumer for Fires {
         false
     }
 
+    #[tracing::instrument(skip_all, name = "signals.valkey.fires::consume")]
     async fn consume(&self, entry: &StreamId) -> bool {
         fire::deliver(&self.registry, parse(entry), &entry.id).await
     }

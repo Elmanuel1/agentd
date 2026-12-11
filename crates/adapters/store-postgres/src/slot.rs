@@ -26,6 +26,7 @@ pub struct Slot {
 }
 
 /// Read the slot `name` of `pool`'s database, which must be the primary.
+#[tracing::instrument(skip_all, name = "store.postgres.slot::read_slot", err(Debug, level = "debug"))]
 pub async fn read_slot(pool: &DieselPgPool, name: &str) -> Result<Slot, BackendError> {
     let mut conn = pool.get().await.map_err(BackendError::new)?;
     diesel::sql_query(

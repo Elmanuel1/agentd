@@ -17,6 +17,11 @@ use crate::{DocRow, blob_be, diesel_be, parse_doc, pool_be, to_doc};
 
 impl PgMemoryStore {
     /// Put a version's content blob, or remove it when the version has none.
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::memory::versions::put_blob",
+        err(Debug, level = "debug")
+    )]
     pub(super) async fn put_blob(
         &self,
         ws: &WorkspaceId,
@@ -44,6 +49,11 @@ pub(super) fn version_doc(v: &VersionRecord) -> Result<serde_json::Value, StoreE
 }
 
 /// Upsert a version's row.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::memory::versions::version_row",
+    err(Debug, level = "debug")
+)]
 pub(super) async fn version_row(
     c: &mut AsyncPgConnection,
     ws: &WorkspaceId,
@@ -75,6 +85,11 @@ pub(super) async fn version_row(
 
 #[async_trait]
 impl MemoryVersionPersistence for PgMemoryStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::memory::versions::list_versions",
+        err(Debug, level = "debug")
+    )]
     async fn list_versions(
         &self,
         ws: &WorkspaceId,
@@ -114,6 +129,11 @@ impl MemoryVersionPersistence for PgMemoryStore {
         rows.into_iter().map(|r| Ok(VersionRecord { version: parse_doc(r.doc)?, blob: None })).collect()
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::memory::versions::replace_version",
+        err(Debug, level = "debug")
+    )]
     async fn replace_version(
         &self,
         ws: &WorkspaceId,
@@ -127,6 +147,11 @@ impl MemoryVersionPersistence for PgMemoryStore {
         version_row(&mut conn, ws, store, memory_id, version, doc).await.map_err(diesel_be)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::memory::versions::get_version",
+        err(Debug, level = "debug")
+    )]
     async fn get_version(
         &self,
         ws: &WorkspaceId,
@@ -155,6 +180,11 @@ impl MemoryVersionPersistence for PgMemoryStore {
         Ok((memory_id, VersionRecord { version, blob }))
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::memory::versions::rollback",
+        err(Debug, level = "debug")
+    )]
     async fn rollback(
         &self,
         ws: &WorkspaceId,

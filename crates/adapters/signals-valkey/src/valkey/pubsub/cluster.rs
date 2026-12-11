@@ -80,6 +80,7 @@ pub(super) async fn cluster(valkey: Valkey, mut commands: Commands, hear: Hear) 
     }
 }
 
+#[tracing::instrument(skip_all, name = "signals.valkey.valkey::pubsub::cluster::unlisten")]
 async fn unlisten(conn: &mut ClusterConnection, channels: &mut Channels, channel: &str) {
     tracing::debug!(%channel, listening = channels.get(channel).copied().unwrap_or(0), "live: a listener of a session's channel left");
     if last(channels, channel)

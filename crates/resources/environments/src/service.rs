@@ -35,6 +35,7 @@ impl EnvironmentsService {
     }
 
     /// `POST /v1/environments` — duplicate names allowed (live-verified).
+    #[tracing::instrument(skip_all, name = "environments.service::create", err(Debug, level = "debug"))]
     pub async fn create(
         &self,
         ctx: &AuthContext,
@@ -67,6 +68,7 @@ impl EnvironmentsService {
     }
 
     /// `GET /v1/environments/{id}`.
+    #[tracing::instrument(skip_all, name = "environments.service::get", err(Debug, level = "debug"))]
     pub async fn get(&self, ctx: &AuthContext, raw_id: &str) -> Result<Environment, ApiError> {
         let id = parse_id(raw_id)?;
         self.store.get(&ctx.org, &id).await.map_err(map_store)
@@ -74,6 +76,7 @@ impl EnvironmentsService {
 
     /// `GET /v1/environments`: active ones, newest first; archived ones too
     /// with `include_archived`.
+    #[tracing::instrument(skip_all, name = "environments.service::list", err(Debug, level = "debug"))]
     pub async fn list(
         &self,
         ctx: &AuthContext,
@@ -84,6 +87,7 @@ impl EnvironmentsService {
     }
 
     /// `POST /v1/environments/{id}` — changes apply to new containers only.
+    #[tracing::instrument(skip_all, name = "environments.service::update", err(Debug, level = "debug"))]
     pub async fn update(
         &self,
         ctx: &AuthContext,
@@ -114,6 +118,7 @@ impl EnvironmentsService {
     }
 
     /// `POST /v1/environments/{id}/archive` — terminal, read-only after.
+    #[tracing::instrument(skip_all, name = "environments.service::archive", err(Debug, level = "debug"))]
     pub async fn archive(&self, ctx: &AuthContext, raw_id: &str) -> Result<Environment, ApiError> {
         let id = parse_id(raw_id)?;
         let mut env = self.store.get(&ctx.org, &id).await.map_err(map_store)?;
@@ -127,6 +132,7 @@ impl EnvironmentsService {
     }
 
     /// `DELETE /v1/environments/{id}` — live returned 200 (docs say 204).
+    #[tracing::instrument(skip_all, name = "environments.service::delete", err(Debug, level = "debug"))]
     pub async fn delete(&self, ctx: &AuthContext, raw_id: &str) -> Result<Environment, ApiError> {
         let id = parse_id(raw_id)?;
         self.store.delete(&ctx.org, &id).await.map_err(map_store)

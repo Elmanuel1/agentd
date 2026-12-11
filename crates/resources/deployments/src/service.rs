@@ -73,6 +73,7 @@ impl DeploymentsService {
     }
 
     /// `POST /v1/deployments`.
+    #[tracing::instrument(skip_all, name = "deployments.service::create", err(Debug, level = "debug"))]
     pub async fn create(
         &self,
         ctx: &AuthContext,
@@ -138,17 +139,20 @@ impl DeploymentsService {
     }
 
     /// `GET /v1/deployments/{id}`.
+    #[tracing::instrument(skip_all, name = "deployments.service::get", err(Debug, level = "debug"))]
     pub async fn get(&self, ctx: &AuthContext, raw_id: &str) -> Result<Deployment, ApiError> {
         let id = parse_id(raw_id)?;
         self.store.get(&ctx.workspace, &id).await.map_err(map_store)
     }
 
     /// `GET /v1/deployments`.
+    #[tracing::instrument(skip_all, name = "deployments.service::list", err(Debug, level = "debug"))]
     pub async fn list(&self, ctx: &AuthContext, page: &Pagination) -> Result<Vec<Deployment>, ApiError> {
         self.store.list(&ctx.workspace, page).await.map_err(map_store)
     }
 
     /// `POST /v1/deployments/{id}/pause` — reversible; manual runs allowed.
+    #[tracing::instrument(skip_all, name = "deployments.service::pause", err(Debug, level = "debug"))]
     pub async fn pause(&self, ctx: &AuthContext, raw_id: &str) -> Result<Deployment, ApiError> {
         self.rewrite(ctx, self.get(ctx, raw_id).await?, |d| {
             guard_not_archived(d)?;
@@ -161,6 +165,7 @@ impl DeploymentsService {
 
     /// `POST /v1/deployments/{id}/unpause` — resumes next occurrence; no
     /// backfill.
+    #[tracing::instrument(skip_all, name = "deployments.service::unpause", err(Debug, level = "debug"))]
     pub async fn unpause(&self, ctx: &AuthContext, raw_id: &str) -> Result<Deployment, ApiError> {
         self.rewrite(ctx, self.get(ctx, raw_id).await?, |d| {
             guard_not_archived(d)?;
@@ -173,6 +178,7 @@ impl DeploymentsService {
     }
 
     /// `POST /v1/deployments/{id}/archive` — terminal; schedule deleted.
+    #[tracing::instrument(skip_all, name = "deployments.service::archive", err(Debug, level = "debug"))]
     pub async fn archive(&self, ctx: &AuthContext, raw_id: &str) -> Result<Deployment, ApiError> {
         self.rewrite(ctx, self.get(ctx, raw_id).await?, |d| {
             if d.status == DeploymentStatus::Archived {

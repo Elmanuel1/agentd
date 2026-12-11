@@ -53,6 +53,7 @@ fn admin_route(path: &str) -> bool {
 /// 401 `authentication_error`. A key store that cannot be read is a 500, so a
 /// client retries instead of taking its key for revoked. The request then
 /// runs as its writer: the key's id, or a work token's session.
+#[tracing::instrument(skip_all, name = "api.edge::auth::auth")]
 pub async fn auth(State(creds): State<Credentials>, mut req: Request, next: Next) -> Response {
     let Some(Presented { key, bearer }) = api_key(req.headers()) else {
         return wire_response(&ApiError::authentication("x-api-key header is required"));
@@ -89,6 +90,7 @@ pub async fn auth(State(creds): State<Credentials>, mut req: Request, next: Next
 }
 
 /// Run the request in `ctx`'s workspace as `actor`, naming the tenant on the response.
+#[tracing::instrument(skip_all, name = "api.edge::auth::run_in_workspace")]
 pub(super) async fn run_in_workspace(
     ctx: AuthContext,
     actor: String,
@@ -104,6 +106,7 @@ pub(super) async fn run_in_workspace(
 }
 
 /// Run the request as `actor`.
+#[tracing::instrument(skip_all, name = "api.edge::auth::run")]
 pub(super) async fn run(actor: String, req: Request, next: Next) -> Response {
     with_writer(Writer::new(actor, &current_request_id()), next.run(req)).await
 }

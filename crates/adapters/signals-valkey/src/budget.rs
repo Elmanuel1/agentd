@@ -53,6 +53,7 @@ fn key(provider: &str, minute: u64, what: &str) -> String {
 }
 
 impl NativeModelBudget for ValkeyBudget {
+    #[tracing::instrument(skip_all, name = "signals.valkey.budget::admit", err(Debug, level = "debug"))]
     async fn admit(&self, provider: &str) -> Result<Admit, BackendError> {
         let (minute, left) = minute();
         let (requests, tokens) = (key(provider, minute, "requests"), key(provider, minute, "tokens"));
@@ -71,6 +72,7 @@ impl NativeModelBudget for ValkeyBudget {
         })
     }
 
+    #[tracing::instrument(skip_all, name = "signals.valkey.budget::spend", err(Debug, level = "debug"))]
     async fn spend(&self, provider: &str, input_tokens: u64) -> Result<(), BackendError> {
         let (minute, _) = minute();
         let tokens = key(provider, minute, "tokens");

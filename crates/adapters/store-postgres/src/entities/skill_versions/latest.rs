@@ -30,6 +30,11 @@ pub(super) async fn locked_latest(
     }))
 }
 
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::skill_versions::latest::set_latest",
+    err(Debug, level = "debug")
+)]
 pub(super) async fn set_latest(
     c: &mut AsyncPgConnection,
     ws: &WorkspaceId,

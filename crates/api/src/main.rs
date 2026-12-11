@@ -8,6 +8,9 @@
 //! signalled through Valkey (`AGENTD_VALKEY_URL`), and every replica claims
 //! due schedules from Postgres.
 
+// Every operation's span wraps its future, which deepens the main future's type.
+#![recursion_limit = "256"]
+
 use std::process::ExitCode;
 
 use api::{AppState, Backends, Config, build_router};
@@ -115,6 +118,7 @@ const DRAIN: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// SIGTERM or Ctrl-C: stop accepting, finish in-flight requests, then return
 /// so the telemetry guard flushes the last spans, logs and metrics.
+#[tracing::instrument(skip_all, name = "api.shutdown")]
 async fn shutdown() {
     let interrupt = async {
         let _ = tokio::signal::ctrl_c().await;

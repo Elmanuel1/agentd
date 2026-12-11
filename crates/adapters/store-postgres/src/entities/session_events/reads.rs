@@ -22,6 +22,11 @@ const QUEUED: &str =
     "doc->>'processed_at' IS NULL AND (doc->>'type' LIKE 'user.%' OR doc->>'type' = 'system.message')";
 
 impl PgSessionEventLog {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::session_events::reads::require_session",
+        err(Debug, level = "debug")
+    )]
     async fn require_session(&self, ws: &WorkspaceId, id: &SessionId) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let exists: Option<String> = sessions::table
@@ -37,11 +42,21 @@ impl PgSessionEventLog {
 }
 
 impl NativeSessionEventReads for PgSessionEventLog {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::session_events::reads::events",
+        err(Debug, level = "debug")
+    )]
     async fn events(&self, ws: &WorkspaceId, id: &SessionId) -> Result<Vec<Event>, StoreError> {
         self.require_session(ws, id).await?;
         Ok(NativeEngineReads::engine_events(self, ws, id).await?.into_iter().map(|(e, _)| e).collect())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::session_events::reads::unprocessed_events",
+        err(Debug, level = "debug")
+    )]
     async fn unprocessed_events(&self, ws: &WorkspaceId, id: &SessionId) -> Result<Vec<Event>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let rows: Vec<DocRow> = diesel::sql_query(format!(
@@ -55,6 +70,11 @@ impl NativeSessionEventReads for PgSessionEventLog {
         rows.into_iter().map(|r| parse_doc(r.doc)).collect()
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::session_events::reads::events_page",
+        err(Debug, level = "debug")
+    )]
     async fn events_page(
         &self,
         ws: &WorkspaceId,
@@ -103,6 +123,11 @@ impl NativeSessionEventReads for PgSessionEventLog {
         rows.into_iter().map(|r| parse_doc(r.doc)).collect()
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::session_events::reads::processed_since",
+        err(Debug, level = "debug")
+    )]
     async fn processed_since(
         &self,
         ws: &WorkspaceId,

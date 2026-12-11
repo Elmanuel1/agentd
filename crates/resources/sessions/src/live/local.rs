@@ -51,6 +51,7 @@ impl LocalLive {
 }
 
 impl NativeLiveStreams for LocalLive {
+    #[tracing::instrument(skip_all, name = "sessions.live::local::append", err(Debug, level = "debug"))]
     async fn append(&self, ws: &WorkspaceId, id: &SessionId, items: &[LiveItem]) -> Result<(), BackendError> {
         let notice = self.keep(ws, id, items);
         // No receiver is not an error: nothing streams here.
@@ -58,17 +59,20 @@ impl NativeLiveStreams for LocalLive {
         Ok(())
     }
 
+    #[tracing::instrument(skip_all, name = "sessions.live::local::listen", err(Debug, level = "debug"))]
     async fn listen(&self, _ws: &WorkspaceId, _id: &SessionId) -> Result<(), BackendError> {
         Ok(())
     }
 
     fn unlisten(&self, _ws: &WorkspaceId, _id: &SessionId) {}
 
+    #[tracing::instrument(skip_all, name = "sessions.live::local::mark", err(Debug, level = "debug"))]
     async fn mark(&self, ws: &WorkspaceId, id: &SessionId) -> Result<Option<Mark>, BackendError> {
         let map = self.kept.lock();
         Ok(map.get(&(ws.clone(), id.clone())).map(|k| Mark { epoch: k.epoch.clone(), top: k.top }))
     }
 
+    #[tracing::instrument(skip_all, name = "sessions.live::local::history", err(Debug, level = "debug"))]
     async fn history(
         &self,
         ws: &WorkspaceId,

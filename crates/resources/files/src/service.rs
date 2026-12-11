@@ -41,6 +41,7 @@ impl FilesService {
 
     /// `POST /v1/files` (multipart). The filename keeps its last path
     /// component only (live files/04); an upload is not downloadable.
+    #[tracing::instrument(skip_all, name = "files.service::upload", err(Debug, level = "debug"))]
     pub async fn upload(
         &self,
         ctx: &AuthContext,
@@ -78,6 +79,7 @@ impl FilesService {
         self.insert(ctx, meta, bytes, scope_id).await
     }
 
+    #[tracing::instrument(skip_all, name = "files.service::insert", err(Debug, level = "debug"))]
     async fn insert(
         &self,
         ctx: &AuthContext,
@@ -94,6 +96,7 @@ impl FilesService {
 
     /// Keep a file a session wrote to `/mnt/session/outputs/`: scoped to the
     /// session and downloadable, as live serves outputs.
+    #[tracing::instrument(skip_all, name = "files.service::save_output", err(Debug, level = "debug"))]
     pub async fn save_output(
         &self,
         ctx: &AuthContext,
@@ -122,12 +125,14 @@ impl FilesService {
     }
 
     /// `GET /v1/files/{id}`; an expired file is not found.
+    #[tracing::instrument(skip_all, name = "files.service::metadata", err(Debug, level = "debug"))]
     pub async fn metadata(&self, ctx: &AuthContext, raw_id: &str) -> Result<FileMetadata, ApiError> {
         Ok(self.live(&ctx.workspace, raw_id).await?.meta)
     }
 
     /// `GET /v1/files/{id}/content`. Live (files/14): an uploaded file is not
     /// downloadable; only tool outputs are.
+    #[tracing::instrument(skip_all, name = "files.service::download", err(Debug, level = "debug"))]
     pub async fn download(&self, ctx: &AuthContext, raw_id: &str) -> Result<(FileMetadata, Bytes), ApiError> {
         let file = self.live(&ctx.workspace, raw_id).await?;
         if !file.meta.downloadable {
@@ -143,11 +148,13 @@ impl FilesService {
 
     /// A file's bytes whether or not the API lets them be downloaded: what a
     /// session mounts in its sandbox.
+    #[tracing::instrument(skip_all, name = "files.service::content", err(Debug, level = "debug"))]
     pub async fn content(&self, ctx: &AuthContext, raw_id: &str) -> Result<(FileMetadata, Bytes), ApiError> {
         let file = self.live(&ctx.workspace, raw_id).await?;
         Ok((file.meta, self.bytes(ctx, raw_id).await?))
     }
 
+    #[tracing::instrument(skip_all, name = "files.service::bytes", err(Debug, level = "debug"))]
     pub(crate) async fn bytes(&self, ctx: &AuthContext, raw_id: &str) -> Result<Bytes, ApiError> {
         let id = parse_id(raw_id)?;
         self.store.content(&ctx.workspace, &id).await.map_err(|e| map_store(e, raw_id))
@@ -155,6 +162,7 @@ impl FilesService {
 
     /// `GET /v1/files`: one id-cursor page and whether more remain, newest
     /// first; the store leaves expired files out.
+    #[tracing::instrument(skip_all, name = "files.service::list", err(Debug, level = "debug"))]
     pub async fn list(
         &self,
         ctx: &AuthContext,
@@ -167,6 +175,7 @@ impl FilesService {
     }
 
     /// `DELETE /v1/files/{id}`.
+    #[tracing::instrument(skip_all, name = "files.service::delete", err(Debug, level = "debug"))]
     pub async fn delete(&self, ctx: &AuthContext, raw_id: &str) -> Result<FileMetadata, ApiError> {
         let id = parse_id(raw_id)?;
         self.store.delete(&ctx.workspace, &id).await.map(|f| f.meta).map_err(|e| map_store(e, raw_id))
@@ -174,12 +183,14 @@ impl FilesService {
 
     /// A rubric file's text, which the loop's grader reads in the session's
     /// workspace.
+    #[tracing::instrument(skip_all, name = "files.service::text", err(Debug, level = "debug"))]
     pub async fn text(&self, ws: &WorkspaceId, raw_id: &str) -> Result<String, ApiError> {
         let file = self.live(ws, raw_id).await?;
         let bytes = self.store.content(ws, &file.meta.id).await.map_err(|e| map_store(e, raw_id))?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
+    #[tracing::instrument(skip_all, name = "files.service::live", err(Debug, level = "debug"))]
     async fn live(&self, ws: &WorkspaceId, raw_id: &str) -> Result<StoredFile, ApiError> {
         let id = parse_id(raw_id)?;
         let file = self.store.get(ws, &id).await.map_err(|e| map_store(e, raw_id))?;

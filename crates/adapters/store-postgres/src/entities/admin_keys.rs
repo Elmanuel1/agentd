@@ -66,6 +66,11 @@ fn record((id, org, name, hint, created_at, revoked_at): Row) -> AdminKey {
 
 #[async_trait]
 impl KeyDigests<AdminKey> for PgAdminKeysStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::admin_keys::find_active",
+        err(Debug, level = "debug")
+    )]
     async fn find_active(&self, digests: &[Vec<u8>]) -> Result<Option<(AdminKey, Vec<u8>)>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let row: Option<(Row, Vec<u8>)> = admin_keys::table
@@ -79,6 +84,11 @@ impl KeyDigests<AdminKey> for PgAdminKeysStore {
         Ok(row.map(|(row, digest)| (record(row), digest)))
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::admin_keys::rehash",
+        err(Debug, level = "debug")
+    )]
     async fn rehash(&self, id: &str, digest: &[u8]) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         diesel::update(admin_keys::table.filter(admin_keys::admin_key_id.eq(id)))
@@ -92,6 +102,11 @@ impl KeyDigests<AdminKey> for PgAdminKeysStore {
 
 #[async_trait]
 impl AdminKeysStore for PgAdminKeysStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::admin_keys::insert",
+        err(Debug, level = "debug")
+    )]
     async fn insert(&self, key: &AdminKey, digest: &[u8]) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         diesel::insert_into(admin_keys::table)
@@ -109,6 +124,11 @@ impl AdminKeysStore for PgAdminKeysStore {
             .map_err(|e| super::api_keys::insert_error(e, &key.org))
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::admin_keys::list",
+        err(Debug, level = "debug")
+    )]
     async fn list(&self) -> Result<Vec<AdminKey>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let rows: Vec<Row> = admin_keys::table
@@ -120,6 +140,11 @@ impl AdminKeysStore for PgAdminKeysStore {
         Ok(rows.into_iter().map(record).collect())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::admin_keys::revoke",
+        err(Debug, level = "debug")
+    )]
     async fn revoke(&self, id: &str, at: Timestamp) -> Result<bool, StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let affected = diesel::update(

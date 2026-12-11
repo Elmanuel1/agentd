@@ -48,6 +48,11 @@ impl PgScheduler {
     /// transaction until a batch comes back short; `enqueued` hears the queue
     /// rows each committed batch added, so a later batch that fails takes
     /// nothing from the count.
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::schedules::tick::tick",
+        err(Debug, level = "debug")
+    )]
     pub async fn tick(&self, enqueued: &(impl Fn(usize) + Sync)) -> Result<(), SchedulerError> {
         let mut conn = self.backend.diesel.write().await.map_err(unavailable)?;
         loop {
@@ -65,7 +70,7 @@ impl PgScheduler {
         interval: Duration,
         enqueued: impl Fn(usize) + Send + Sync + 'static,
     ) -> tokio::task::JoinHandle<()> {
-        tokio::spawn(async move {
+        shared::task::detach(async move {
             let mut ticker = tokio::time::interval(interval);
             loop {
                 ticker.tick().await;
@@ -78,6 +83,11 @@ impl PgScheduler {
 }
 
 /// One batch: the schedules it claimed, and the queue rows it added.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::schedules::tick::batch",
+    err(Debug, level = "debug")
+)]
 async fn batch(c: &mut AsyncPgConnection) -> Result<(usize, usize), diesel::result::Error> {
     let due: Vec<Due> = diesel::sql_query(
         "SELECT target, spec, next_fire_at, now() AS now FROM schedules

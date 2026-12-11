@@ -15,12 +15,22 @@ use crate::types::{
 impl SessionsService {
     /// `POST /v1/sessions`. `initial_events` are queued as the first input,
     /// in the session's insert, and the session starts `running` on them.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::lifecycle::create",
+        err(Debug, level = "debug")
+    )]
     pub async fn create(&self, ctx: &AuthContext, req: CreateSessionRequest) -> Result<Session, ApiError> {
         self.create_fired(ctx, req).await.map_err(FireRefusal::into_api)
     }
 
     /// [`Self::create`], refusing a deployment's session whose agent names an
     /// MCP host the environment blocks (MC-18) as its own case.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::lifecycle::create_fired",
+        err(Debug, level = "debug")
+    )]
     pub async fn create_fired(
         &self,
         ctx: &AuthContext,
@@ -102,6 +112,7 @@ impl SessionsService {
         }
     }
 
+    #[tracing::instrument(skip_all, name = "sessions.service::lifecycle::made", err(Debug, level = "debug"))]
     async fn made(&self, ctx: &AuthContext, id: Option<&SessionId>) -> Result<Option<Session>, ApiError> {
         let Some(id) = id else { return Ok(None) };
         match self.store.get(&ctx.workspace, id).await {
@@ -112,12 +123,14 @@ impl SessionsService {
     }
 
     /// `GET /v1/sessions/{id}`.
+    #[tracing::instrument(skip_all, name = "sessions.service::lifecycle::get", err(Debug, level = "debug"))]
     pub async fn get(&self, ctx: &AuthContext, raw_id: &str) -> Result<Session, ApiError> {
         let id = parse_id(raw_id)?;
         self.store.get(&ctx.workspace, &id).await.map_err(map_store)
     }
 
     /// `GET /v1/sessions`.
+    #[tracing::instrument(skip_all, name = "sessions.service::lifecycle::list", err(Debug, level = "debug"))]
     pub async fn list(
         &self,
         ctx: &AuthContext,
@@ -129,6 +142,11 @@ impl SessionsService {
 
     /// `POST /v1/sessions/{id}`. A field left out keeps its value; the agent's
     /// tools and MCP servers change only while the session is not running.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::lifecycle::update",
+        err(Debug, level = "debug")
+    )]
     pub async fn update(
         &self,
         ctx: &AuthContext,
@@ -160,6 +178,11 @@ impl SessionsService {
     }
 
     /// `POST /v1/sessions/{id}/archive` — read-only afterwards.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::lifecycle::archive",
+        err(Debug, level = "debug")
+    )]
     pub async fn archive(&self, ctx: &AuthContext, raw_id: &str) -> Result<Session, ApiError> {
         let id = parse_id(raw_id)?;
         let mut s = self.store.get(&ctx.workspace, &id).await.map_err(map_store)?;
@@ -184,6 +207,11 @@ impl SessionsService {
     /// `DELETE /v1/sessions/{id}`: removes the session, stops its work item
     /// and deletes its events. Open streams get `session.deleted` as their
     /// last event.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::lifecycle::delete",
+        err(Debug, level = "debug")
+    )]
     pub async fn delete(&self, ctx: &AuthContext, raw_id: &str) -> Result<Session, ApiError> {
         let id = parse_id(raw_id)?;
         let deleted = self.store.delete(&ctx.workspace, &id).await.map_err(|e| match e {

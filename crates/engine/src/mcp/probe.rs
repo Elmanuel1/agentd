@@ -27,6 +27,7 @@ impl Probe {
 
 #[async_trait]
 impl McpProbe for Probe {
+    #[tracing::instrument(skip_all, name = "engine.mcp::probe::initialize")]
     async fn initialize(&self, url: &str, bearer: &str) -> Probed {
         let Ok(url) = url.parse::<reqwest::Url>() else { return Probed::Failed(None) };
         let Ok(client) = self.guard.client(&url, self.timeout).await else { return Probed::Failed(None) };
@@ -37,6 +38,7 @@ impl McpProbe for Probe {
             .header(reqwest::header::ACCEPT, "application/json, text/event-stream")
             .bearer_auth(bearer)
             .json(&body)
+            .headers(shared::trace::headers())
             .send()
             .await;
         let Ok(reply) = sent else { return Probed::Failed(None) };

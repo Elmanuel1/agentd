@@ -70,6 +70,11 @@ fn record((id, org, workspace, name, hint, created_at, revoked_at): Row) -> ApiK
 
 #[async_trait]
 impl KeyDigests<ApiKey> for PgApiKeysStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::api_keys::find_active",
+        err(Debug, level = "debug")
+    )]
     async fn find_active(&self, digests: &[Vec<u8>]) -> Result<Option<(ApiKey, Vec<u8>)>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let row: Option<(Row, Vec<u8>)> = api_keys::table
@@ -83,6 +88,11 @@ impl KeyDigests<ApiKey> for PgApiKeysStore {
         Ok(row.map(|(row, digest)| (record(row), digest)))
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::api_keys::rehash",
+        err(Debug, level = "debug")
+    )]
     async fn rehash(&self, id: &str, digest: &[u8]) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         diesel::update(api_keys::table.filter(api_keys::api_key_id.eq(id)))
@@ -96,6 +106,11 @@ impl KeyDigests<ApiKey> for PgApiKeysStore {
 
 #[async_trait]
 impl ApiKeysStore for PgApiKeysStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::api_keys::insert",
+        err(Debug, level = "debug")
+    )]
     async fn insert(&self, key: &ApiKey, digest: &[u8]) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         diesel::insert_into(api_keys::table)
@@ -114,6 +129,11 @@ impl ApiKeysStore for PgApiKeysStore {
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::api_keys::list",
+        err(Debug, level = "debug")
+    )]
     async fn list(&self) -> Result<Vec<ApiKey>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let rows: Vec<Row> = api_keys::table
@@ -125,6 +145,11 @@ impl ApiKeysStore for PgApiKeysStore {
         Ok(rows.into_iter().map(record).collect())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::api_keys::revoke",
+        err(Debug, level = "debug")
+    )]
     async fn revoke(&self, id: &str, at: Timestamp) -> Result<bool, StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let affected = diesel::update(
@@ -137,6 +162,11 @@ impl ApiKeysStore for PgApiKeysStore {
         Ok(affected > 0)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::api_keys::revoke_workspace",
+        err(Debug, level = "debug")
+    )]
     async fn revoke_workspace(
         &self,
         org: &OrgId,

@@ -152,12 +152,14 @@ pub fn parse(v: &Value) -> Result<ModelResponse, ModelError> {
 }
 
 impl NativeModelClient for OpenAiCompatModel {
+    #[tracing::instrument(skip_all, name = "engine.model::openai::complete", err(Debug, level = "debug"))]
     async fn complete(&self, req: ModelRequest) -> Result<ModelResponse, ModelError> {
         let resp = self
             .http
             .post(format!("{}/chat/completions", self.base_url.trim_end_matches('/')))
             .bearer_auth(&self.api_key)
             .json(&body(&req))
+            .headers(shared::trace::headers())
             .send()
             .await
             .map_err(|e| ModelError::Retryable(e.to_string()))?;
@@ -174,6 +176,7 @@ impl NativeModelClient for OpenAiCompatModel {
         parse(&v)
     }
 
+    #[tracing::instrument(skip_all, name = "engine.model::openai::window", err(Debug, level = "debug"))]
     async fn window(&self, model: &str) -> Result<u64, ModelError> {
         self.read_window(model).await
     }

@@ -92,6 +92,7 @@ impl FireRegistry {
 
     /// Write the occurrence of `spec` at `scheduled_at` to the fire queue,
     /// due after its jitter; an occurrence already queued keeps its row.
+    #[tracing::instrument(skip_all, name = "shared.ports::fire::enqueue", err(Debug, level = "debug"))]
     pub async fn enqueue(&self, spec: &ScheduleSpec, scheduled_at: DateTime<Utc>) -> Result<(), FireError> {
         let due_at = jitter::due_at(spec, scheduled_at);
         let added = self.claims.enqueue(&[Fire { spec: spec.clone(), scheduled_at, due_at }]).await?;
@@ -101,6 +102,7 @@ impl FireRegistry {
 
     /// Run the fire of `spec` at `scheduled_at` through its kind's handler,
     /// as the schedule's key writing a request of its own.
+    #[tracing::instrument(skip_all, name = "shared.ports::fire::run", err(Debug, level = "debug"))]
     pub async fn run(&self, spec: &ScheduleSpec, scheduled_at: DateTime<Utc>) -> Result<(), FireError> {
         let handler = self.handler(spec)?;
         let writer = Writer::fresh(&spec.tenant.api_key_id);

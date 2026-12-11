@@ -41,6 +41,11 @@ impl PgMemoryStore {
         super::blob_keys::memory_version(ws.as_str(), store.as_str(), version.as_str())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::memory::require_store",
+        err(Debug, level = "debug")
+    )]
     async fn require_store(&self, ws: &WorkspaceId, store: &MemoryStoreId) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let exists: Option<String> = memory_stores::table

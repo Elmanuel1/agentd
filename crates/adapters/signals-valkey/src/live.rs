@@ -64,6 +64,7 @@ impl ValkeyLive {
 }
 
 impl NativeLiveStreams for ValkeyLive {
+    #[tracing::instrument(skip_all, name = "signals.valkey.live::append", err(Debug, level = "debug"))]
     async fn append(&self, ws: &WorkspaceId, id: &SessionId, items: &[LiveItem]) -> Result<(), BackendError> {
         let key = channel(ws, id);
         let mut call = redis::cmd("EVAL");
@@ -103,6 +104,7 @@ impl NativeLiveStreams for ValkeyLive {
         Ok(())
     }
 
+    #[tracing::instrument(skip_all, name = "signals.valkey.live::listen", err(Debug, level = "debug"))]
     async fn listen(&self, ws: &WorkspaceId, id: &SessionId) -> Result<(), BackendError> {
         let channel = channel(ws, id);
         tokio::time::timeout(WAIT, self.listener.listen(&channel))
@@ -115,6 +117,7 @@ impl NativeLiveStreams for ValkeyLive {
         self.listener.unlisten(&channel(ws, id));
     }
 
+    #[tracing::instrument(skip_all, name = "signals.valkey.live::mark", err(Debug, level = "debug"))]
     async fn mark(&self, ws: &WorkspaceId, id: &SessionId) -> Result<Option<Mark>, BackendError> {
         let meta = format!("{}:meta", channel(ws, id));
         let read = tokio::time::timeout(WAIT, async {
@@ -126,6 +129,7 @@ impl NativeLiveStreams for ValkeyLive {
         Ok(epoch.zip(top).map(|(epoch, top)| Mark { epoch, top }))
     }
 
+    #[tracing::instrument(skip_all, name = "signals.valkey.live::history", err(Debug, level = "debug"))]
     async fn history(
         &self,
         ws: &WorkspaceId,

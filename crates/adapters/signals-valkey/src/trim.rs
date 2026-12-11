@@ -46,6 +46,7 @@ pub(crate) async fn every(valkey: Valkey, stream: String, keep: Keep) {
 }
 
 /// Trim `stream` once; the entries removed.
+#[tracing::instrument(skip_all, name = "signals.valkey.trim::trim")]
 pub(crate) async fn trim(valkey: &Valkey, stream: &str, keep: Keep) -> RedisResult<usize> {
     let mut conn = valkey.connection().await?;
     let exists: bool = conn.exists(stream).await?;
@@ -67,6 +68,7 @@ pub(crate) async fn trim(valkey: &Valkey, stream: &str, keep: Keep) -> RedisResu
 }
 
 /// The oldest entry some group of `stream` still needs; `None` when no group reads it.
+#[tracing::instrument(skip_all, name = "signals.valkey.trim::needed")]
 async fn needed(conn: &mut Conn, stream: &str) -> RedisResult<Option<(u64, u64)>> {
     let info: StreamInfoGroupsReply = conn.xinfo_groups(stream).await?;
     let mut oldest = None;

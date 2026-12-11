@@ -33,8 +33,10 @@ pub mod ports;
 pub mod prices;
 pub mod schedule;
 pub mod scope;
+pub mod task;
 pub mod tenancy;
 pub mod time;
+pub mod trace;
 pub mod usage;
 
 pub use actor::Actor;

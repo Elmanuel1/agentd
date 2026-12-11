@@ -23,6 +23,11 @@ impl PgOrganizationsStore {
 }
 
 impl NativeOrganizationsStore for PgOrganizationsStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::organizations::create",
+        err(Debug, level = "debug")
+    )]
     async fn create(&self, org: &OrgId) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let inserted =
@@ -37,6 +42,11 @@ impl NativeOrganizationsStore for PgOrganizationsStore {
         }
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::organizations::delete",
+        err(Debug, level = "debug")
+    )]
     async fn delete(&self, org: &OrgId) -> Result<Removed, StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         delete::organization(&mut conn, org).await

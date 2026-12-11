@@ -157,6 +157,7 @@ impl ScheduleChange {
 
     /// Apply it to `sink`. A schedule already gone has nothing left to
     /// pause, unpause or delete, so that counts as applied.
+    #[tracing::instrument(skip_all, name = "shared.ports::scheduler::apply", err(Debug, level = "debug"))]
     pub async fn apply(&self, sink: &dyn SchedulerPort) -> Result<(), SchedulerError> {
         let applied = match self {
             Self::Upsert { spec } => sink.upsert(spec.clone()).await,

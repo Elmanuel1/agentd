@@ -39,6 +39,7 @@ pub fn router() -> Router {
 }
 
 /// Every file part (`files[]`, or a single zip) and the label field.
+#[tracing::instrument(skip_all, name = "skills.routes::upload", err(Debug, level = "debug"))]
 async fn upload(
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Result<(Vec<UploadFile>, Option<String>), ApiError> {
@@ -65,6 +66,7 @@ fn page_of(rows: Vec<serde_json::Value>, page: &Pagination, beta: bool) -> Skill
     }
 }
 
+#[tracing::instrument(skip_all, name = "skills.routes::create", err(Debug, level = "debug"))]
 async fn create(
     Extension(svc): Extension<Arc<SkillsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -75,6 +77,7 @@ async fn create(
     Ok(Json(svc.create(&ctx, files, label).await?.wire(betas.has(SKILLS))).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "skills.routes::list", err(Debug, level = "debug"))]
 async fn list(
     Extension(svc): Extension<Arc<SkillsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -93,6 +96,7 @@ async fn list(
     Ok(Json(page_of(rows, &page, beta)).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "skills.routes::get_one", err(Debug, level = "debug"))]
 async fn get_one(
     Extension(svc): Extension<Arc<SkillsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -102,6 +106,7 @@ async fn get_one(
     Ok(Json(svc.get(&ctx, &id).await?.wire(betas.has(SKILLS))).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "skills.routes::delete_one", err(Debug, level = "debug"))]
 async fn delete_one(
     Extension(svc): Extension<Arc<SkillsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -111,6 +116,7 @@ async fn delete_one(
     Ok(Json(Deleted::new(id, "skill_deleted")).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "skills.routes::list_versions", err(Debug, level = "debug"))]
 async fn list_versions(
     Extension(svc): Extension<Arc<SkillsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -124,6 +130,7 @@ async fn list_versions(
     Ok(Json(page_of(rows, &page, beta)).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "skills.routes::create_version", err(Debug, level = "debug"))]
 async fn create_version(
     Extension(svc): Extension<Arc<SkillsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -135,6 +142,7 @@ async fn create_version(
     Ok(Json(svc.create_version(&ctx, &id, files).await?.wire(betas.has(SKILLS))).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "skills.routes::get_version", err(Debug, level = "debug"))]
 async fn get_version(
     Extension(svc): Extension<Arc<SkillsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -144,6 +152,7 @@ async fn get_version(
     Ok(Json(svc.version(&ctx, &id, &version).await?.wire(betas.has(SKILLS))).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "skills.routes::download_version", err(Debug, level = "debug"))]
 async fn download_version(
     Extension(svc): Extension<Arc<SkillsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -154,6 +163,7 @@ async fn download_version(
     Ok(([(axum::http::header::CONTENT_TYPE, "application/zip")], zip).into_response())
 }
 
+#[tracing::instrument(skip_all, name = "skills.routes::delete_version", err(Debug, level = "debug"))]
 async fn delete_version(
     Extension(svc): Extension<Arc<SkillsService>>,
     Extension(ctx): Extension<AuthContext>,

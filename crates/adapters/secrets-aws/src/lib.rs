@@ -104,6 +104,7 @@ impl AwsSecretStore {
     /// Check `config`, and that its KMS key is reachable and fit to encrypt
     /// secrets, then build the client. Fails before any secret call when
     /// either is not.
+    #[tracing::instrument(skip_all, name = "secrets.aws.connect", err(Debug, level = "debug"))]
     pub async fn connect(config: &AwsSecretsConfig) -> Result<Self, SecretError> {
         name::check_prefix(&config.prefix)?;
         if !(7..=30).contains(&config.recovery_window_days) {

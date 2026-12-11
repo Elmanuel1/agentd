@@ -53,6 +53,11 @@ struct NewVault {
 
 #[async_trait]
 impl VaultStore for PgVaultsStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vaults::insert_vault",
+        err(Debug, level = "debug")
+    )]
     async fn insert_vault(
         &self,
         ws: &WorkspaceId,
@@ -75,6 +80,11 @@ impl VaultStore for PgVaultsStore {
         .map_err(diesel_be)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vaults::get_vault",
+        err(Debug, level = "debug")
+    )]
     async fn get_vault(&self, ws: &WorkspaceId, id: &VaultId) -> Result<Vault, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let doc: Option<serde_json::Value> = vaults::table
@@ -88,6 +98,11 @@ impl VaultStore for PgVaultsStore {
         parse_doc(doc.ok_or(StoreError::VaultNotFound)?)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vaults::replace_vault",
+        err(Debug, level = "debug")
+    )]
     async fn replace_vault(&self, ws: &WorkspaceId, vault: Vault) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let affected = diesel::update(
@@ -105,6 +120,11 @@ impl VaultStore for PgVaultsStore {
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vaults::named_vaults",
+        err(Debug, level = "debug")
+    )]
     async fn named_vaults(&self, ws: &WorkspaceId, ids: &[VaultId]) -> Result<Vec<Vault>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let docs: Vec<serde_json::Value> = vaults::table
@@ -117,6 +137,11 @@ impl VaultStore for PgVaultsStore {
         docs.into_iter().map(parse_doc).collect()
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vaults::list_vaults",
+        err(Debug, level = "debug")
+    )]
     async fn list_vaults(&self, ws: &WorkspaceId, page: &Pagination) -> Result<Vec<Vault>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let docs: Vec<serde_json::Value> = vaults::table

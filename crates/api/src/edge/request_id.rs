@@ -8,6 +8,7 @@ use axum::response::Response;
 use shared::{NoRequestId, RequestId, with_request_id};
 
 /// Mint the request's id, run it, and stamp the id on the response.
+#[tracing::instrument(skip_all, name = "api.edge::request_id::request_id")]
 pub async fn request_id(mut req: Request, next: Next) -> Response {
     let id = RequestId::generate();
     req.extensions_mut().insert(id.clone());

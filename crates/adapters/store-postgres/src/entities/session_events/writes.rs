@@ -10,6 +10,11 @@ use shared::{Timestamp, WorkspaceId};
 /// writers appending to one session at once would otherwise commit out of
 /// `seq` order: T1 takes seq 10, T2 takes 11 and commits first, and a stream
 /// reading after 9 moves its cursor to 11 and never sends 10.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::session_events::writes::lock",
+    err(Debug, level = "debug")
+)]
 pub(crate) async fn lock(c: &mut AsyncPgConnection, id: &SessionId) -> Result<(), diesel::result::Error> {
     diesel::sql_query("SELECT pg_advisory_xact_lock(hashtext($1))")
         .bind::<Text, _>(id.as_str())
@@ -19,6 +24,11 @@ pub(crate) async fn lock(c: &mut AsyncPgConnection, id: &SessionId) -> Result<()
 }
 
 /// Stamp `at` on those of `ids` not processed yet; their docs, in log order.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::session_events::writes::stamp",
+    err(Debug, level = "debug")
+)]
 pub(crate) async fn stamp(
     c: &mut AsyncPgConnection,
     ws: &WorkspaceId,
@@ -51,6 +61,11 @@ struct SeqDocRow {
     doc: serde_json::Value,
 }
 
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::session_events::writes::insert",
+    err(Debug, level = "debug")
+)]
 pub(crate) async fn insert(
     c: &mut AsyncPgConnection,
     ws: &WorkspaceId,

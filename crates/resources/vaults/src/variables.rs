@@ -46,6 +46,11 @@ impl VaultCredentials {
 
     /// The live environment-variable credentials of `vault_ids`, in order; a
     /// name in an earlier vault wins, as for every vault credential.
+    #[tracing::instrument(
+        skip_all,
+        name = "vaults.variables::environment_credentials",
+        err(Debug, level = "debug")
+    )]
     pub async fn environment_credentials(
         &self,
         ws: &WorkspaceId,

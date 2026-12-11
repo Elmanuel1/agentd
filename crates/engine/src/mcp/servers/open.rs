@@ -16,6 +16,7 @@ impl Mcp {
     /// `agent`'s servers in `session`, read in three statements (its
     /// environment, its stored connections, its credentials); none when the
     /// agent declares no server.
+    #[tracing::instrument(skip_all, name = "engine.mcp::servers::open::servers", err(Debug, level = "debug"))]
     pub async fn servers(
         &self,
         ws: &WorkspaceId,

@@ -39,6 +39,11 @@ mod rows;
 use self::rows::Counts;
 
 /// Put the session's own step on the queue in the append's transaction.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::loop_steps::enqueue",
+    err(Debug, level = "debug")
+)]
 pub(crate) async fn enqueue(
     c: &mut AsyncPgConnection,
     ws: &WorkspaceId,
@@ -63,6 +68,11 @@ const WAKE: &str = "INSERT INTO loop_steps (workspace_id, session_id, thread_id)
      DO UPDATE SET wakes = loop_steps.wakes + 1, due_at = least(loop_steps.due_at, now())";
 
 /// Give each of `threads` (`''`: the session's own step) a step due at once.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::loop_steps::wake",
+    err(Debug, level = "debug")
+)]
 pub(super) async fn wake(
     c: &mut AsyncPgConnection,
     ws: &WorkspaceId,
@@ -85,6 +95,11 @@ pub(super) async fn wake(
 /// The session's steps go with the session, in its delete's transaction,
 /// before its row: the session's own step first, in the order a step's
 /// commit locks them, so the two never wait on each other in a cycle.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::loop_steps::forget",
+    err(Debug, level = "debug")
+)]
 pub(crate) async fn forget(
     c: &mut AsyncPgConnection,
     ws: &WorkspaceId,
@@ -101,22 +116,47 @@ pub(crate) async fn forget(
 }
 
 impl NativeSteps for PgSteps {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::loop_steps::claim",
+        err(Debug, level = "debug")
+    )]
     async fn claim(&self, owner: &str, lease: i64, per_workspace: i64) -> Result<Option<Claim>, StoreError> {
         claim::claim(&self.backend, owner, lease, per_workspace).await
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::loop_steps::write",
+        err(Debug, level = "debug")
+    )]
     async fn write(&self, claim: &Claim, lease: i64, write: StepWrite<'_>) -> Result<bool, StoreError> {
         held::write(&self.backend, claim, lease, write).await
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::loop_steps::commit",
+        err(Debug, level = "debug")
+    )]
     async fn commit(&self, claim: &Claim, end: StepEnd, write: StepWrite<'_>) -> Result<bool, StoreError> {
         held::commit(&self.backend, claim, end, write).await
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::loop_steps::defer",
+        err(Debug, level = "debug")
+    )]
     async fn defer(&self, claim: &Claim, seconds: i64) -> Result<(), StoreError> {
         held::defer(&self.backend, claim, seconds).await
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::loop_steps::counts",
+        err(Debug, level = "debug")
+    )]
     async fn counts(&self) -> Result<StepCounts, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         // A lease that ran out is claimable again, so it counts as due.

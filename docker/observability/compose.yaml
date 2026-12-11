@@ -24,4 +24,6 @@ services:
     volumes:
       - ./grafana/agentd-dashboard.json:/otel-lgtm/agentd/agentd-dashboard.json:ro
       - ./grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/agentd.yaml:ro
+      - ./grafana/agentd-slos-dashboard.json:/otel-lgtm/agentd/agentd-slos-dashboard.json:ro
       - ./grafana/alerts.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/agentd.yaml:ro
+      - ./grafana/slo-alerts.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/agentd-slos.yaml:ro

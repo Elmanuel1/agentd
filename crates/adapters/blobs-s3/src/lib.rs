@@ -68,6 +68,7 @@ impl std::fmt::Debug for S3BlobStore {
 impl S3BlobStore {
     /// Build the client from `config`, and create the bucket when the config
     /// asks for it.
+    #[tracing::instrument(skip_all, name = "blobs.s3.connect", err(Debug, level = "debug"))]
     pub async fn connect(config: &S3Config) -> Result<Self, BlobError> {
         let shared = aws_common::sdk_config(config.region.as_deref(), config.role_arn.as_deref()).await;
         // The endpoint applies to S3 only: STS keeps its own. Checksums are
@@ -92,6 +93,7 @@ impl S3BlobStore {
         Ok(store)
     }
 
+    #[tracing::instrument(skip_all, name = "blobs.s3.ensure_bucket", err(Debug, level = "debug"))]
     async fn ensure_bucket(&self, location: Option<String>) -> Result<(), BlobError> {
         match self.client.head_bucket().bucket(&self.bucket).send().await {
             Ok(_) => Ok(()),
@@ -118,6 +120,7 @@ impl S3BlobStore {
 }
 
 impl NativeBlobStore for S3BlobStore {
+    #[tracing::instrument(skip_all, name = "blobs.s3.put", err(Debug, level = "debug"))]
     async fn put(&self, key: &str, bytes: Bytes) -> Result<(), BlobError> {
         self.client
             .put_object()
@@ -131,6 +134,7 @@ impl NativeBlobStore for S3BlobStore {
         Ok(())
     }
 
+    #[tracing::instrument(skip_all, name = "blobs.s3.get", err(Debug, level = "debug"))]
     async fn get(&self, key: &str) -> Result<Bytes, BlobError> {
         let out =
             self.client.get_object().bucket(&self.bucket).key(key).send().await.map_err(|e| match &e {
@@ -143,6 +147,7 @@ impl NativeBlobStore for S3BlobStore {
         Ok(data.into_bytes())
     }
 
+    #[tracing::instrument(skip_all, name = "blobs.s3.delete", err(Debug, level = "debug"))]
     async fn delete(&self, key: &str) -> Result<(), BlobError> {
         self.client
             .delete_object()
@@ -154,6 +159,7 @@ impl NativeBlobStore for S3BlobStore {
         Ok(())
     }
 
+    #[tracing::instrument(skip_all, name = "blobs.s3.list", err(Debug, level = "debug"))]
     async fn list(&self, prefix: &str, after: Option<String>) -> Result<Page<String>, BlobError> {
         let page = self
             .client

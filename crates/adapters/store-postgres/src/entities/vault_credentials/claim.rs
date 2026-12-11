@@ -18,6 +18,11 @@ const KEY: &str = "workspace_id = $1 AND vault_id = $2 AND credential_id = $3";
 
 #[async_trait]
 impl CredentialClaims for PgVaultsStore {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_credentials::claim::claim_credential",
+        err(Debug, level = "debug")
+    )]
     async fn claim_credential(
         &self,
         ws: &WorkspaceId,
@@ -42,6 +47,11 @@ impl CredentialClaims for PgVaultsStore {
         Ok(affected == 1)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_credentials::claim::write_claimed",
+        err(Debug, level = "debug")
+    )]
     async fn write_claimed(
         &self,
         ws: &WorkspaceId,
@@ -85,6 +95,11 @@ impl CredentialClaims for PgVaultsStore {
 impl PgVaultsStore {
     /// An update came between the claim and the write, or the credential was
     /// archived or deleted meanwhile, which takes its secret out.
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::vault_credentials::claim::settle",
+        err(Debug, level = "debug")
+    )]
     async fn settle(
         &self,
         ws: &WorkspaceId,

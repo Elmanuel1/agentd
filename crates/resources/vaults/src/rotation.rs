@@ -19,6 +19,7 @@ const UPDATE_TRIES: usize = 3;
 
 impl VaultsService {
     /// `POST /v1/vaults/{vid}/credentials/{cid}`.
+    #[tracing::instrument(skip_all, name = "vaults.rotation::update_credential", err(Debug, level = "debug"))]
     pub async fn update_credential(
         &self,
         ctx: &AuthContext,

@@ -20,10 +20,12 @@ pub const USAGE: &str =
        agentd environment-keys revoke <envkey_id>";
 
 /// Run `args` (the words after `agentd environment-keys`) against `config`'s backends.
+#[tracing::instrument(skip_all, name = "api.cli::environment_keys::environment_keys")]
 pub async fn environment_keys(config: &Config, args: &[String]) -> ExitCode {
     super::command::run("environment-keys", USAGE, Kind::Environment, args, |c| run(config, c)).await
 }
 
+#[tracing::instrument(skip_all, name = "api.cli::environment_keys::run", err(Debug, level = "debug"))]
 async fn run(config: &Config, command: KeysCommand) -> Result<(), String> {
     let (pg, peppers) = super::backend(config).await?;
     let keys = EnvironmentKeysService::new(Arc::new(PgEnvironmentKeysStore::new(pg)), peppers);

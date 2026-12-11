@@ -73,6 +73,11 @@ pub struct Validation {
 
 impl VaultsService {
     /// `POST /v1/vaults/{vid}/credentials/{cid}/mcp_oauth_validate`.
+    #[tracing::instrument(
+        skip_all,
+        name = "vaults.validate::validate_mcp_oauth",
+        err(Debug, level = "debug")
+    )]
     pub async fn validate_mcp_oauth(
         &self,
         ctx: &AuthContext,

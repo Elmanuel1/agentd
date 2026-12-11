@@ -32,6 +32,11 @@ impl PgSessionEventLog {
 }
 
 impl NativeSessionEventLog for PgSessionEventLog {
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::session_events::append_events",
+        err(Debug, level = "debug")
+    )]
     async fn append_events(
         &self,
         ws: &WorkspaceId,
@@ -53,6 +58,11 @@ impl NativeSessionEventLog for PgSessionEventLog {
         .map_err(log_be)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::session_events::update_processed_at",
+        err(Debug, level = "debug")
+    )]
     async fn update_processed_at(
         &self,
         ws: &WorkspaceId,
@@ -64,6 +74,11 @@ impl NativeSessionEventLog for PgSessionEventLog {
         stamp(&mut conn, ws, id, ids, at).await.map_err(diesel_be)?.into_iter().map(parse_doc).collect()
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::session_events::append_answers",
+        err(Debug, level = "debug")
+    )]
     async fn append_answers(
         &self,
         ws: &WorkspaceId,
@@ -113,6 +128,11 @@ impl NativeSessionEventLog for PgSessionEventLog {
         .map_err(log_be)
     }
 
+    #[tracing::instrument(
+        skip_all,
+        name = "store.postgres.entities::session_events::delete_events_of",
+        err(Debug, level = "debug")
+    )]
     async fn delete_events_of(&self, sessions: &[(WorkspaceId, SessionId)]) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let (ws, ids): (Vec<&str>, Vec<&str>) =
