@@ -9,6 +9,7 @@ use super::stall::stalled;
 use super::turn::Turn;
 use crate::model::{Block, ModelResponse, ModelTool, StopKind};
 use crate::turn::policy::{Disposition, LIST_AGENTS, Toolbox};
+use sessions::steps::StepEnd;
 
 const SESSION: &str = include_str!("../../../../conformance/fixtures/session.create.json");
 
@@ -63,8 +64,60 @@ fn lead(tools: &Toolbox, r: &ModelResponse, grading: Option<&grade::Outcome>) ->
         log: &[],
         grading,
         show_thinking: false,
+        continues: true,
     };
     wire(&led(&call, r).events)
+}
+
+/// A reply the output cap cut off after a signed thinking block, an unsigned
+/// one, its text and a call.
+fn cut() -> ModelResponse {
+    ModelResponse {
+        content: vec![
+            Block::Thinking { thinking: String::new(), signature: "sig".into() },
+            Block::text("rows 1-40"),
+            Block::Thinking { thinking: String::new(), signature: String::new() },
+            Block::ToolUse { id: "toolu_1".into(), name: "bash".into(), input: json!({"comm": ""}) },
+        ],
+        stop: StopKind::MaxTokens,
+        thought: true,
+        cost: Some(0.001),
+        ..reply(&[])
+    }
+}
+
+#[test]
+fn a_cut_off_reply_keeps_what_it_finished_and_its_turn_goes_on() {
+    let mut tools = Toolbox::default();
+    tools.add(tool("bash"), Disposition::Allow { evaluation: None });
+    let (turn, start, session) = (turn(), EventId::generate(), session());
+    let call = |continues| Call {
+        turn: &turn,
+        start: &start,
+        tools: &tools,
+        cloud: true,
+        more: false,
+        session: &session,
+        log: &[],
+        grading: None,
+        show_thinking: false,
+        continues,
+    };
+    let out = led(&call(true), &cut());
+    let events = wire(&out.events);
+    assert_eq!(
+        types(&events),
+        ["agent.thinking", "agent.message", "span.model_request_end"],
+        "no call it cut off"
+    );
+    assert_eq!((out.end, out.idle), (StepEnd::Again, None), "the next call continues it, no idle");
+    let kept: Vec<&Value> = out.engine.iter().map(|(_, v)| v).collect();
+    assert_eq!(kept[0]["thinking"].as_array().unwrap().len(), 1, "only the signed block goes back");
+    assert_eq!(kept[1], &json!({"list_cost_nanos": 1_000_000, "continued": true}));
+
+    let out = led(&call(false), &cut());
+    assert_eq!((out.end, out.idle), (StepEnd::Done, None), "at the last continuation the step stops it");
+    assert_eq!(out.engine[1].1, json!({"list_cost_nanos": 1_000_000}), "not continued");
 }
 
 #[test]
@@ -171,6 +224,7 @@ fn a_reply_s_signed_thinking_is_kept_beside_its_agent_thinking() {
         log: &[],
         grading: None,
         show_thinking: false,
+        continues: true,
     };
     let out = led(&call, &r);
     let thinking = out
@@ -219,6 +273,7 @@ fn a_summarized_reply_serves_its_thinking_on_agent_thinking() {
         log: &[],
         grading: None,
         show_thinking,
+        continues: true,
     };
     let content = |show| {
         let out = led(&call(show), &r);
@@ -255,6 +310,7 @@ fn a_summarized_reply_with_no_readable_thinking_serves_no_content() {
         log: &[],
         grading: None,
         show_thinking: true,
+        continues: true,
     };
     let out = led(&call, &r);
     let thinking = out
@@ -498,6 +554,7 @@ fn a_summarized_reply_serves_an_openai_compatible_model_s_reasoning() {
         log: &[],
         grading: None,
         show_thinking,
+        continues: true,
     };
     let content = |show| {
         let out = led(&call(show), &r);

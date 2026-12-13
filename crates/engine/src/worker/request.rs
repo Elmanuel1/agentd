@@ -46,13 +46,20 @@ impl Loop {
             .as_ref()
             .and_then(|e| serde_json::to_value(e).ok()?.as_str().map(str::to_owned));
         let skills = self.skills(ws, agent).await;
+        // Read already, by `fit`; a list unreadable now leaves the cap to the
+        // setting alone.
+        let limits = self.models.client.limits(&agent.config.model.id).await;
+        let max_tokens = match limits {
+            Ok(limits) => limits.max_tokens(self.models.max_tokens),
+            Err(_) => self.models.max_tokens.unwrap_or(crate::model::UNSTREAMED_MAX_TOKENS),
+        };
         let request = ModelRequest {
             model: agent.config.model.id.clone(),
             agent: agent.config.name.clone(),
             system: system_prompt(agent, &skills),
             messages,
             tools: tools.tools.clone(),
-            max_tokens: self.models.max_tokens,
+            max_tokens,
             effort,
             compact: None,
             summarized_thinking: self.models.summarized_thinking,

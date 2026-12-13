@@ -9,6 +9,8 @@ mod common;
 mod compact;
 #[path = "agent_loop/created.rs"]
 mod created;
+#[path = "agent_loop/cutoff.rs"]
+mod cutoff;
 #[path = "agent_loop/mcp.rs"]
 mod mcp;
 #[path = "agent_loop/outcome.rs"]
@@ -28,7 +30,7 @@ use axum::http::StatusCode;
 use common::{Auth, KEY, Rig, Streaming, request, send_to};
 use engine::model::budget::{Admit, ModelBudget, NativeModelBudget, Unlimited};
 use engine::model::retry::Retry;
-use engine::model::{Block, ModelError, ModelRequest, ModelResponse, NativeModelClient, StopKind};
+use engine::model::{Block, Limits, ModelError, ModelRequest, ModelResponse, NativeModelClient, StopKind};
 use engine::worker::{Loop, Models, Settings, Stores as LoopStores};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -49,6 +51,8 @@ enum Say {
     Hold,
     /// End the turn with no content at all.
     Empty,
+    /// Stop at the output cap after this text, and a call it cut off when given.
+    Cut(&'static str, Option<&'static str>),
     Fail(ModelError),
 }
 
@@ -63,6 +67,8 @@ struct Scripted {
     agents: Mutex<std::collections::HashMap<String, VecDeque<Say>>>,
     asked: Mutex<Vec<ModelRequest>>,
     window: Mutex<u64>,
+    /// The most output tokens the model list gives; `None`, it gives none.
+    max_output: Mutex<Option<u32>>,
     summaries: Mutex<VecDeque<Option<&'static str>>>,
     /// The input tokens each turn reports.
     input: Mutex<u64>,
@@ -130,13 +136,27 @@ impl NativeModelClient for Scripted {
             }
             Say::Hold => return std::future::pending().await,
             Say::Empty => (Vec::new(), StopKind::EndTurn),
+            Say::Cut(text, call) => {
+                let mut blocks = vec![
+                    Block::Thinking { thinking: String::new(), signature: "sig".into() },
+                    Block::text(text),
+                ];
+                let cut = call.map(|name| Block::ToolUse {
+                    id: "toolu_1".into(),
+                    name: name.into(),
+                    input: json!({}),
+                });
+                blocks.extend(cut);
+                (blocks, StopKind::MaxTokens)
+            }
             Say::Fail(e) => return Err(e),
         };
-        Ok(ModelResponse { content, stop, usage, thought: false, reasoning: None, cost: Some(0.004) })
+        let thought = content.iter().any(|b| matches!(b, Block::Thinking { .. }));
+        Ok(ModelResponse { content, stop, usage, thought, reasoning: None, cost: Some(0.004) })
     }
 
-    async fn window(&self, _: &str) -> Result<u64, ModelError> {
-        Ok(*self.window.lock())
+    async fn limits(&self, _: &str) -> Result<Limits, ModelError> {
+        Ok(Limits { window: *self.window.lock(), max_output: *self.max_output.lock() })
     }
 }
 
@@ -222,6 +242,10 @@ struct Tune {
     lease: Duration,
     /// The step queue it claims from, when not the rig's.
     queue: Option<Arc<dyn sessions::steps::Steps>>,
+    /// `AGENTD_MAX_OUTPUT_TOKENS`.
+    max_tokens: Option<u32>,
+    /// `AGENTD_MAX_CONTINUATIONS`.
+    continuations: u32,
 }
 
 impl Default for Tune {
@@ -236,6 +260,8 @@ impl Default for Tune {
             mcp_timeout: None,
             lease: Duration::from_secs(60),
             queue: None,
+            max_tokens: Some(1000),
+            continuations: 8,
         }
     }
 }
@@ -285,7 +311,19 @@ impl NativeSessionsStore for Unreadable {
 
 /// `on_loop`, with a worker tuned by `tune`.
 async fn worker(rig: &Rig, model: Arc<Scripted>, tune: Tune) -> (Router, Worker) {
-    let Tune { memory_target, budget, sessions, guard, compaction, hooks, mcp_timeout, lease, queue } = tune;
+    let Tune {
+        memory_target,
+        budget,
+        sessions,
+        guard,
+        compaction,
+        hooks,
+        mcp_timeout,
+        lease,
+        queue,
+        max_tokens,
+        continuations,
+    } = tune;
     let turn = SERIAL.lock().await;
     let pg = db().await;
     let mut conn = pg.diesel.get().await.unwrap();
@@ -312,8 +350,15 @@ async fn worker(rig: &Rig, model: Arc<Scripted>, tune: Tune) -> (Router, Worker)
         webhooks: hooks,
     };
     let retry = Retry { attempts: 3, first: Duration::from_millis(10), deadline: Duration::from_secs(20) };
-    let models =
-        Models { client: model, retry, budget, max_tokens: 1000, summarized_thinking: false, compaction };
+    let models = Models {
+        client: model,
+        retry,
+        budget,
+        max_tokens,
+        continuations,
+        summarized_thinking: false,
+        compaction,
+    };
     let settings =
         Settings { owner: format!("test-{}", common::stamp()), lease, per_workspace: 1000, memory_target };
     (app, Worker { task: Loop::new(stores, models, signals, settings).spawn(), _turn: turn })

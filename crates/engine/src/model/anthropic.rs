@@ -2,7 +2,9 @@
 
 use serde_json::{Value, json};
 
-use super::{Block, Message, ModelError, ModelRequest, ModelResponse, NativeModelClient, Role, StopKind};
+use super::{
+    Block, Limits, Message, ModelError, ModelRequest, ModelResponse, NativeModelClient, Role, StopKind,
+};
 
 /// The Messages API version header every request sends.
 const API_VERSION: &str = "2023-06-01";
@@ -184,8 +186,8 @@ impl NativeModelClient for AnthropicModel {
         Ok(parse(&v))
     }
 
-    async fn window(&self, model: &str) -> Result<u64, ModelError> {
-        self.read_window(model).await
+    async fn limits(&self, model: &str) -> Result<Limits, ModelError> {
+        self.read_limits(model).await
     }
 }
 

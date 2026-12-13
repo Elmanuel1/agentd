@@ -19,6 +19,40 @@ pub use unanswered::Unanswered;
 use super::delegation;
 pub use super::delegation::SEND_TO_AGENT;
 
+/// What the loop keeps beside a call's `span.model_request_end` when the
+/// call stopped at the output cap and the next call continues it.
+pub const CONTINUED: &str = "continued";
+
+/// What the model reads after a reply the output cap cut off, as the Messages
+/// API's guide continues one: the reply as it stands, then a user turn
+/// asking for the rest (a trailing assistant turn, a prefill, is refused by
+/// current models).
+pub const CONTINUE: &str = "Your response was cut off because it reached the maximum output length. \
+Continue from where you left off. A tool call that was cut off did not run: make it again.";
+
+/// Whether the loop marked `id`, a `span.model_request_end`, as continued.
+fn continued(kept: &Kept, id: &EventId) -> bool {
+    kept.get(id).is_some_and(|k| k[CONTINUED].as_bool() == Some(true))
+}
+
+/// The calls of the thread's current turn that continued a reply the output
+/// cap cut off: the run of such calls that `events` (one thread's, oldest
+/// first) ends with. Any input, tool call or other reply ends the run.
+pub fn continuations(events: &[&Event], kept: &Kept) -> u32 {
+    let mut n = 0;
+    for ev in events.iter().rev() {
+        match &ev.payload {
+            EventPayload::Span(SpanEvent::ModelRequestEnd { .. }) if continued(kept, &ev.id) => n += 1,
+            EventPayload::Span(SpanEvent::ModelRequestStart {})
+            | EventPayload::Agent(AgentEvent::Thinking { .. } | AgentEvent::Message { .. }) => {}
+            // Queued behind the turn, not yet taken.
+            EventPayload::User(_) if ev.processed_at.is_none() => {}
+            _ => break,
+        }
+    }
+    n
+}
+
 /// What a thread's log says.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct History {
@@ -80,6 +114,9 @@ pub fn rebuild(events: &[&Event], rubrics: &HashMap<String, String>, kept: &Kept
         let id = ev.id.as_str().to_owned();
         match &ev.payload {
             EventPayload::Span(SpanEvent::ModelRequestStart {}) => b.step(),
+            EventPayload::Span(SpanEvent::ModelRequestEnd { .. }) if continued(kept, &ev.id) => {
+                b.text(CONTINUE.to_owned())
+            }
             // Its signed blocks go back unmodified, first in its call's message.
             EventPayload::Agent(AgentEvent::Thinking { .. }) => b.assistant.extend(
                 kept.get(&ev.id)
