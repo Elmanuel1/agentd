@@ -37,6 +37,7 @@ fn reply(calls: &[&str]) -> ModelResponse {
         stop: StopKind::ToolUse,
         usage: ModelUsage::default(),
         thought: false,
+        reasoning: None,
         cost: None,
     }
 }
@@ -471,4 +472,44 @@ fn a_turn_an_interrupt_ended_starts_no_grading_round() {
     turn(&mut log);
     log.push(ended());
     assert!(super::settle::round(&session, &log).is_some(), "the next turn's reply is graded");
+}
+
+#[test]
+fn a_summarized_reply_serves_an_openai_compatible_model_s_reasoning() {
+    // An OpenAI-compatible reply has no thinking blocks; its reasoning text is
+    // served under the same AGENTD_THINKING_DISPLAY=summarized, and nothing is
+    // kept beside the event.
+    let (turn, start, session) = (turn(), EventId::generate(), session());
+    let r = ModelResponse {
+        content: vec![Block::text("hi")],
+        thought: true,
+        reasoning: Some("Check page 3.".into()),
+        stop: StopKind::EndTurn,
+        ..reply(&[])
+    };
+    let tools = Toolbox::default();
+    let call = |show_thinking| Call {
+        turn: &turn,
+        start: &start,
+        tools: &tools,
+        cloud: false,
+        more: false,
+        session: &session,
+        log: &[],
+        grading: None,
+        show_thinking,
+    };
+    let content = |show| {
+        let out = led(&call(show), &r);
+        assert!(out.engine.is_empty());
+        let thinking = out
+            .events
+            .iter()
+            .find(|e| matches!(e.payload, EventPayload::Agent(sessions::events::AgentEvent::Thinking { .. })))
+            .cloned()
+            .unwrap();
+        serde_json::to_value(thinking).unwrap().get("content").cloned()
+    };
+    assert_eq!(content(true), Some(json!("Check page 3.")));
+    assert_eq!(content(false), None, "live's agent.thinking carries no content");
 }

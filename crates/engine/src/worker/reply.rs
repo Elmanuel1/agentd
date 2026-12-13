@@ -59,7 +59,10 @@ pub(super) fn led(c: &Call<'_>, r: &ModelResponse) -> Led {
             .iter()
             .filter(|b| matches!(b, Block::Thinking { .. } | Block::RedactedThinking { .. }))
             .collect();
-        let content = c.show_thinking.then(|| summary(&blocks)).filter(|s| !s.is_empty());
+        let content = c
+            .show_thinking
+            .then(|| Some(summary(&blocks)).filter(|s| !s.is_empty()).or_else(|| r.reasoning.clone()))
+            .flatten();
         let thinking = turn.event(AgentEvent::Thinking { content });
         engine.extend((!blocks.is_empty()).then(|| (thinking.id.clone(), json!({ "thinking": blocks }))));
         events.push(thinking);

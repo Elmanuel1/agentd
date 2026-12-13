@@ -145,10 +145,30 @@ pub fn parse(v: &Value) -> Result<ModelResponse, ModelError> {
         input_tokens: crate::json::at(u, "/prompt_tokens").as_u64().unwrap_or(0).saturating_sub(cached),
         output_tokens: crate::json::at(u, "/completion_tokens").as_u64().unwrap_or(0),
     };
+    let reasoning = reasoning(msg);
     let thought = crate::json::at(u, "/completion_tokens_details/reasoning_tokens").as_u64().unwrap_or(0) > 0
-        || crate::json::at(msg, "/reasoning").as_str().is_some_and(|r| !r.is_empty());
+        || reasoning.is_some();
     let cost = crate::json::at(u, "/cost").as_f64();
-    Ok(ModelResponse { content, stop, usage, thought, cost })
+    Ok(ModelResponse { content, stop, usage, thought, reasoning, cost })
+}
+
+/// The reply's readable reasoning: `message.reasoning`, or else the summary
+/// and text entries of `message.reasoning_details` (encrypted ones have none).
+fn reasoning(msg: &Value) -> Option<String> {
+    let text = crate::json::at(msg, "/reasoning").as_str().map(str::trim).unwrap_or_default().to_owned();
+    let text = match text.is_empty() {
+        false => text,
+        true => crate::json::at(msg, "/reasoning_details")
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|d| d.get("summary").or_else(|| d.get("text")).and_then(Value::as_str))
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+    };
+    (!text.is_empty()).then_some(text)
 }
 
 impl NativeModelClient for OpenAiCompatModel {

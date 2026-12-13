@@ -98,7 +98,14 @@ impl NativeModelClient for Scripted {
                 None => Vec::new(),
             };
             let stop = if content.is_empty() { StopKind::EndTurn } else { StopKind::Compaction };
-            return Ok(ModelResponse { content, stop, usage, thought: false, cost: Some(0.001) });
+            return Ok(ModelResponse {
+                content,
+                stop,
+                usage,
+                thought: false,
+                reasoning: None,
+                cost: Some(0.001),
+            });
         }
         let own = self.agents.lock().get_mut(&agent).and_then(VecDeque::pop_front);
         let say = own.or_else(|| self.script.lock().pop_front()).unwrap_or(Say::Text("done"));
@@ -125,7 +132,7 @@ impl NativeModelClient for Scripted {
             Say::Empty => (Vec::new(), StopKind::EndTurn),
             Say::Fail(e) => return Err(e),
         };
-        Ok(ModelResponse { content, stop, usage, thought: false, cost: Some(0.004) })
+        Ok(ModelResponse { content, stop, usage, thought: false, reasoning: None, cost: Some(0.004) })
     }
 
     async fn window(&self, _: &str) -> Result<u64, ModelError> {

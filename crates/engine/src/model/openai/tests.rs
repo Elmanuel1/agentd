@@ -52,5 +52,27 @@ fn a_response_maps_calls_and_cached_usage() {
     assert_eq!(r.usage.input_tokens, 40);
     assert_eq!(r.usage.cache_read_input_tokens, 60);
     assert!(r.thought);
+    assert_eq!(r.reasoning, None, "reasoning tokens alone carry no text");
     assert_eq!(r.tool_uses().next().unwrap().2["file_path"], "/x");
+}
+
+#[test]
+fn a_response_keeps_its_readable_reasoning() {
+    let reply = |msg: serde_json::Value| {
+        parse(&json!({"choices": [{"finish_reason": "stop", "message": msg}]})).unwrap()
+    };
+    let r = reply(json!({"content": "hi", "reasoning": " Check page 3. "}));
+    assert_eq!(r.reasoning.as_deref(), Some("Check page 3."));
+    assert!(r.thought);
+    assert_eq!(r.content, vec![Block::text("hi")], "the reasoning is not part of what is sent back");
+    let r = reply(json!({"content": "hi", "reasoning": null, "reasoning_details": [
+        {"type": "reasoning.summary", "summary": "Read the addendum."},
+        {"type": "reasoning.encrypted", "data": "enc"},
+        {"type": "reasoning.text", "text": "Then cite it."}]}));
+    assert_eq!(r.reasoning.as_deref(), Some("Read the addendum.\n\nThen cite it."));
+    let r = reply(
+        json!({"content": "hi", "reasoning_details": [{"type": "reasoning.encrypted", "data": "enc"}]}),
+    );
+    assert_eq!(r.reasoning, None);
+    assert!(!r.thought);
 }
