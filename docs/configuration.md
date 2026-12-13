@@ -48,7 +48,7 @@ fakes in test code, never from configuration ([Security](#security)).
 | `AGENTD_S3_LOCATION_CONSTRAINT` | the region on AWS S3 (none in `us-east-1`); none with a custom endpoint | The location constraint a created bucket gets, for an S3-compatible store that names locations its own way |
 | `AGENTD_API_KEY_PEPPERS` | required | `<id>:<hex>,…`: the peppers every API key digest is keyed with (see [Keys from the environment](#keys-from-the-environment)) |
 | `AGENTD_WORK_TOKEN_KEYS` | required | `<id>:<hex>,…`: the first signs work tokens, every one verifies them |
-| `AGENTD_PROXY_URL_TEMPLATE` | `http://proxy-{environment}.ws-{workspace}:8080` | A `cloud` work secret's `HTTPS_PROXY`, the egress proxy of the session's workspace and environment; it must name both `{workspace}` and `{environment}` (see [Work](#work)) |
+| `AGENTD_PROXY_URL_TEMPLATE` | `http://proxy-{environment}.ws-{workspace}:8080` | A `cloud` work secret's `HTTPS_PROXY` (set only when the session has a credential), the egress proxy of the session's workspace and environment; it must name both `{workspace}` and `{environment}` (see [Work](#work)) |
 | `AGENTD_RUNTIME_KEYS` | unset (no runtime key) | agentd's runtime keys, `sk-ant-oat01-…`, comma separated, the current one first |
 | `AGENTD_ANTHROPIC_API_KEY` | unset (no Anthropic models) | The loop's key for the Messages API |
 | `AGENTD_OPENROUTER_API_KEY` | unset (no OpenAI-compatible models) | The loop's key for the API at `AGENTD_MODEL_BASE_URL` |
@@ -445,9 +445,12 @@ The work secret is base64url JSON with live's nine keys in live's order:
 `cloud` session, `environment_variables` maps the `secret_name` of each
 unarchived `environment_variable` credential in its vaults (the first vault in
 `vault_ids` wins a name) to its placeholder, `agentd-ph-<credential id>`, never
-the value, and sets `HTTPS_PROXY` to the egress proxy of the session's
-workspace and environment, over any credential of that name. The proxy swaps a
-placeholder for the value on the credential's allowed hosts. `HTTPS_PROXY` comes
+the value, and, when it lists any, sets `HTTPS_PROXY` to the egress proxy of
+the session's workspace and environment, over any credential of that name. The
+proxy swaps a placeholder for the value on the credential's allowed hosts. A
+session with no such credential has no placeholder to swap, so it gets no
+`HTTPS_PROXY` and its tools reach the network as the sandbox's own policy lets
+them. `HTTPS_PROXY` comes
 from `AGENTD_PROXY_URL_TEMPLATE`, whose `{workspace}` and `{environment}` are
 each filled with its id lowercased, `_` turned into `-`, then `-` and the
 first 8 hex digits of the SHA-256 of the raw id (`wrkspc_01AbC` is

@@ -1,8 +1,8 @@
 //! A work secret's `environment_variables`: for a `cloud` session, one entry
 //! per unarchived `environment_variable` credential in its vaults, named by
-//! its `secret_name` and set to its placeholder, never its value, and
-//! `HTTPS_PROXY`, its pair's egress proxy, which swaps a placeholder for the
-//! value; for a `self_hosted` session, none, as on live.
+//! its `secret_name` and set to its placeholder, never its value, and, when it
+//! has any, `HTTPS_PROXY`, its pair's egress proxy, which swaps a placeholder
+//! for the value; for a `self_hosted` session, none, as on live.
 
 use shared::ports::BoxFuture;
 use std::collections::BTreeMap;
@@ -74,7 +74,8 @@ impl std::fmt::Debug for CloudVariables {
 impl CloudVariables {
     /// `session`'s variables, each set to its placeholder, and `HTTPS_PROXY` set
     /// to the proxy of its workspace and `environment`, over a credential of
-    /// that name.
+    /// that name. A session with no credential has no placeholder to swap, so
+    /// it gets no `HTTPS_PROXY` either.
     pub async fn of(
         &self,
         ctx: &AuthContext,
@@ -84,7 +85,9 @@ impl CloudVariables {
         let listed = self.source.variables(ctx, session).await?;
         let mut out: BTreeMap<String, String> =
             listed.into_iter().map(|v| (v.name, format!("{PLACEHOLDER_PREFIX}{}", v.credential))).collect();
-        out.insert(HTTPS_PROXY.to_owned(), self.proxy.of(&ctx.workspace, environment));
+        if !out.is_empty() {
+            out.insert(HTTPS_PROXY.to_owned(), self.proxy.of(&ctx.workspace, environment));
+        }
         Ok(out)
     }
 }
@@ -109,18 +112,28 @@ mod tests {
         Variable { name: name.to_owned(), credential: credential.to_owned() }
     }
 
+    fn ctx() -> AuthContext {
+        AuthContext {
+            org: OrgId::new("org_01"),
+            workspace: WorkspaceId::new("wrkspc_01AbC"),
+            api_key_id: String::new(),
+        }
+    }
+
     #[tokio::test]
     async fn each_credential_gets_its_placeholder_and_the_session_its_pair_s_proxy() {
         let listed = vec![variable("GITHUB_TOKEN", "cred_01Gh"), variable(HTTPS_PROXY, "cred_01Px")];
         let cloud = CloudVariables { source: Arc::new(Listed(listed)), proxy: ProxyUrl::default() };
-        let ctx = AuthContext {
-            org: OrgId::new("org_01"),
-            workspace: WorkspaceId::new("wrkspc_01AbC"),
-            api_key_id: String::new(),
-        };
-        let vars = cloud.of(&ctx, "sesn_01", "env_01Ab").await.unwrap();
+        let vars = cloud.of(&ctx(), "sesn_01", "env_01Ab").await.unwrap();
         assert_eq!(vars.len(), 2);
         assert_eq!(vars["GITHUB_TOKEN"], "agentd-ph-cred_01Gh");
         assert_eq!(vars[HTTPS_PROXY], "http://proxy-env-01ab-d0b23021.ws-wrkspc-01abc-5bca32d3:8080");
+    }
+
+    #[tokio::test]
+    async fn a_session_with_no_credential_gets_no_proxy() {
+        let cloud = CloudVariables { source: Arc::new(Listed(vec![])), proxy: ProxyUrl::default() };
+        let vars = cloud.of(&ctx(), "sesn_01", "env_01Ab").await.unwrap();
+        assert!(vars.is_empty(), "{vars:?}");
     }
 }
