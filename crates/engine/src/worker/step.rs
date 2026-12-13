@@ -173,6 +173,7 @@ impl Loop {
                     session: &session,
                     log: &read,
                     grading: thread.grading.as_ref(),
+                    show_thinking: self.models.summarized_thinking,
                 };
                 let mut out = led(&call, &reply);
                 settle(&mut out, &turn, &thread, &session, &read, &reply);

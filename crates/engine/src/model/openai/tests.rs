@@ -27,6 +27,7 @@ fn tool_results_become_tool_messages_and_text_follows_them() {
         max_tokens: 10,
         effort: Some("max".into()),
         compact: None,
+        summarized_thinking: false,
     };
     let b = body(&req);
     let m = b["messages"].as_array().unwrap();

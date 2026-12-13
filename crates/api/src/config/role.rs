@@ -42,6 +42,9 @@ pub struct LoopConfig {
     pub memory_target: u16,
     /// `AGENTD_MAX_OUTPUT_TOKENS` (16000).
     pub max_output_tokens: u32,
+    /// `AGENTD_THINKING_DISPLAY` (`omitted`): `summarized` asks each call for
+    /// a summary of its thinking and serves it on `agent.thinking`.
+    pub summarized_thinking: bool,
     /// `AGENTD_MODEL_RPM`: requests per provider and minute; unset, no limit.
     pub rpm: Option<u64>,
     /// `AGENTD_MODEL_ITPM`: input tokens per provider and minute; unset, no limit.
@@ -77,6 +80,7 @@ impl LoopConfig {
             attempts: number(get, "AGENTD_MODEL_ATTEMPTS", 5)?,
             memory_target: memory_target(get)?,
             max_output_tokens: number(get, "AGENTD_MAX_OUTPUT_TOKENS", 16000)?,
+            summarized_thinking: thinking_display(get)?,
             rpm: optional("AGENTD_MODEL_RPM")?,
             itpm: optional("AGENTD_MODEL_ITPM")?,
             anthropic_base_url: get("AGENTD_ANTHROPIC_BASE_URL")
@@ -86,6 +90,17 @@ impl LoopConfig {
             deadline: Duration::from_secs(600),
             compaction: compaction(get)?,
         })
+    }
+}
+
+fn thinking_display(get: &impl Fn(&str) -> Option<String>) -> Result<bool, ConfigError> {
+    match get("AGENTD_THINKING_DISPLAY").as_deref() {
+        None | Some("omitted") => Ok(false),
+        Some("summarized") => Ok(true),
+        Some(other) => Err(ConfigError {
+            var: "AGENTD_THINKING_DISPLAY",
+            reason: format!("expected omitted or summarized, got `{other}`"),
+        }),
     }
 }
 

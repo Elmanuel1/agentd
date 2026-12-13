@@ -82,3 +82,12 @@ fn the_role_and_the_loop_s_settings_come_from_config() {
     assert_eq!(worker.agent_loop.model_base_url, "https://openrouter.ai/api/v1");
     assert_eq!(config(&[("AGENTD_ROLE", "worker")]).unwrap_err().var, "AGENTD_ROLE");
 }
+
+#[test]
+fn thinking_is_omitted_unless_summarized_is_asked_for() {
+    assert!(!config(&[]).unwrap().agent_loop.summarized_thinking, "live serves no thinking");
+    assert!(!config(&[("AGENTD_THINKING_DISPLAY", "omitted")]).unwrap().agent_loop.summarized_thinking);
+    assert!(config(&[("AGENTD_THINKING_DISPLAY", "summarized")]).unwrap().agent_loop.summarized_thinking);
+    let err = config(&[("AGENTD_THINKING_DISPLAY", "full")]).unwrap_err();
+    assert_eq!(err.var, "AGENTD_THINKING_DISPLAY");
+}

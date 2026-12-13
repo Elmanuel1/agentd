@@ -52,7 +52,7 @@ pub fn body(req: &ModelRequest) -> Value {
         "messages": messages,
         "metadata": {"user_id": req.agent},
     });
-    if let Some(thinking) = thinking(&req.model, req.max_tokens) {
+    if let Some(thinking) = thinking(&req.model, req.max_tokens, req.summarized_thinking) {
         crate::json::set(&mut body, "thinking", thinking);
     }
     // The API refuses an empty system text block, and a cache mark on one.
@@ -88,11 +88,14 @@ const BUDGETED: [&str; 3] = ["claude-haiku-4-5", "claude-sonnet-4-5", "claude-op
 
 /// The request's `thinking`: adaptive, or for an older model a budget of a
 /// quarter of the output cap, at least the API's minimum of 1024 tokens and
-/// below the cap, so none when the cap leaves no room.
-fn thinking(model: &str, max_tokens: u32) -> Option<Value> {
+/// below the cap, so none when the cap leaves no room. `summarized` asks an
+/// adaptive model for a readable summary of its thinking, which it otherwise
+/// leaves empty; a budgeted model returns one already.
+fn thinking(model: &str, max_tokens: u32, summarized: bool) -> Option<Value> {
     let budget = (max_tokens / 4).max(1024);
     match BUDGETED.iter().any(|m| model.starts_with(m)) {
         true => (budget < max_tokens).then(|| json!({"type": "enabled", "budget_tokens": budget})),
+        false if summarized => Some(json!({"type": "adaptive", "display": "summarized"})),
         false => Some(json!({"type": "adaptive"})),
     }
 }

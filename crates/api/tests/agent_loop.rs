@@ -305,7 +305,8 @@ async fn worker(rig: &Rig, model: Arc<Scripted>, tune: Tune) -> (Router, Worker)
         webhooks: hooks,
     };
     let retry = Retry { attempts: 3, first: Duration::from_millis(10), deadline: Duration::from_secs(20) };
-    let models = Models { client: model, retry, budget, max_tokens: 1000, compaction };
+    let models =
+        Models { client: model, retry, budget, max_tokens: 1000, summarized_thinking: false, compaction };
     let settings =
         Settings { owner: format!("test-{}", common::stamp()), lease, per_workspace: 1000, memory_target };
     (app, Worker { task: Loop::new(stores, models, signals, settings).spawn(), _turn: turn })
