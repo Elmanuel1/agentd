@@ -76,3 +76,13 @@ fn a_response_keeps_its_readable_reasoning() {
     assert_eq!(r.reasoning, None);
     assert!(!r.thought);
 }
+
+#[test]
+fn a_response_cut_off_mid_call_stopped_at_the_output_cap() {
+    let r = parse(&json!({
+        "choices": [{"finish_reason": "length", "message": {"content": null, "tool_calls": [
+            {"id": "c", "type": "function", "function": {"name": "read", "arguments": "{\"file_path\":\"/x\"}"}}]}}],
+    }))
+    .unwrap();
+    assert_eq!(r.stop, StopKind::MaxTokens, "not ToolUse: the call may be incomplete");
+}

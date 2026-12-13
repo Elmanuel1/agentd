@@ -40,8 +40,13 @@ pub struct LoopConfig {
     /// `AGENTD_MEMORY_TARGET` (0.8), in thousandths: the share of the
     /// replica's memory limit below which its loop claims steps.
     pub memory_target: u16,
-    /// `AGENTD_MAX_OUTPUT_TOKENS` (16000).
-    pub max_output_tokens: u32,
+    /// `AGENTD_MAX_OUTPUT_TOKENS`: the output cap per model call; unset,
+    /// 16000, or the model's own maximum when that is lower.
+    pub max_output_tokens: Option<u32>,
+    /// `AGENTD_MAX_CONTINUATIONS` (8): the calls a turn may make to continue
+    /// responses cut off at the output cap before it stops on
+    /// `retries_exhausted`.
+    pub max_continuations: u32,
     /// `AGENTD_THINKING_DISPLAY` (`omitted`): `summarized` asks each call for
     /// a summary of its thinking and serves it on `agent.thinking`.
     pub summarized_thinking: bool,
@@ -74,12 +79,16 @@ impl LoopConfig {
             }
         };
         let optional = |var| get(var).map(|_| number(get, var, 1_u64)).transpose();
+        let max_output_tokens = get("AGENTD_MAX_OUTPUT_TOKENS")
+            .map(|_| number(get, "AGENTD_MAX_OUTPUT_TOKENS", 1_u32))
+            .transpose()?;
         Ok(Self {
             role,
             per_workspace: number(get, "AGENTD_MODEL_CONCURRENCY_PER_WORKSPACE", 32)?,
             attempts: number(get, "AGENTD_MODEL_ATTEMPTS", 5)?,
             memory_target: memory_target(get)?,
-            max_output_tokens: number(get, "AGENTD_MAX_OUTPUT_TOKENS", 16000)?,
+            max_output_tokens,
+            max_continuations: number(get, "AGENTD_MAX_CONTINUATIONS", 8)?,
             summarized_thinking: thinking_display(get)?,
             rpm: optional("AGENTD_MODEL_RPM")?,
             itpm: optional("AGENTD_MODEL_ITPM")?,

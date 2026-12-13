@@ -173,7 +173,8 @@ step's 10 minute deadline.
 | `AGENTD_MEMORY_TARGET` | `0.8` | The share of the replica's memory limit, above 0 and at most 1, below which its loop claims steps |
 | `AGENTD_MODEL_CONCURRENCY_PER_WORKSPACE` | `32` | Steps of one workspace held at once |
 | `AGENTD_MODEL_ATTEMPTS` | `5` | Tries per model call |
-| `AGENTD_MAX_OUTPUT_TOKENS` | `16000` | The output cap per model call |
+| `AGENTD_MAX_OUTPUT_TOKENS` | unset: `16000`, or the model's own maximum when lower | The output cap per model call, never above the model's own maximum. Model calls are not streamed, so the default stays below the length an unstreamed response can reach before an HTTP timeout |
+| `AGENTD_MAX_CONTINUATIONS` | `8` | Calls a turn may make to continue a response cut off at the output cap (`stop_reason: max_tokens`). The cut-off response stays in the conversation, followed by a user turn asking the model to continue; a tool call it cut off does not run. Past this many in one turn, the turn stops with a `session.error` and `retries_exhausted` |
 | `AGENTD_THINKING_DISPLAY` | `omitted` | `omitted` serves `agent.thinking` with no content, as live; `summarized` asks each call for a summary of its thinking and serves it as the event's `content`, as it does an OpenAI-compatible reply's reasoning |
 | `AGENTD_MODEL_RPM`, `AGENTD_MODEL_ITPM` | unset (no limit) | Requests and input tokens per provider and minute, shared by every replica in Valkey (`AGENTD_VALKEY_URL`); a step over it waits for the next minute. Without Valkey there is no limit |
 | `AGENTD_MODELS` | unset | Model ids agents may name beyond the built-in Anthropic ones, comma-separated |
@@ -182,9 +183,10 @@ step's 10 minute deadline.
 | `AGENTD_MODEL_PRICES_URL` | `https://openrouter.ai/api/v1/models` | The model list Anthropic's list prices are read from, at start and once a day; empty, the built-in table alone |
 | `AGENTD_TOOL_OUTPUT_TOKEN_LIMIT` | `16000` | The most of one tool result a prompt carries; the stored event stays whole |
 
-Each model's context window comes from its provider's model list, read once
-per process: the Messages API's `GET /v1/models/{id}` (`max_input_tokens`) and
-the OpenAI-compatible list's `context_length`. A model its provider does not
+Each model's context window and output maximum come from its provider's model
+list, read once per process: the Messages API's `GET /v1/models/{id}`
+(`max_input_tokens`, `max_tokens`) and the OpenAI-compatible list's
+`context_length` and `top_provider.max_completion_tokens`. A model its provider does not
 list fails its step as a model error. The loop estimates a thread's prompt from
 its last call's tokens and a token per 4 bytes since. Every tool result is
 capped at `AGENTD_TOOL_OUTPUT_TOKEN_LIMIT`; no result is cleared from a

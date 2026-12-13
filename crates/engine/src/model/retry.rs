@@ -8,7 +8,7 @@ use std::time::Duration;
 use rand::RngExt;
 use tokio::time::Instant;
 
-use super::{ModelClient, ModelError, ModelRequest, ModelResponse};
+use super::{Limits, ModelClient, ModelError, ModelRequest, ModelResponse};
 
 /// How a step retries its model call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,10 +43,10 @@ impl Retry {
         answer
     }
 
-    /// `model`'s window, read with the same retries as a call, so a
+    /// `model`'s limits, read with the same retries as a call, so a
     /// transient failure of the provider's model list does not fail a turn.
-    pub async fn window(&self, client: &dyn ModelClient, model: &str) -> Result<u64, ModelError> {
-        self.attempts(|| client.window(model)).await
+    pub async fn limits(&self, client: &dyn ModelClient, model: &str) -> Result<Limits, ModelError> {
+        self.attempts(|| client.limits(model)).await
     }
 
     async fn attempts<T, F, Fut>(&self, try_once: F) -> Result<T, ModelError>

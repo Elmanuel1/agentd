@@ -71,8 +71,12 @@ pub struct Models {
     pub retry: Retry,
     /// The account-wide budget.
     pub budget: Arc<dyn ModelBudget>,
-    /// The output cap per call (`AGENTD_MAX_OUTPUT_TOKENS`).
-    pub max_tokens: u32,
+    /// The output cap per call (`AGENTD_MAX_OUTPUT_TOKENS`); `None` leaves it
+    /// to [`crate::model::Limits::max_tokens`].
+    pub max_tokens: Option<u32>,
+    /// The calls a turn may make to continue responses cut off at the output
+    /// cap (`AGENTD_MAX_CONTINUATIONS`).
+    pub continuations: u32,
     /// Ask for a summary of each call's thinking and serve it on
     /// `agent.thinking` (`AGENTD_THINKING_DISPLAY=summarized`).
     pub summarized_thinking: bool,
@@ -91,6 +95,7 @@ impl std::fmt::Debug for Models {
         f.debug_struct("Models")
             .field("retry", &self.retry)
             .field("max_tokens", &self.max_tokens)
+            .field("continuations", &self.continuations)
             .finish_non_exhaustive()
     }
 }

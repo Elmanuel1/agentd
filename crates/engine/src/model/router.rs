@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::anthropic::AnthropicModel;
 use super::openai::OpenAiCompatModel;
-use super::{ModelClient, ModelError, ModelRequest, ModelResponse, NativeModelClient};
+use super::{Limits, ModelClient, ModelError, ModelRequest, ModelResponse, NativeModelClient};
 
 /// The provider a model id routes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,8 +58,8 @@ impl std::fmt::Debug for ProviderConfig {
 pub struct ModelRouter {
     anthropic: Option<Arc<dyn ModelClient>>,
     openai_compat: Option<Arc<dyn ModelClient>>,
-    /// Windows read so far: a model's never changes within a process.
-    windows: Arc<parking_lot::RwLock<std::collections::HashMap<String, u64>>>,
+    /// Limits read so far: a model's never change within a process.
+    limits: Arc<parking_lot::RwLock<std::collections::HashMap<String, Limits>>>,
 }
 
 impl std::fmt::Debug for ModelRouter {
@@ -85,7 +85,7 @@ impl ModelRouter {
             openai_compat: config.openai_compat.as_ref().map(|(key, url)| {
                 Arc::new(OpenAiCompatModel::new(http.clone(), key, url)) as Arc<dyn ModelClient>
             }),
-            windows: Arc::default(),
+            limits: Arc::default(),
         })
     }
 
@@ -105,13 +105,13 @@ impl NativeModelClient for ModelRouter {
         self.pick(&req.model)?.complete(req).await
     }
 
-    async fn window(&self, model: &str) -> Result<u64, ModelError> {
-        if let Some(w) = self.windows.read().get(model) {
-            return Ok(*w);
+    async fn limits(&self, model: &str) -> Result<Limits, ModelError> {
+        if let Some(l) = self.limits.read().get(model) {
+            return Ok(*l);
         }
-        let w = self.pick(model)?.window(model).await?;
-        self.windows.write().insert(model.to_owned(), w);
-        Ok(w)
+        let l = self.pick(model)?.limits(model).await?;
+        self.limits.write().insert(model.to_owned(), l);
+        Ok(l)
     }
 }
 

@@ -3,7 +3,9 @@
 use serde_json::{Value, json};
 use sessions::events::ModelUsage;
 
-use super::{Block, Message, ModelError, ModelRequest, ModelResponse, NativeModelClient, Role, StopKind};
+use super::{
+    Block, Limits, Message, ModelError, ModelRequest, ModelResponse, NativeModelClient, Role, StopKind,
+};
 
 /// A `ModelClient` over `POST {base_url}/chat/completions`.
 #[derive(Debug, Clone)]
@@ -132,9 +134,11 @@ pub fn parse(v: &Value) -> Result<ModelResponse, ModelError> {
         });
     }
     let has_calls = content.iter().any(|b| matches!(b, Block::ToolUse { .. }));
+    // A reply cut off at the output cap may end on a partial call: it is
+    // continued, not run.
     let stop = match crate::json::at(choice, "/finish_reason").as_str() {
-        _ if has_calls => StopKind::ToolUse,
         Some("length") => StopKind::MaxTokens,
+        _ if has_calls => StopKind::ToolUse,
         _ => StopKind::EndTurn,
     };
     let u = &crate::json::at(v, "/usage");
@@ -194,8 +198,8 @@ impl NativeModelClient for OpenAiCompatModel {
         parse(&v)
     }
 
-    async fn window(&self, model: &str) -> Result<u64, ModelError> {
-        self.read_window(model).await
+    async fn limits(&self, model: &str) -> Result<Limits, ModelError> {
+        self.read_limits(model).await
     }
 }
 
