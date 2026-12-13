@@ -159,7 +159,7 @@ pub fn parse(v: &Value) -> ModelResponse {
     };
     let usage = usage::read(crate::json::at(v, "/usage"));
     let cost = super::list_cost::of(crate::json::at(v, "/model").as_str().unwrap_or_default(), &usage);
-    ModelResponse { content, stop, usage, thought, cost }
+    ModelResponse { content, stop, usage, thought, reasoning: None, cost }
 }
 
 impl NativeModelClient for AnthropicModel {
