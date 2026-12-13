@@ -21,6 +21,7 @@ Rules that override the text below:
 - It is not the owner's name.
 - If several titles are stated, it is the title on the cover or front page of the main tender document.
 - It is cited to the page that states that title.
+- When no title is stated, it is the site as `location.address` gives it, with the city when known ("Gordon Dr, Kelowna"), cited to the block naming the site and carrying `review_reason`. It is `null` only when the documents name neither a title nor the site.
 
 ### 1.2 `reference_number`
 - It is the owner's tender or contract number, exactly as written, including prefixes, suffixes, hyphens, spaces and `#` ("RFT-2025-155", "T25-231", "#2025-108").
@@ -30,7 +31,9 @@ Rules that override the text below:
 ### 1.3 `location`
 - It is where the work is built: the site's street, road, intersection or area, plus the municipality and province when stated.
 - It is never the address of the owner, consultant, or bid delivery office.
-- Address parts go in the right fields: `address`, `city`, `state_or_province`, `postal_code`, `country`. A part that isn't stated is `null`, never guessed.
+- Address parts go in the right fields: `address`, `city`, `state_or_province`, `postal_code`, `country`. A part that isn't stated or derived as below is `null`, never guessed.
+- `address` holds every street, road or intersection the documents give for the site, as written.
+- The `city` may come from the municipality that issues the site's permits or whose standards the work follows ("per City of Kelowna requirements", "Signed CoK NTP", "CoK SS-C7a"): a municipality issues permits only within its boundaries. The province and country may follow from an unambiguous city. Each derived part is cited to the block naming the authority and carries `review_reason`. A city derived this way meets this criterion; a city left `null` while such an authority is named does not.
 - It is cited to the page naming the site.
 
 ### 1.4 `scope_of_work`
@@ -188,10 +191,13 @@ Each list passes when every entry the documents state is there, one item per ent
 - `name` is the organization as written.
 - `contact_person`, `phone`, `email` and `address` are set when stated, and `null` otherwise.
 - The owner and the consultant/engineer are separate entries.
+- The owner is the party that issues the tender and awards and pays for the contract. An authority named only for its permits, approvals or standards (a city issuing a road-use permit) is not the owner and not a party. When the documents never name the issuing party, there is no owner entry, and an empty list meets this criterion.
 
-### 2.8 `alternates`: prices asked for beside the base bid
-- `kind` is `alternate` (an add or deduct option) or `separate_price`.
-- It is never a line of the base-bid schedule.
+### 2.8 `alternates`: options beside the base bid
+- `kind` is `alternate` (an add or deduct option), `separate_price`, or `alternative` (another product, system or method allowed or invited in place of a specified one, with no price asked).
+- An `alternate` or `separate_price` is never a line of the base-bid schedule.
+- An `alternative` names what it replaces in `alternative_to`: the `item_id` of the schedule line as printed when the alternative is written in that line's text ("Stormwater detention tank … Ecobloc or approved alternative" is item `2 a`), or `null` for a specified product or method that is no line, and a `description` of what it replaces. The line stays in the schedule as well.
+- Generic "or approved equal" wording repeated through specifications is no entry; only an alternative tied to a named item or system is.
 
 ### 2.9 `price_adjustments`: cost-index clauses
 - `material` is named as in the documents (asphalt cement, fuel, steel).
@@ -199,6 +205,8 @@ Each list passes when every entry the documents state is there, one item per ent
 
 ### 2.10 `separate_contracts`: parts of the work bid or awarded separately
 - One entry per part, with `name` as stated. The list is empty when the tender is one contract.
+- A part is a separate contract only when the documents say it is bid, priced for award or awarded on its own ("may be awarded separately", a form of tender or bid security per contract).
+- A schedule heading with its own subtotal or total ("CIVIL CONTRACT #1 TOTAL", "SHORING CONTRACT #6") is a cost breakdown, not a separate contract, even when subtotals nest (sections within a contract, contracts within the tender). An empty list meets this criterion when the documents say nothing more.
 
 ### 2.11 `participation_goals`: DBE, MBE, WBE, local, Indigenous or social procurement goals
 - `program` is named as stated.
