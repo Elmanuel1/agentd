@@ -1,4 +1,4 @@
-//! The `HTTPS_PROXY` a `cloud` sandbox gets: its (workspace, environment)
+//! The `HTTPS_PROXY` a `cloud` sandbox with a credential gets: its (workspace, environment)
 //! pair's egress proxy, from a template.
 
 use shared::WorkspaceId;
