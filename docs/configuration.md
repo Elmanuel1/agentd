@@ -149,7 +149,11 @@ thinking: adaptive, or a budget of a quarter of the output cap for
 `claude-haiku-4-5`, `claude-sonnet-4-5` and `claude-opus-4-5`. Each call that
 reasons writes `agent.thinking` (no content, as live), and its signed thinking
 blocks are kept beside that event, never served, and sent back unmodified in
-the call that follows. The system prompt and the tool
+the call that follows. With `AGENTD_THINKING_DISPLAY=summarized`, an adaptive
+call also asks for `display: "summarized"`, and `agent.thinking` carries the
+call's readable thinking as `content`, a paragraph per block; the API returns a
+summary, never the raw reasoning, and a call whose thinking has no readable text
+still writes the event with no content. The system prompt and the tool
 list carry prompt-cache marks. A call that fails with 408, 409, 429 or 5xx is
 retried with backoff and jitter, never sooner than `retry-after`, within the
 step's 10 minute deadline.
@@ -167,6 +171,7 @@ step's 10 minute deadline.
 | `AGENTD_MODEL_CONCURRENCY_PER_WORKSPACE` | `32` | Steps of one workspace held at once |
 | `AGENTD_MODEL_ATTEMPTS` | `5` | Tries per model call |
 | `AGENTD_MAX_OUTPUT_TOKENS` | `16000` | The output cap per model call |
+| `AGENTD_THINKING_DISPLAY` | `omitted` | `omitted` serves `agent.thinking` with no content, as live; `summarized` asks each call for a summary of its thinking and serves it as the event's `content` |
 | `AGENTD_MODEL_RPM`, `AGENTD_MODEL_ITPM` | unset (no limit) | Requests and input tokens per provider and minute, shared by every replica in Valkey (`AGENTD_VALKEY_URL`); a step over it waits for the next minute. Without Valkey there is no limit |
 | `AGENTD_MODELS` | unset | Model ids agents may name beyond the built-in Anthropic ones, comma-separated |
 | `AGENTD_ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | The Messages API the loop calls |

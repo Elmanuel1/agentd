@@ -44,6 +44,9 @@ pub(super) struct Call<'a> {
     pub(super) log: &'a [Event],
     /// The outcome round the call grades, for the grader's thread.
     pub(super) grading: Option<&'a Outcome>,
+    /// Serve the reply's thinking summary on `agent.thinking`
+    /// (`AGENTD_THINKING_DISPLAY=summarized`); live serves none.
+    pub(super) show_thinking: bool,
 }
 
 /// The reply's events, and how the step ends.
@@ -51,12 +54,13 @@ pub(super) fn led(c: &Call<'_>, r: &ModelResponse) -> Led {
     let (turn, start, tools, cloud, more) = (c.turn, c.start, c.tools, c.cloud, c.more);
     let (mut events, mut engine) = (Vec::new(), Vec::new());
     if r.thought {
-        let thinking = turn.event(AgentEvent::Thinking { content: None });
         let blocks: Vec<&Block> = r
             .content
             .iter()
             .filter(|b| matches!(b, Block::Thinking { .. } | Block::RedactedThinking { .. }))
             .collect();
+        let content = c.show_thinking.then(|| summary(&blocks)).filter(|s| !s.is_empty());
+        let thinking = turn.event(AgentEvent::Thinking { content });
         engine.extend((!blocks.is_empty()).then(|| (thinking.id.clone(), json!({ "thinking": blocks }))));
         events.push(thinking);
     }
@@ -192,4 +196,17 @@ pub(super) fn led(c: &Call<'_>, r: &ModelResponse) -> Led {
         (true, true) => None,
     };
     Led { events, end, idle, evaluation, engine }
+}
+
+/// The readable text of a reply's thinking blocks, a paragraph each; a
+/// redacted block has none.
+fn summary(blocks: &[&Block]) -> String {
+    let texts: Vec<&str> = blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Thinking { thinking, .. } if !thinking.trim().is_empty() => Some(thinking.trim()),
+            _ => None,
+        })
+        .collect();
+    texts.join("\n\n")
 }

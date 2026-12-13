@@ -73,6 +73,9 @@ pub struct Models {
     pub budget: Arc<dyn ModelBudget>,
     /// The output cap per call (`AGENTD_MAX_OUTPUT_TOKENS`).
     pub max_tokens: u32,
+    /// Ask for a summary of each call's thinking and serve it on
+    /// `agent.thinking` (`AGENTD_THINKING_DISPLAY=summarized`).
+    pub summarized_thinking: bool,
     /// How prompts are kept inside their model's window.
     pub compaction: crate::turn::compact::Compaction,
 }

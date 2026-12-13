@@ -61,6 +61,7 @@ fn lead(tools: &Toolbox, r: &ModelResponse, grading: Option<&grade::Outcome>) ->
         session: &session,
         log: &[],
         grading,
+        show_thinking: false,
     };
     wire(&led(&call, r).events)
 }
@@ -168,6 +169,7 @@ fn a_reply_s_signed_thinking_is_kept_beside_its_agent_thinking() {
         session: &session,
         log: &[],
         grading: None,
+        show_thinking: false,
     };
     let out = led(&call, &r);
     let thinking = out
@@ -186,6 +188,80 @@ fn a_reply_s_signed_thinking_is_kept_beside_its_agent_thinking() {
         serde_json::to_value(thinking).unwrap().get("content").is_none(),
         "live's agent.thinking carries no content"
     );
+}
+
+#[test]
+fn a_summarized_reply_serves_its_thinking_on_agent_thinking() {
+    // AGENTD_THINKING_DISPLAY=summarized: the summary each thinking block
+    // carries, a paragraph each; a redacted block adds nothing, and the signed
+    // blocks are still kept beside the event, unmodified.
+    let (turn, start, session) = (turn(), EventId::generate(), session());
+    let r = ModelResponse {
+        content: vec![
+            Block::Thinking { thinking: "Read page 3 first.".into(), signature: "a".into() },
+            Block::RedactedThinking { data: "enc".into() },
+            Block::Thinking { thinking: " Then cite it. ".into(), signature: "b".into() },
+            Block::text("hi"),
+        ],
+        thought: true,
+        stop: StopKind::EndTurn,
+        ..reply(&[])
+    };
+    let tools = Toolbox::default();
+    let call = |show_thinking| Call {
+        turn: &turn,
+        start: &start,
+        tools: &tools,
+        cloud: false,
+        more: false,
+        session: &session,
+        log: &[],
+        grading: None,
+        show_thinking,
+    };
+    let content = |show| {
+        let out = led(&call(show), &r);
+        let thinking = out
+            .events
+            .iter()
+            .find(|e| matches!(e.payload, EventPayload::Agent(sessions::events::AgentEvent::Thinking { .. })))
+            .cloned()
+            .unwrap();
+        assert_eq!(out.engine[0].1["thinking"].as_array().map(Vec::len), Some(3));
+        serde_json::to_value(thinking).unwrap().get("content").cloned()
+    };
+    assert_eq!(content(true), Some(json!("Read page 3 first.\n\nThen cite it.")));
+    assert_eq!(content(false), None, "live's agent.thinking carries no content");
+}
+
+#[test]
+fn a_summarized_reply_with_no_readable_thinking_serves_no_content() {
+    let (turn, start, session) = (turn(), EventId::generate(), session());
+    let r = ModelResponse {
+        content: vec![Block::Thinking { thinking: String::new(), signature: "a".into() }, Block::text("hi")],
+        thought: true,
+        stop: StopKind::EndTurn,
+        ..reply(&[])
+    };
+    let tools = Toolbox::default();
+    let call = Call {
+        turn: &turn,
+        start: &start,
+        tools: &tools,
+        cloud: false,
+        more: false,
+        session: &session,
+        log: &[],
+        grading: None,
+        show_thinking: true,
+    };
+    let out = led(&call, &r);
+    let thinking = out
+        .events
+        .iter()
+        .find(|e| matches!(e.payload, EventPayload::Agent(sessions::events::AgentEvent::Thinking { .. })))
+        .unwrap();
+    assert!(serde_json::to_value(thinking).unwrap().get("content").is_none());
 }
 
 #[test]

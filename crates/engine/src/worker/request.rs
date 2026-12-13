@@ -55,6 +55,7 @@ impl Loop {
             max_tokens: self.models.max_tokens,
             effort,
             compact: None,
+            summarized_thinking: self.models.summarized_thinking,
         };
         (tools, request)
     }

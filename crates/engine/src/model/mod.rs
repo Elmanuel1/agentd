@@ -70,6 +70,9 @@ pub struct ModelRequest {
     /// Summarise the conversation instead of answering, with these
     /// instructions (CP-7, CP-8).
     pub compact: Option<String>,
+    /// Ask for a readable summary of the model's thinking
+    /// (`AGENTD_THINKING_DISPLAY=summarized`); otherwise the API's default.
+    pub summarized_thinking: bool,
 }
 
 /// Why the model stopped.

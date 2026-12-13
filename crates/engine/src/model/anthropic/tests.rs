@@ -34,6 +34,7 @@ fn tool_calls_and_results_use_the_messages_api_blocks() {
         max_tokens: 100,
         effort: Some("low".into()),
         compact: None,
+        summarized_thinking: false,
     };
     let b = body(&req);
     assert_eq!(b["system"][0]["text"], "be brief");
@@ -71,6 +72,7 @@ fn an_empty_system_prompt_sends_no_system_block() {
         max_tokens: 10,
         effort: None,
         compact: None,
+        summarized_thinking: false,
     };
     assert!(body(&req).get("system").is_none());
 }
@@ -95,6 +97,7 @@ fn thinking_is_adaptive_except_on_the_models_that_take_a_budget_and_goes_back_un
         max_tokens,
         effort: None,
         compact: None,
+        summarized_thinking: false,
     };
     let b = body(&req("claude-sonnet-4-6", 16000));
     assert_eq!(b["thinking"], json!({"type": "adaptive"}));
@@ -108,6 +111,30 @@ fn thinking_is_adaptive_except_on_the_models_that_take_a_budget_and_goes_back_un
         json!({"type": "enabled", "budget_tokens": 4000})
     );
     assert!(body(&req("claude-haiku-4-5", 1000)).get("thinking").is_none(), "no room under the cap");
+}
+
+#[test]
+fn summarized_thinking_asks_an_adaptive_model_for_its_summary() {
+    let req = |model: &str| ModelRequest {
+        model: model.into(),
+        agent: "a".into(),
+        system: String::new(),
+        messages: vec![Message { role: Role::User, content: vec![Block::text("hi")] }],
+        tools: Vec::new(),
+        max_tokens: 16000,
+        effort: None,
+        compact: None,
+        summarized_thinking: true,
+    };
+    assert_eq!(
+        body(&req("claude-haiku-5-5"))["thinking"],
+        json!({"type": "adaptive", "display": "summarized"})
+    );
+    assert_eq!(
+        body(&req("claude-haiku-4-5"))["thinking"],
+        json!({"type": "enabled", "budget_tokens": 4000}),
+        "a budgeted model returns its summary already"
+    );
 }
 
 #[test]
@@ -126,6 +153,7 @@ fn a_compaction_asks_with_its_instructions_and_its_block_goes_back_as_it_came() 
         max_tokens: 4096,
         effort: None,
         compact: Some("keep the goal".into()),
+        summarized_thinking: false,
     };
     assert!(compacts(&req));
     let b = body(&req);
