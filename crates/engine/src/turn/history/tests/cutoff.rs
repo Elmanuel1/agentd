@@ -78,6 +78,57 @@ fn a_turn_counts_the_run_of_continued_calls_it_ends_with() {
     ];
     let all: Vec<&Event> = events.iter().collect();
     assert_eq!(continuations(&all, &kept), 2, "this turn's two, not the last turn's");
-    assert_eq!(continuations(&all[..7], &kept), 0, "a reply that finished ends the run");
+    assert_eq!(continuations(&all[..7], &kept), 1, "the first turn's, through the reply that finished it");
     assert_eq!(continuations(&all[..4], &kept), 1);
+}
+
+#[test]
+fn tool_calls_within_a_turn_keep_its_count() {
+    // Cut off, continued into a tool call, then cut off again: one turn, two
+    // continuations.
+    let mut kept = Kept::new();
+    let (s1, s2, s3) = (start(), start(), start());
+    let call = tool_use("bash", "allow");
+    let (e1, e3) = (continued(&s1, &mut kept), continued(&s3, &mut kept));
+    let events = [
+        user("go"),
+        s1,
+        said("a"),
+        e1,
+        s2.clone(),
+        call.clone(),
+        end(&s2),
+        result(&call, "ok"),
+        s3,
+        said("b"),
+        e3,
+    ];
+    let all: Vec<&Event> = events.iter().collect();
+    assert_eq!(continuations(&all, &kept), 2);
+}
+
+#[test]
+fn the_text_so_far_is_the_continued_calls_the_log_ends_with() {
+    let mut kept = Kept::new();
+    let (s0, s1, s2) = (start(), start(), start());
+    let (e1, e2) = (continued(&s1, &mut kept), continued(&s2, &mut kept));
+    let events = [
+        user("go"),
+        s0.clone(),
+        said("earlier reply"),
+        end(&s0),
+        s1,
+        said("{\"result\": \"satis"),
+        e1,
+        s2,
+        said("fied\""),
+        e2,
+    ];
+    let all: Vec<&Event> = events.iter().collect();
+    assert_eq!(
+        continued_text(&all, &kept),
+        "{\"result\": \"satisfied\"",
+        "joined as written, the finished reply left out"
+    );
+    assert_eq!(continued_text(&all[..4], &kept), "", "the last call was not continued");
 }

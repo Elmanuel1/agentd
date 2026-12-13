@@ -134,9 +134,11 @@ pub fn parse(v: &Value) -> Result<ModelResponse, ModelError> {
         });
     }
     let has_calls = content.iter().any(|b| matches!(b, Block::ToolUse { .. }));
+    // A reply cut off at the output cap may end on a partial call: it is
+    // continued, not run.
     let stop = match crate::json::at(choice, "/finish_reason").as_str() {
-        _ if has_calls => StopKind::ToolUse,
         Some("length") => StopKind::MaxTokens,
+        _ if has_calls => StopKind::ToolUse,
         _ => StopKind::EndTurn,
     };
     let u = &crate::json::at(v, "/usage");

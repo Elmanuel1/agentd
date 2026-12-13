@@ -8,6 +8,7 @@ use super::reply::{Call, led};
 use super::stall::stalled;
 use super::turn::Turn;
 use crate::model::{Block, ModelResponse, ModelTool, StopKind};
+use crate::turn::history::Kept;
 use crate::turn::policy::{Disposition, LIST_AGENTS, Toolbox};
 use sessions::steps::StepEnd;
 
@@ -65,6 +66,7 @@ fn lead(tools: &Toolbox, r: &ModelResponse, grading: Option<&grade::Outcome>) ->
         grading,
         show_thinking: false,
         continues: true,
+        earlier: "",
     };
     wire(&led(&call, r).events)
 }
@@ -102,6 +104,7 @@ fn a_cut_off_reply_keeps_what_it_finished_and_its_turn_goes_on() {
         grading: None,
         show_thinking: false,
         continues,
+        earlier: "",
     };
     let out = led(&call(true), &cut());
     let events = wire(&out.events);
@@ -179,6 +182,43 @@ fn a_grader_grades_in_its_reply_and_the_round_ends_after_the_call_with_live_s_ex
 }
 
 #[test]
+fn a_grade_continued_across_calls_is_read_whole() {
+    let defined = Event {
+        processed_at: Some(Timestamp::now()),
+        ..Event::new(EventPayload::User(UserEvent::DefineOutcome {
+            description: "Write a poem.".into(),
+            rubric: Rubric::Text { content: "### Rain\nAbout rain.".into() },
+            max_iterations: None,
+            outcome_id: Some(OutcomeId::generate()),
+        }))
+    };
+    let outcome = active(&[defined]).unwrap();
+    let (turn, start, session, tools) = (turn(), EventId::generate(), session(), Toolbox::grader());
+    let earlier = r#"{"result": "satisfied", "criteria": [{"criterion": "Rain", "#;
+    let call = Call {
+        turn: &turn,
+        start: &start,
+        tools: &tools,
+        cloud: false,
+        more: false,
+        session: &session,
+        log: &[],
+        grading: Some(&outcome),
+        show_thinking: false,
+        continues: true,
+        earlier,
+    };
+    let rest = ModelResponse {
+        content: vec![Block::text(r#""met": true, "finding": "It is."}]}"#)],
+        stop: StopKind::EndTurn,
+        ..reply(&[])
+    };
+    let events = wire(&led(&call, &rest).events);
+    assert_eq!(types(&events), ["agent.message", "span.model_request_end", "span.outcome_evaluation_end"]);
+    assert_eq!(events[2]["result"], "satisfied");
+}
+
+#[test]
 fn a_grader_stalls_after_three_calls_with_no_tool_call() {
     let (turn, start) = (turn(), EventId::generate());
     let end = || {
@@ -197,10 +237,14 @@ fn a_grader_stalls_after_three_calls_with_no_tool_call() {
         })
     };
     let mut log = vec![call(), end(), end(), end(), end()];
-    assert!(!stalled(&log[..4], &turn.thread), "a call's tool call comes before its end");
-    assert!(stalled(&log, &turn.thread));
+    assert!(!stalled(&log[..4], &turn.thread, &Kept::new()), "a call's tool call comes before its end");
+    assert!(stalled(&log, &turn.thread, &Kept::new()));
     log.insert(3, call());
-    assert!(!stalled(&log, &turn.thread));
+    assert!(!stalled(&log, &turn.thread, &Kept::new()));
+    // A call the next one continues ended no turn.
+    log.remove(3);
+    let kept: Kept = [(log[2].id.clone(), json!({"continued": true}))].into_iter().collect();
+    assert!(!stalled(&log, &turn.thread, &kept));
 }
 
 #[test]
@@ -225,6 +269,7 @@ fn a_reply_s_signed_thinking_is_kept_beside_its_agent_thinking() {
         grading: None,
         show_thinking: false,
         continues: true,
+        earlier: "",
     };
     let out = led(&call, &r);
     let thinking = out
@@ -274,6 +319,7 @@ fn a_summarized_reply_serves_its_thinking_on_agent_thinking() {
         grading: None,
         show_thinking,
         continues: true,
+        earlier: "",
     };
     let content = |show| {
         let out = led(&call(show), &r);
@@ -311,6 +357,7 @@ fn a_summarized_reply_with_no_readable_thinking_serves_no_content() {
         grading: None,
         show_thinking: true,
         continues: true,
+        earlier: "",
     };
     let out = led(&call, &r);
     let thinking = out
@@ -382,7 +429,8 @@ fn a_thread_s_step_idles_only_its_thread_and_the_session_s_step_idles_the_sessio
     let turn = thread.turn();
     let r = reply(&[]);
     let mut out = led();
-    super::settle::settle(&mut out, &turn, &thread, &session, &[], &r);
+    let prior = super::reply::Prior { earlier: String::new(), kept: &Kept::new() };
+    super::settle::settle(&mut out, &turn, &thread, &session, &[], &r, &prior);
     assert_eq!(types(&wire(&out.events)), ["session.thread_status_idle"]);
     let idle = super::settle::quiet(&mut session, &out.events).expect("no thread works");
     assert_eq!(session.status, SessionStatus::Idle, "with no thread at work, the session idles");
@@ -555,6 +603,7 @@ fn a_summarized_reply_serves_an_openai_compatible_model_s_reasoning() {
         grading: None,
         show_thinking,
         continues: true,
+        earlier: "",
     };
     let content = |show| {
         let out = led(&call(show), &r);

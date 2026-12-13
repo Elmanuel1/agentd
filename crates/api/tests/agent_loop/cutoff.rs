@@ -10,7 +10,9 @@ use engine::turn::history::CONTINUE;
 use serde_json::{Value, json};
 
 use super::common::{Auth, KEY, Rig, request, send_to};
-use super::{ALLOW, Say, Scripted, Tune, events_until, message, send, session, toolset, types, worker};
+use super::{
+    ALLOW, Say, Scripted, Tune, events_until, message, on_loop, send, session, toolset, types, worker,
+};
 
 fn stops<'a>(events: &'a [Value], kind: &str) -> Vec<&'a Value> {
     events.iter().filter(|e| e["type"] == kind).map(|e| &e["stop_reason"]["type"]).collect()
@@ -123,4 +125,45 @@ async fn a_call_s_output_cap_is_the_model_s_own_maximum_when_lower_than_the_unst
     events_until(&app, &s, "session.status_idle", 2).await;
     let caps: Vec<u32> = model.asked.lock().iter().map(|r| r.max_tokens).collect();
     assert_eq!(caps, [9_000, UNSTREAMED_MAX_TOKENS], "the model list's max_tokens, else the unstreamed cap");
+}
+
+#[tokio::test]
+async fn a_helper_s_continued_reply_reaches_its_coordinator_whole() {
+    let Some(rig) = Rig::new().await else { return };
+    let env = rig.environment("cloud").await;
+    let name = format!("helper-{}", super::common::stamp());
+    let coordinator = format!("coord-{}", super::common::stamp());
+    let model = Scripted::per_agent(vec![
+        (
+            coordinator.clone(),
+            vec![
+                Say::Tool("create_agent", json!({"agent_name": name, "task": "extract"})),
+                Say::Text("waiting"),
+                Say::Text("all done"),
+            ],
+        ),
+        (name.clone(), vec![Say::Cut("rows 1-40, ", None), Say::Text("rows 41-80")]),
+    ]);
+    let (app, _worker) = on_loop(&rig, model.clone()).await;
+    let helper = json!({"name": name, "model": "claude-haiku-4-5"});
+    let (_, helper) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(helper))).await;
+    let coord = json!({
+        "name": coordinator, "model": "claude-haiku-4-5",
+        "multiagent": {"type": "coordinator", "agents": [{"type": "agent", "id": helper["id"], "version": helper["version"]}]},
+    });
+    let (_, coord) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(coord))).await;
+    let body = json!({"agent": coord["id"], "environment_id": env});
+    let (_, created) = send_to(&app, request("POST", "/v1/sessions", Auth::Key(KEY), Some(body))).await;
+    let s = created["id"].as_str().unwrap().to_owned();
+    send(&app, &s, message("run it")).await;
+    let events = events_until(&app, &s, "session.status_idle", 1).await;
+    assert_eq!(events.last().unwrap()["stop_reason"], json!({"type": "end_turn"}));
+    let asked = model.asked.lock();
+    let heard = asked.iter().filter(|r| r.agent == coordinator).any(|r| {
+        r.messages
+            .iter()
+            .flat_map(|m| &m.content)
+            .any(|b| matches!(b, Block::Text { text } if text.contains("rows 1-40, rows 41-80")))
+    });
+    assert!(heard, "the coordinator hears both parts of the helper's reply");
 }

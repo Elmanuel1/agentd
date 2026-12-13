@@ -13,7 +13,7 @@ use shared::tenancy::RUNTIME_QUEUE;
 
 use super::Loop;
 use super::compact::{Log, Opened};
-use super::reply::{Call, led};
+use super::reply::{Call, Prior, led};
 use super::rubrics;
 use super::settle::settle;
 use super::stall::abandoned;
@@ -24,7 +24,7 @@ use super::usage::{over_budget, spent};
 use super::watch::Watch;
 use crate::model::{ModelError, ModelProvider, StopKind};
 use crate::turn::compact::checkpoint;
-use crate::turn::history::{Kept, Unanswered, continuations, thread_events};
+use crate::turn::history::{Kept, Unanswered, continuations, continued_text, thread_events};
 
 impl Loop {
     /// Run `claim`'s step; a step that fails goes back on the queue for a
@@ -165,8 +165,10 @@ impl Loop {
                 let later = self.stores.log.unprocessed_events(ws, id).await.map_err(BackendError::new)?;
                 let more = arrived_for(&thread, &log, &later);
                 let scope = (!thread.primary).then(|| thread.id.clone());
-                let continued = continuations(&thread_events(&read, scope.as_ref()), &kept);
+                let own = thread_events(&read, scope.as_ref());
+                let continued = continuations(&own, &kept);
                 let continues = continued < self.models.continuations;
+                let prior = Prior { earlier: continued_text(&own, &kept), kept: &kept };
                 let call = Call {
                     turn: &turn,
                     start: &start_id,
@@ -179,6 +181,7 @@ impl Loop {
                     grading: thread.grading.as_ref(),
                     show_thinking: self.models.summarized_thinking,
                     continues,
+                    earlier: &prior.earlier,
                 };
                 let mut out = led(&call, &reply);
                 match reply.stop == StopKind::MaxTokens && !continues {
@@ -201,7 +204,7 @@ impl Loop {
                         out.evaluation = v;
                         out.end = StepEnd::Done;
                     }
-                    false => settle(&mut out, &turn, &thread, &session, &read, &reply),
+                    false => settle(&mut out, &turn, &thread, &session, &read, &reply, &prior),
                 }
                 let mut done = batch(Vec::new(), Vec::new(), out.events);
                 done.engine = out.engine;

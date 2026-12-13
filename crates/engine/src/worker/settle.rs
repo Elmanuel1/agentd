@@ -9,7 +9,7 @@ use sessions::steps::StepEnd;
 use sessions::types::{Session, SessionStatus};
 
 use super::grade::{active, begin};
-use super::reply::Led;
+use super::reply::{Led, Prior};
 use super::stall::{no_verdict, stalled};
 use super::status::{awaited, busy, interrupted, stopped, unfinished};
 use super::team::{Thread, reply, threads};
@@ -25,6 +25,7 @@ pub(super) fn settle(
     session: &Session,
     log: &[Event],
     r: &ModelResponse,
+    prior: &Prior<'_>,
 ) {
     let primary = Thread::primary(session).turn();
     let seen: Vec<Event> = log.iter().chain(&out.events).cloned().collect();
@@ -33,14 +34,17 @@ pub(super) fn settle(
         // it, until the grader has stalled and the round fails.
         (Some(StopReason::EndTurn {}), false, true) => {
             out.end = StepEnd::Again;
-            let Some(o) = thread.grading.as_ref().filter(|_| stalled(&seen, &turn.thread)) else { return };
+            let Some(o) = thread.grading.as_ref().filter(|_| stalled(&seen, &turn.thread, prior.kept)) else {
+                return;
+            };
             let (end, eval) = no_verdict(&primary, o, r.usage.clone());
             out.events.push(end);
             out.evaluation = Some(eval);
         }
         (Some(stop @ StopReason::EndTurn {}), false, false) => {
             out.events.push(turn.lifecycle(thread_idle(turn, stop)));
-            out.events.extend(reply(turn, &primary, &final_text(r)));
+            // A reply continued across calls goes back whole.
+            out.events.extend(reply(turn, &primary, &format!("{}{}", prior.earlier, final_text(r))));
         }
         (Some(stop), _, _) => out.events.push(turn.lifecycle(thread_idle(turn, stop))),
         (None, _, _) => {}
