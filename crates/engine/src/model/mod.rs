@@ -101,6 +101,10 @@ pub struct ModelResponse {
     /// The model reasoned before answering (reported as `agent.thinking`).
     #[serde(default)]
     pub thought: bool,
+    /// Readable reasoning the provider returned beside its content, as an
+    /// OpenAI-compatible `message.reasoning`; never sent back to a model.
+    #[serde(default)]
+    pub reasoning: Option<String>,
     /// The request's list cost in USD; `None` when its model has no list price.
     #[serde(default)]
     pub cost: Option<f64>,
@@ -114,6 +118,7 @@ impl ModelResponse {
             stop: StopKind::EndTurn,
             usage: ModelUsage::default(),
             thought: false,
+            reasoning: None,
             cost: None,
         }
     }
