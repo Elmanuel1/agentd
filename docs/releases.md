@@ -46,6 +46,11 @@ Tag a commit on `main` and push the tag:
 git tag v0.1.0 <commit> && git push origin v0.1.0
 ```
 
+A tag with a suffix, such as `v0.1.4-rc.1`, is a release candidate: it publishes the same image and archive, and its
+GitHub release is a prerelease, never the latest release. Cut one from a pull request's head to test it on stage
+before the pull request merges; the next candidate of the same version is `-rc.2`, and the version itself is tagged
+on `main` once it merges.
+
 GitHub's container registry makes a package private when it is first pushed, and the workflow's token cannot change
 that. After the first release, set the `agentd` package to public once, in its settings (Package settings, Danger
 Zone, Change visibility). Later releases keep that visibility.

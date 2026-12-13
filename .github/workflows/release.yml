@@ -120,5 +120,9 @@ jobs:
           tar -C crates/adapters/store-postgres -czf "$archive" migrations
           sha256sum "$archive" > "$archive.sha256"
           cosign sign-blob --yes --bundle "$archive.sigstore.json" "$archive"
-          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+          # A tag with a suffix (v0.1.4-rc.1) is a release candidate: a prerelease, never the latest release.
+          prerelease=()
+          case "$GITHUB_REF_NAME" in *-*) prerelease=(--prerelease) ;; esac
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${prerelease[@]}"
           gh release upload "$GITHUB_REF_NAME" "$archive" "$archive.sha256" "$archive.sigstore.json" --clobber
