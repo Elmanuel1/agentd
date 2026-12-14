@@ -105,7 +105,7 @@ impl std::fmt::Debug for Models {
 pub struct Settings {
     /// This worker's name on the leases it takes.
     pub owner: String,
-    /// A claim's lease, longer than the step's model deadline.
+    /// A claim's lease, renewed every third of it while the step runs.
     pub lease: Duration,
     /// Steps held at once per workspace (`AGENTD_MODEL_CONCURRENCY_PER_WORKSPACE`).
     pub per_workspace: i64,

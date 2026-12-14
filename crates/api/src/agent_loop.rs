@@ -3,7 +3,6 @@
 //! account-wide budget, and the worker pool.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use engine::model::budget::{ModelBudget, Unlimited};
 use engine::model::retry::Retry;
@@ -22,9 +21,6 @@ use crate::config::Config;
 mod mcp;
 
 pub use mcp::mcp;
-
-/// A claim's lease outlasts the step's model deadline by this much.
-const LEASE_MARGIN: Duration = Duration::from_secs(120);
 
 /// Start the loop workers `config` sets, over `stores`.
 pub async fn spawn(
@@ -78,7 +74,7 @@ pub async fn spawn(
     };
     let settings = Settings {
         owner: format!("loop-{}", uuid::Uuid::new_v4()),
-        lease: c.deadline + LEASE_MARGIN,
+        lease: c.lease,
         per_workspace: c.per_workspace,
         memory_target: f64::from(c.memory_target) / 1000.0,
     };

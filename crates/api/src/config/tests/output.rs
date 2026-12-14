@@ -13,3 +13,11 @@ fn the_output_cap_is_left_to_the_model_unless_set_and_continuations_default_to_e
         assert_eq!(config(&[(var, "0")]).unwrap_err().var, var);
     }
 }
+
+#[test]
+fn a_claim_is_leased_for_thirty_seconds_unless_set() {
+    let lease = |set: &[(&str, &str)]| config(set).unwrap().agent_loop.lease;
+    assert_eq!(lease(&[]), std::time::Duration::from_secs(30));
+    assert_eq!(lease(&[("AGENTD_LOOP_LEASE_SECONDS", "45")]), std::time::Duration::from_secs(45));
+    assert_eq!(config(&[("AGENTD_LOOP_LEASE_SECONDS", "0")]).unwrap_err().var, "AGENTD_LOOP_LEASE_SECONDS");
+}
