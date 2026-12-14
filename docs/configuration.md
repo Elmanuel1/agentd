@@ -104,11 +104,13 @@ Steps take no session-wide lock. Readers serve each event only once every
 older transaction has finished, and page by (transaction, number), so the
 events list never skips an event that commits after a later-numbered one.
 
-While a step runs, its worker renews the lease every third of its length, so
-slow MCP or model work never outlasts it; a step whose claim is gone (another
+A claim's lease is `AGENTD_LOOP_LEASE_SECONDS` (30 s). While a step runs, its
+worker renews the lease every third of its length, so slow MCP or model work
+never outlasts it; a step whose claim is gone (another
 worker took it, or the session was deleted) stops where it is and sends
 nothing more. Nothing is held in a replica between steps. A step cut off by a
-crash renews nothing, so it runs again from the log once its lease runs out. A
+crash or an evicted replica renews nothing, so another worker runs it again
+from the log once its lease runs out, within 30 s by default. A
 `user.interrupt` sent during a
 call cancels it. Built-in tool calls are parked for the session's worker,
 which takes the session's work item:
@@ -172,6 +174,7 @@ step's 10 minute deadline.
 | `AGENTD_TEMPORAL_TASK_QUEUE` | `agentd` | With `temporal`: the task queue agentd's Temporal worker polls |
 | `AGENTD_MEMORY_TARGET` | `0.8` | The share of the replica's memory limit, above 0 and at most 1, below which its loop claims steps |
 | `AGENTD_MODEL_CONCURRENCY_PER_WORKSPACE` | `32` | Steps of one workspace held at once |
+| `AGENTD_LOOP_LEASE_SECONDS` | `30` | A claimed step's lease, renewed every third of it while the step runs; a step whose replica stops is taken over after it |
 | `AGENTD_MODEL_ATTEMPTS` | `5` | Tries per model call |
 | `AGENTD_MAX_OUTPUT_TOKENS` | unset: `16000`, or the model's own maximum when lower | The output cap per model call, never above the model's own maximum. Model calls are not streamed, so the default stays below the length an unstreamed response can reach before an HTTP timeout |
 | `AGENTD_MAX_CONTINUATIONS` | `8` | Calls a turn may make to continue a response cut off at the output cap (`stop_reason: max_tokens`). The cut-off response stays in the conversation, followed by a user turn asking the model to continue; a tool call it cut off does not run. Past this many in one turn, the turn stops with a `session.error` and `retries_exhausted` |

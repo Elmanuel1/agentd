@@ -59,8 +59,12 @@ pub struct LoopConfig {
     /// `AGENTD_MODEL_BASE_URL` (`https://openrouter.ai/api/v1`): the
     /// OpenAI-compatible API other models are called at.
     pub model_base_url: String,
-    /// A step's model deadline (10 min); its lease is 2 min longer.
+    /// A step's model deadline (10 min).
     pub deadline: Duration,
+    /// `AGENTD_LOOP_LEASE_SECONDS` (30): a claim's lease, renewed every third
+    /// of it while the step runs, so a step whose replica dies is taken over
+    /// within one lease.
+    pub lease: Duration,
     /// `AGENTD_TOOL_OUTPUT_TOKEN_LIMIT` (16000).
     pub compaction: engine::turn::compact::Compaction,
 }
@@ -97,6 +101,7 @@ impl LoopConfig {
             model_base_url: get("AGENTD_MODEL_BASE_URL")
                 .unwrap_or_else(|| "https://openrouter.ai/api/v1".into()),
             deadline: Duration::from_secs(600),
+            lease: Duration::from_secs(number(get, "AGENTD_LOOP_LEASE_SECONDS", 30)?),
             compaction: compaction(get)?,
         })
     }
