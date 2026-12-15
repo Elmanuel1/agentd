@@ -6,4 +6,5 @@ pub mod delegation;
 pub mod history;
 pub mod policy;
 pub mod prompt;
+pub mod sent;
 pub mod specs;

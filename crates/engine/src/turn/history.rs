@@ -14,7 +14,6 @@ use shared::ContentBlock;
 pub use super::prompt::{feedback_prompt, outcome_prompt};
 use crate::model::{Block, Message, Role};
 use builder::Builder;
-pub use sent::READ_THROUGH;
 pub use unanswered::Unanswered;
 
 use super::delegation;
@@ -146,7 +145,7 @@ pub type Kept = HashMap<EventId, serde_json::Value>;
 /// conversation stays valid after an interrupted step.
 pub fn rebuild(events: &[&Event], rubrics: &HashMap<String, String>, kept: &Kept) -> History {
     let mut b = Builder::default();
-    for ev in sent::as_sent(events, kept) {
+    for ev in events {
         let id = ev.id.as_str().to_owned();
         match &ev.payload {
             EventPayload::Span(SpanEvent::ModelRequestStart {}) => b.step(),
@@ -263,7 +262,6 @@ pub fn rebuild(events: &[&Event], rubrics: &HashMap<String, String>, kept: &Kept
 }
 
 mod builder;
-mod sent;
 mod unanswered;
 
 #[cfg(test)]

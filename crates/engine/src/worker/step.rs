@@ -3,7 +3,7 @@
 //! session's own step (`session.rs`) takes the client's events and starts the
 //! threads, so a session's threads step at the same time.
 
-use serde_json::{Map, Value, json};
+use serde_json::json;
 use sessions::events::{Event, EventId, SessionEvent, SpanEvent, StopReason};
 use sessions::steps::{Claim, StepEnd};
 use sessions::store::StoreError;
@@ -19,13 +19,13 @@ use super::settle::settle;
 use super::stall::abandoned;
 use super::status::{arrived_for, busy};
 use super::take::{Taken, take};
-use super::team::Thread;
 use super::turn::{batch, opening, thread_idle};
 use super::usage::{over_budget, spent};
 use super::watch::Watch;
 use crate::model::{ModelError, ModelProvider, StopKind};
 use crate::turn::compact::checkpoint;
-use crate::turn::history::{Kept, READ_THROUGH, Unanswered, continuations, continued_text, thread_events};
+use crate::turn::history::{Kept, Unanswered, continuations, continued_text, thread_events};
+use crate::turn::sent;
 
 impl Loop {
     /// Run `claim`'s step; a step that fails goes back on the queue for a
@@ -66,7 +66,7 @@ impl Loop {
         if mine && step.history.unanswered.iter().any(Unanswered::for_loop) {
             return self.call_mcp(claim, session, step).await;
         }
-        let Taken { taken, arrived, answers, thread, history, read, .. } = step;
+        let Taken { taken, arrived, answers, thread, history, took, read, .. } = step;
         let turn = thread.turn();
         // Nothing for this thread now (its work is done, or it is gone, as a
         // grader after its round): the session's step decides what follows.
@@ -112,19 +112,14 @@ impl Loop {
         let fit = self.fit(&thread, &Log { read: &read, kept: &kept, rubrics: &rubrics }, &mut history).await;
         let start = turn.event(SpanEvent::ModelRequestStart {});
         let start_id = start.id.clone();
-        let mut beside = read_through(&read, &thread, &answers);
         let mut running = Vec::new();
         let ongoing =
             thread.grading.as_ref().map(|o| SpanEvent::OutcomeEvaluationOngoing { outcome_id: o.id.clone() });
         running.extend(ongoing.map(|span| Event { session_thread_id: None, ..turn.event(span) }));
         let mut opening =
             opening(taken, arrived, running, answers.into_iter().chain(errors).chain([start]).collect());
-        if let (Ok(Some(_)), Value::Object(flag)) = (&fit, checkpoint::attempt()) {
-            beside.extend(flag);
-        }
-        if !beside.is_empty() {
-            opening.engine.push((start_id.clone(), Value::Object(beside)));
-        }
+        let beside = if matches!(fit, Ok(Some(_))) { checkpoint::attempt() } else { sent::beside(&took) };
+        opening.engine.push((start_id.clone(), beside));
         if !self.write(claim, &opening, None).await? {
             return Ok(());
         }
@@ -220,13 +215,4 @@ impl Loop {
         self.commit(claim, end, &done, verdict.as_ref()).await?;
         Ok(())
     }
-}
-
-/// What a call keeps beside its start: the last event of `thread` it read, this
-/// step's own answers left out, as they are written with the start.
-fn read_through(read: &[Event], thread: &Thread, answers: &[Event]) -> Map<String, Value> {
-    let scope = (!thread.primary).then(|| thread.id.clone());
-    let last =
-        thread_events(read, scope.as_ref()).into_iter().rev().find(|e| answers.iter().all(|a| a.id != e.id));
-    last.map(|e| (READ_THROUGH.to_owned(), json!(e.id))).into_iter().collect()
 }
