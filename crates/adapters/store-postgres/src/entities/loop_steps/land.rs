@@ -49,8 +49,9 @@ pub(super) async fn land(
     let before = session.status;
     if change(&mut session) {
         session.updated_at = Timestamp::now();
-        let doc = serde_json::to_value(&session)
+        let mut doc = serde_json::to_value(&session)
             .map_err(|e| diesel::result::Error::SerializationError(e.into()))?;
+        crate::replace_nul(&mut doc);
         diesel::sql_query(format!("UPDATE sessions SET status = $3, doc = $4 WHERE {KEY}"))
             .bind::<Text, _>(ws.as_str())
             .bind::<Text, _>(id.as_str())
