@@ -17,8 +17,8 @@ SDK / ant CLI -> api (auth, beta gate, envelopes)
 
 ## Ports
 
-A port is a swappable backend interface: a trait agentd holds as `Arc<dyn Port>`, so a deployment picks its backend from configuration at boot
-(`Backends::from_config`):
+A port is a swappable backend interface: a trait agentd holds as `Arc<dyn Port>`, so a deployment picks its
+backend from configuration at boot (`Backends::from_config`):
 
 | Port | Backends |
 |---|---|

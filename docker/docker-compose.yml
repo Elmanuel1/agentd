@@ -9,7 +9,7 @@
 # environment (`ant beta:worker poll`), outside this stack.
 #
 #   cp docker/.env.example docker/.env   # then set a model key in it
-#   docker compose -f docker/docker-compose.yml up
+#   docker compose -f docker/docker-compose.yml up -d
 #   docker compose -f docker/docker-compose.yml logs keys   # the dev API key, printed once
 
 x-agentd: &agentd

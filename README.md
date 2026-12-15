@@ -17,23 +17,24 @@ You need Git, Docker with Compose, Python 3, and an Anthropic or OpenRouter API 
    ```
 
    Open `docker/.env` and set `AGENTD_ANTHROPIC_API_KEY`. For OpenRouter, set `AGENTD_OPENROUTER_API_KEY`
-   and list the models agents may use in `AGENTD_MODELS`, such as `anthropic/claude-opus-5-5`.
+   and list the models agents may use in `AGENTD_MODELS`, such as `anthropic/claude-opus-5.5`
+   (OpenRouter's ids write versions with dots).
 
 2. Start the stack:
 
    ```sh
-   docker compose -f docker/docker-compose.yml up -d --wait
+   docker compose -f docker/docker-compose.yml up -d
    ```
 
    The first start builds agentd's image from source, which takes several minutes. The stack runs agentd on
    `http://127.0.0.1:8080` with Postgres, Kafka, Debezium (which copies Postgres changes into Kafka), Valkey and
    LocalStack (an AWS emulator for S3 and the secret stores). Every port it publishes is bound to `127.0.0.1`.
 
-3. Read the API key the stack made for you, the line that starts with `sk-ant-api03-`, and export it:
+3. Wait for the stack to make your API key, then export it:
 
    ```sh
-   docker compose -f docker/docker-compose.yml logs keys
-   export AGENTD_API_KEY=sk-ant-api03-...
+   docker compose -f docker/docker-compose.yml wait keys
+   export AGENTD_API_KEY=$(docker compose -f docker/docker-compose.yml logs --no-log-prefix keys | grep '^sk-ant-api03-' | tail -1)
    ```
 
    agentd makes API keys only through its CLI, so a one-off `keys` container makes one on each start and
@@ -57,8 +58,13 @@ You need Git, Docker with Compose, Python 3, and an Anthropic or OpenRouter API 
 
 From here, follow Anthropic's Managed Agents documentation: environments, sessions and their events work the
 same way. A session's tools run on a worker that polls its environment (`ant beta:worker poll`), outside the
-stack. A worker authenticates with an environment key, which `agentd environment-keys create` makes
-([configuration](docs/configuration.md)).
+stack. A worker authenticates with an environment key, which the `agentd` CLI in the stack makes
+([configuration](docs/configuration.md)):
+
+```sh
+docker compose -f docker/docker-compose.yml exec agentd \
+  agentd environment-keys create --org org_dev --workspace wrkspc_01dev --environment <env_id>
+```
 
 ## What it serves
 
@@ -93,8 +99,8 @@ in [docs/architecture.md](docs/architecture.md#where-it-differs-from-the-documen
 
 ## Development
 
-agentd is a Rust workspace at version 0.1.0. Building needs `protoc` and OpenSSL's headers; the tests are hermetic by default,
-with Postgres, AWS, Temporal and TLS suites turned on by environment variables. See
+agentd is a Rust workspace at version 0.1.0. Building needs `protoc` and OpenSSL's headers; the tests are
+hermetic by default, with Postgres, AWS, Temporal and TLS suites turned on by environment variables. See
 [docs/development.md](docs/development.md). Changes come in as pull requests.
 
 ## License
