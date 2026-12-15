@@ -652,6 +652,10 @@ fn a_thread_s_step_records_the_inputs_its_prompt_reads_since_its_last_call() {
     let (rubrics, kept) = (Default::default(), Default::default());
     let step = super::take::take(&log, &session, false, &rubrics, &kept, Some(&thread));
     assert_eq!(step.thread.id, thread);
-    assert_eq!(step.took, [more.id.clone()], "the report after its last call, and nothing before it");
+    assert_eq!(
+        step.took,
+        std::slice::from_ref(&more.id),
+        "the report after its last call, and nothing before it"
+    );
     assert_eq!(crate::turn::sent::beside(&step.took), json!({"took": [more.id]}));
 }
