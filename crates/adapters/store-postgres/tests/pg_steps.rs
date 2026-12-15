@@ -907,7 +907,7 @@ async fn a_thread_s_read_keeps_its_own_events_and_what_it_needs_of_the_rest() {
     assert_eq!(session, [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11], "each thread from its own checkpoint");
     // A later checkpoint whose prompt sends an input numbered below its covered
     // event: the read starts at that input, and the covered seq stays its own.
-    let all = r.log.step_events(&ws, &s.id).await.unwrap();
+    let all = r.log.thread_events(&ws, &s.id, Some(&mine), ThreadRead { whole: true }).await.unwrap();
     let seq_of = |id: &sessions::events::EventId| {
         all.iter().find(|(e, _)| e.id == *id).and_then(|(_, k)| k.as_ref()?.get("seq")?.as_i64()).unwrap()
     };
