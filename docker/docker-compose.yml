@@ -10,7 +10,7 @@
 #
 #   cp docker/.env.example docker/.env   # then set a model key in it
 #   docker compose -f docker/docker-compose.yml up -d
-#   docker compose -f docker/docker-compose.yml logs keys   # the dev API key, printed once
+#   docker compose -f docker/docker-compose.yml logs keys   # the dev API key, new on each start
 
 x-agentd: &agentd
   build:

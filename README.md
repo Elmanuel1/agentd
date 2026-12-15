@@ -7,7 +7,7 @@ Messages API or an OpenAI-compatible API such as OpenRouter.
 
 ## Quickstart
 
-You need Git, Docker with Compose, Python 3, and an Anthropic or OpenRouter API key.
+You need Git, Docker with Compose v2.20 or later, Python 3, and an Anthropic or OpenRouter API key.
 
 1. Clone the repository and copy the example settings:
 
@@ -33,7 +33,7 @@ You need Git, Docker with Compose, Python 3, and an Anthropic or OpenRouter API 
 3. Wait for the stack to make your API key, then export it:
 
    ```sh
-   docker compose -f docker/docker-compose.yml wait keys
+   docker compose -f docker/docker-compose.yml wait keys &&
    export AGENTD_API_KEY=$(docker compose -f docker/docker-compose.yml logs --no-log-prefix keys | grep '^sk-ant-api03-' | tail -1)
    ```
 
