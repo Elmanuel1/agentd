@@ -84,7 +84,7 @@ pub struct Through {
     pub id: EventId,
     /// Its `seq`.
     pub seq: i64,
-    /// The lowest `seq` the prompt sends after it.
+    /// The lowest `seq` the prompt sends from it on, so at most `seq`.
     pub from_seq: i64,
 }
 
@@ -130,17 +130,16 @@ mod tests {
         // CP-8.
         let through = EventId::generate();
         let reply = ModelResponse::text("the goal is X");
-        let cp = checkpoint(&reply, "openai/gpt-x", false, (through.clone(), 7)).unwrap();
+        let at = Through { id: through, seq: 7, from_seq: 5 };
+        let cp = checkpoint(&reply, "openai/gpt-x", false, at.clone()).unwrap();
         assert_eq!((cp.summary.as_deref(), cp.block.as_ref()), (Some("the goal is X"), None));
+        assert_eq!((cp.through_seq, cp.from_seq), (7, Some(5)), "covers 7, the next read starts at 5");
         let m = cp.message();
         assert_eq!(m.role, Role::User);
         assert_eq!(m.content, [Block::text("A summary of the conversation so far:\n\nthe goal is X")]);
         assert!(instructions(&[], false).starts_with(HANDOFF));
         let empty = ModelResponse { content: Vec::new(), stop: StopKind::EndTurn, ..ModelResponse::text("") };
-        assert!(
-            checkpoint(&empty, "claude-haiku-4-5", true, (through, 7)).is_none(),
-            "no summary, no checkpoint"
-        );
+        assert!(checkpoint(&empty, "claude-haiku-4-5", true, at).is_none(), "no summary, no checkpoint");
     }
 
     #[test]

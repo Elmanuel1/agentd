@@ -911,14 +911,14 @@ async fn a_thread_s_read_keeps_its_own_events_and_what_it_needs_of_the_rest() {
     let seq_of = |id: &sessions::events::EventId| {
         all.iter().find(|(e, _)| e.id == *id).and_then(|(_, k)| k.as_ref()?.get("seq")?.as_i64()).unwrap()
     };
-    let (covered, from) = (seq_of(&later[9].id), seq_of(&later[3].id));
+    let (covered, from) = (seq_of(&later[9].id), seq_of(&later[2].id));
     let again = on(AgentEvent::ThreadContextCompacted {}.into(), Some(&mine));
     let kept = json!({"checkpoint": {"through": later[9].id.as_str(), "through_seq": covered, "from_seq": from,
         "model": "m", "summary": "s"}});
     commit(std::slice::from_ref(&again), &[(again.id.clone(), kept)]).await;
     later.push(again);
     let read = ids(r.log.thread_events(&ws, &s.id, Some(&mine), FROM_CHECKPOINT).await.unwrap(), &later);
-    assert_eq!(read, [0, 3, 5, 7, 9, 11, 12], "from the moved input on, not from the covered event");
+    assert_eq!(read, [0, 2, 3, 5, 7, 9, 11, 12], "from the moved input on, the latest checkpoint's");
 }
 
 #[tokio::test]

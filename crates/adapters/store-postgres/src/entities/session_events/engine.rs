@@ -25,7 +25,7 @@ const STEP: &str = "WITH cuts AS (
                 AS through
        FROM session_events
        WHERE workspace_id = $1 AND session_id = $2 AND doc->>'type' = 'agent.thread_context_compacted'
-       ORDER BY 1, (doc->'checkpoint'->>'through_seq')::bigint DESC)
+       ORDER BY 1, (doc->'checkpoint'->>'through_seq')::bigint DESC NULLS LAST)
      SELECT e.seq, CASE
          WHEN $3::text IS NULL
            AND e.event_type IN ('agent.tool_result', 'agent.mcp_tool_result', 'user.tool_result',
