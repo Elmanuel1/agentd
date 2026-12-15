@@ -17,17 +17,19 @@ SDK / ant CLI -> api (auth, beta gate, envelopes)
 
 ## Ports
 
-A port is a trait agentd holds as `Arc<dyn Port>`, so a deployment picks its backend from configuration at boot
+A port is a swappable backend interface: a trait agentd holds as `Arc<dyn Port>`, so a deployment picks its backend from configuration at boot
 (`Backends::from_config`):
 
 | Port | Backends |
 |---|---|
-| `SchedulerPort` | Postgres, or Temporal Schedules; every backend writes its occurrences to the Postgres fire queue |
+| `SchedulerPort` | Postgres, or Temporal Schedules; every backend writes its occurrences to the fire queue, the Postgres table of scheduled occurrences that workers claim |
 | `ModelClient` | The Anthropic Messages API, or an OpenAI-compatible API, chosen by model id |
 | `BlobStore` | S3 |
 | `SecretStore` | Postgres, sealed under `AGENTD_SECRET_KEYS`; or AWS Secrets Manager or SSM Parameter Store, under a KMS key (`AGENTD_SECRETS`) |
-| `KeySource` | Resolves an API key, as `agentd keys create` makes them, to its organization and workspace |
-| Storage, one trait per entity | In memory, or Postgres |
+| `KeySource` | Postgres, which holds the API, admin and environment keys the `agentd` CLI makes |
+| `ModelBudget` | Valkey, or no limit when none is configured |
+| Change feed | Kafka, fed by Debezium, or Valkey Streams when `AGENTD_KAFKA_BROKERS` is unset |
+| Storage, one trait per entity | Postgres |
 
 A port with a native twin, such as `BlobStore` and `NativeBlobStore` (`shared::ports::blobs`), is implemented
 through the twin. A backend writes plain `async fn` methods that return `Send` futures, and the blanket
@@ -43,7 +45,7 @@ fire handler is not registered.
 A memory version is immutable, and a store's `latest` ref points at one of them, so a rollback moves the ref and
 copies nothing. A dream proposes candidate versions; a review gate scores each on evidence, conflict and novelty,
 and only a candidate that passes becomes a version. The next session that resolves `latest` reads the promoted
-version. Dreams are not served yet (see above).
+version. Dreams are not served.
 
 ## Where it differs from the documentation
 
@@ -63,7 +65,8 @@ differs, agentd follows the live API:
 The workspace enforces these at compile time:
 
 - `unsafe_code = forbid`.
-- Clippy denies `unwrap_used`, `expect_used`, `panic` and `indexing_slicing` in all code outside tests.
+- Clippy denies `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`, `todo`, `unimplemented` and
+  `dbg_macro` in all code outside tests, and `missing_debug_implementations` warns.
 - Ids are typed (`Id<Agent>` and `Id<Session>` are different types), event and status enums are matched
   exhaustively, and inputs are validated newtypes.
 - `SecretString` has no `Serialize` impl, so writing a secret into a response or a log is a compile error.

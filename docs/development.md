@@ -19,7 +19,7 @@ The tests are hermetic by default. These variables turn on the suites that need 
 
 | Variable | Turns on |
 |---|---|
-| `AGENTD_PG_TESTS=1` | The Postgres tests |
+| `AGENTD_PG_TESTS=1` | The Postgres tests, against the migrated database `DATABASE_URL` names ([how](postgres-store.md#run-the-integration-tests)) |
 | `AGENTD_AWS_ENDPOINT` | The S3, Secrets Manager, SSM and KMS tests, against that endpoint (LocalStack in the stack) |
 | `AGENTD_TEMPORAL_ADDRESS` | The Temporal tests |
 
@@ -42,6 +42,8 @@ The Temporal TLS tests also need `AGENTD_TEMPORAL_ADDRESS`, and the Postgres pla
 
 ## The development stack
 
-`docker/docker-compose.yml` runs the stack the [quickstart](../README.md#quickstart) starts. It has no weaker
-development mode: vault credentials are sealed in Postgres under `AGENTD_SECRET_KEYS` as on the default store in
-production, the AWS stores run on LocalStack as they run on AWS, and API keys come from `agentd keys create`.
+`docker/docker-compose.yml` runs the stack the [quickstart](../README.md#quickstart) starts, with the settings in
+`docker/.env`. It runs the production code paths: vault credentials are sealed in Postgres under
+`AGENTD_SECRET_KEYS` as on the default store in production, the AWS stores run on LocalStack as they run on AWS,
+and API keys come from `agentd keys create`. Only the secrets differ: `docker/.env.example` ships fixed values for
+a stack on your own machine.

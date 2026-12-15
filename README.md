@@ -7,28 +7,43 @@ Messages API or an OpenAI-compatible API such as OpenRouter.
 
 ## Quickstart
 
-You need Docker with Compose, `openssl`, and an Anthropic or OpenRouter API key.
+You need Git, Docker with Compose, Python 3, and an Anthropic or OpenRouter API key.
 
-1. Set the stack's secrets and a model key, then start it:
+1. Clone the repository and copy the example settings:
 
    ```sh
-   export POSTGRES_PASSWORD=$(openssl rand -hex 16)
-   for v in AGENTD_API_KEY_PEPPERS AGENTD_WORK_TOKEN_KEYS AGENTD_SECRET_KEYS; do
-     export "$v=k1:$(openssl rand -hex 32)"; done
-   export AGENTD_ANTHROPIC_API_KEY=sk-ant-...   # or AGENTD_OPENROUTER_API_KEY
-   docker compose -f docker/docker-compose.yml up -d
+   git clone https://github.com/Elmanuel1/agentd.git && cd agentd
+   cp docker/.env.example docker/.env
    ```
 
-   The stack runs agentd on `http://127.0.0.1:8080` with Postgres, Kafka, Valkey and LocalStack (an AWS
-   emulator for S3 and the secret stores). Every port is bound to `127.0.0.1`.
+   Open `docker/.env` and set `AGENTD_ANTHROPIC_API_KEY`. For OpenRouter, set `AGENTD_OPENROUTER_API_KEY`
+   and list the models agents may use in `AGENTD_MODELS`, such as `anthropic/claude-opus-5-5`.
 
-2. Read the API key the stack made for you. It is printed once, on each start:
+2. Start the stack:
+
+   ```sh
+   docker compose -f docker/docker-compose.yml up -d --wait
+   ```
+
+   The first start builds agentd's image from source, which takes several minutes. The stack runs agentd on
+   `http://127.0.0.1:8080` with Postgres, Kafka, Debezium (which copies Postgres changes into Kafka), Valkey and
+   LocalStack (an AWS emulator for S3 and the secret stores). Every port it publishes is bound to `127.0.0.1`.
+
+3. Read the API key the stack made for you, the line that starts with `sk-ant-api03-`, and export it:
 
    ```sh
    docker compose -f docker/docker-compose.yml logs keys
+   export AGENTD_API_KEY=sk-ant-api03-...
    ```
 
-3. Point an Anthropic SDK at agentd and create an agent:
+   agentd makes API keys only through its CLI, so a one-off `keys` container makes one on each start and
+   revokes the previous one. Read it again after a restart.
+
+4. Point an Anthropic SDK at agentd and create an agent:
+
+   ```sh
+   pip install anthropic
+   ```
 
    ```python
    import os
@@ -36,27 +51,31 @@ You need Docker with Compose, `openssl`, and an Anthropic or OpenRouter API key.
    import anthropic
 
    client = anthropic.Anthropic(api_key=os.environ["AGENTD_API_KEY"], base_url="http://127.0.0.1:8080")
-   agent = client.beta.agents.create(name="hello", model="claude-opus-5-5")
+   agent = client.beta.agents.create(name="hello", model="claude-opus-5-5")  # or an AGENTD_MODELS id
    print(agent.id)
    ```
 
 From here, follow Anthropic's Managed Agents documentation: environments, sessions and their events work the
 same way. A session's tools run on a worker that polls its environment (`ant beta:worker poll`), outside the
-stack.
+stack. A worker authenticates with an environment key, which `agentd environment-keys create` makes
+([configuration](docs/configuration.md)).
 
 ## What it serves
 
 | Resource | Served |
 |---|---|
 | Agents, environments, vaults and credentials, files, skills | Yes |
-| Sessions, their events and event streams (SSE) | Yes |
+| Sessions, their events and event streams (server-sent events) | Yes |
+| Environment work: the routes a worker polls, acknowledges and heartbeats | Yes |
 | Memory stores (`/v1/memory_stores`), with immutable versions | Yes |
 | Deployments and their scheduled runs | Yes |
 | Organizations and workspaces (Admin API, admin keys only) | Yes |
-| Dreams | No: built, but no route is served |
+| API keys | Through the `agentd` CLI, not the API |
+| Webhooks | Sent to the endpoints `AGENTD_WEBHOOK_ENDPOINTS` names, not configured through the API |
+| Dreams (background runs that propose new memory versions) | No: built, but no route is served |
 
-agentd follows what the live API does where Anthropic's documentation differs from it. The cases found so far
-are listed in [docs/architecture.md](docs/architecture.md#where-it-differs-from-the-documentation).
+agentd follows what the live API does where Anthropic's documentation differs from it. The cases are listed
+in [docs/architecture.md](docs/architecture.md#where-it-differs-from-the-documentation).
 
 ## Documentation
 
@@ -74,6 +93,10 @@ are listed in [docs/architecture.md](docs/architecture.md#where-it-differs-from-
 
 ## Development
 
-agentd is a Rust workspace. Building needs `protoc` and OpenSSL's headers; the tests are hermetic by default,
+agentd is a Rust workspace at version 0.1.0. Building needs `protoc` and OpenSSL's headers; the tests are hermetic by default,
 with Postgres, AWS, Temporal and TLS suites turned on by environment variables. See
-[docs/development.md](docs/development.md).
+[docs/development.md](docs/development.md). Changes come in as pull requests.
+
+## License
+
+None is granted: `Cargo.toml` declares the workspace `UNLICENSED`.
