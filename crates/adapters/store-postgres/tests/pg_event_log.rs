@@ -131,6 +131,25 @@ async fn a_session_inserted_with_events_lands_them_and_its_step_in_one_commit() 
 }
 
 #[tokio::test]
+async fn an_event_whose_text_holds_a_nul_is_stored_with_the_replacement_character() {
+    // Postgres jsonb refuses U+0000; the append stores U+FFFD in its place.
+    if !enabled() {
+        return;
+    }
+    let store = PgSessionsStore::new(backend().await);
+    let log = PgSessionEventLog::new(backend().await);
+    let ws = uniq_ws("nul");
+    let s = session(&store, &ws, None).await;
+    let payload: EventPayload = serde_json::from_value(
+        json!({"type": "user.message", "content": [{"type": "text", "text": "a\0b"}]}),
+    )
+    .unwrap();
+    log.append_events(&ws, &s.id, &[Event::new(payload)], Wake::No).await.unwrap();
+    let logged = serde_json::to_value(log.events(&ws, &s.id).await.unwrap()).unwrap();
+    assert_eq!(logged[0]["content"][0]["text"], "a\u{FFFD}b");
+}
+
+#[tokio::test]
 async fn a_stamp_takes_only_the_unprocessed_events_it_names_once() {
     // F-1: two stamps get disjoint events; an unread event and a status
     // event keep what they had.
