@@ -25,6 +25,7 @@ use super::watch::Watch;
 use crate::model::{ModelError, ModelProvider, StopKind};
 use crate::turn::compact::checkpoint;
 use crate::turn::history::{Kept, Unanswered, continuations, continued_text, thread_events};
+use crate::turn::sent;
 
 impl Loop {
     /// Run `claim`'s step; a step that fails goes back on the queue for a
@@ -65,7 +66,7 @@ impl Loop {
         if mine && step.history.unanswered.iter().any(Unanswered::for_loop) {
             return self.call_mcp(claim, session, step).await;
         }
-        let Taken { taken, arrived, answers, thread, history, read, .. } = step;
+        let Taken { taken, arrived, answers, thread, history, took, read, .. } = step;
         let turn = thread.turn();
         // Nothing for this thread now (its work is done, or it is gone, as a
         // grader after its round): the session's step decides what follows.
@@ -117,9 +118,8 @@ impl Loop {
         running.extend(ongoing.map(|span| Event { session_thread_id: None, ..turn.event(span) }));
         let mut opening =
             opening(taken, arrived, running, answers.into_iter().chain(errors).chain([start]).collect());
-        if matches!(fit, Ok(Some(_))) {
-            opening.engine.push((start_id.clone(), checkpoint::attempt()));
-        }
+        let beside = if matches!(fit, Ok(Some(_))) { checkpoint::attempt() } else { sent::beside(&took) };
+        opening.engine.push((start_id.clone(), beside));
         if !self.write(claim, &opening, None).await? {
             return Ok(());
         }
@@ -165,7 +165,7 @@ impl Loop {
                 let later = self.stores.log.unprocessed_events(ws, id).await.map_err(BackendError::new)?;
                 let more = arrived_for(&thread, &log, &later);
                 let scope = (!thread.primary).then(|| thread.id.clone());
-                let own = thread_events(&read, scope.as_ref());
+                let own = sent::as_sent(&thread_events(&read, scope.as_ref()), &kept);
                 let continued = continuations(&own, &kept);
                 let continues = continued < self.models.continuations;
                 let prior = Prior { earlier: continued_text(&own, &kept), kept: &kept };

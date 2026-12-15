@@ -619,3 +619,43 @@ fn a_summarized_reply_serves_an_openai_compatible_model_s_reasoning() {
     assert_eq!(content(true), Some(json!("Check page 3.")));
     assert_eq!(content(false), None, "live's agent.thinking carries no content");
 }
+
+#[test]
+fn a_thread_s_step_records_the_inputs_its_prompt_reads_since_its_last_call() {
+    use agents::types::{Multiagent, RosterMember};
+    use sessions::events::{AgentEvent, SessionEvent};
+    use shared::ContentBlock;
+    let mut session = session();
+    let mut member = session.agent.clone();
+    member.config.name = "worker".into();
+    session.agent.config.multiagent =
+        Some(Multiagent::Coordinator { agents: vec![RosterMember::Snapshot(Box::new(member))] });
+    let thread = ThreadId::generate();
+    let on = |payload: EventPayload| Event {
+        processed_at: Some(Timestamp::now()),
+        session_thread_id: Some(thread.clone()),
+        ..Event::new(payload)
+    };
+    let message = |text: &str| AgentEvent::ThreadMessageReceived {
+        content: vec![ContentBlock::text(text)],
+        from_agent_name: "coord".into(),
+        from_session_thread_id: ThreadId::generate(),
+    };
+    let more = on(message("more").into());
+    let log = vec![
+        on(SessionEvent::ThreadCreated { agent_name: "worker".into() }.into()),
+        on(message("go").into()),
+        on(SpanEvent::ModelRequestStart {}.into()),
+        on(AgentEvent::Message { content: vec![ContentBlock::text("on it")] }.into()),
+        more.clone(),
+    ];
+    let (rubrics, kept) = (Default::default(), Default::default());
+    let step = super::take::take(&log, &session, false, &rubrics, &kept, Some(&thread));
+    assert_eq!(step.thread.id, thread);
+    assert_eq!(
+        step.took,
+        std::slice::from_ref(&more.id),
+        "the report after its last call, and nothing before it"
+    );
+    assert_eq!(crate::turn::sent::beside(&step.took), json!({"took": [more.id]}));
+}

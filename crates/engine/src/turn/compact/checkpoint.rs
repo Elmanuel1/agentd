@@ -9,6 +9,7 @@ use sessions::events::{AgentEvent, Event, EventId, EventPayload, SpanEvent};
 
 use crate::model::{Block, Message, Role};
 use crate::turn::history::Kept;
+use crate::turn::sent::as_sent;
 
 /// A compaction's result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -17,6 +18,10 @@ pub struct Checkpoint {
     pub through: EventId,
     /// That event's `seq`: one checkpoint per thread and covered event (V11).
     pub through_seq: i64,
+    /// Where the next step's read starts: the lowest `seq` the prompt sends
+    /// from the covered event on, an input moved past the cut included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_seq: Option<i64>,
     /// The model that wrote it.
     pub model: String,
     /// The Messages API's signed block, for an Anthropic model.
@@ -69,7 +74,8 @@ pub fn attempt() -> Value {
 pub struct View<'a> {
     /// The latest checkpoint.
     pub checkpoint: Option<Checkpoint>,
-    /// The events after the last one it covers, compaction calls left out.
+    /// The events after the last one it covers, compaction calls left out,
+    /// each input where its call read it.
     pub prompt: Vec<&'a Event>,
     /// The events written after the checkpoint itself, whose calls' usage
     /// counts only the prompt since it.
@@ -104,11 +110,18 @@ pub fn view<'a>(events: &[&'a Event], kept: &Kept) -> View<'a> {
         let at = events.iter().position(|e| e.id == s.id).unwrap_or_default();
         flagged(&s.id) && latest.as_ref().is_none_or(|(i, _)| *i < at)
     });
+    let after =
+        |from: usize| events.iter().skip(from + 1).copied().filter(|e| !compaction(e)).collect::<Vec<_>>();
+    // A checkpoint covers a prefix of the prompt as sent, so its cut is found
+    // there: an input moved past it was not summarised.
+    let all = events.iter().copied().filter(|e| !compaction(e)).collect::<Vec<_>>();
+    let mut sent = as_sent(&all, kept);
     let Some((at, cp)) = latest else {
-        let prompt = events.iter().copied().filter(|e| !compaction(e)).collect::<Vec<_>>();
-        return View { checkpoint: None, since: prompt.clone(), prompt, attempted };
+        return View { checkpoint: None, prompt: sent, since: all, attempted };
     };
-    let through = events.iter().position(|e| e.id == cp.through).unwrap_or(at);
-    let after = |from: usize| events.iter().skip(from + 1).copied().filter(|e| !compaction(e)).collect();
-    View { prompt: after(through), since: after(at), checkpoint: Some(cp), attempted }
+    let prompt = match sent.iter().position(|e| e.id == cp.through) {
+        Some(i) => sent.split_off(i + 1),
+        None => as_sent(&after(at), kept),
+    };
+    View { prompt, since: after(at), checkpoint: Some(cp), attempted }
 }
