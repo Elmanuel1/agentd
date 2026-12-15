@@ -165,7 +165,7 @@ impl Loop {
                 let later = self.stores.log.unprocessed_events(ws, id).await.map_err(BackendError::new)?;
                 let more = arrived_for(&thread, &log, &later);
                 let scope = (!thread.primary).then(|| thread.id.clone());
-                let own = thread_events(&read, scope.as_ref());
+                let own = sent::as_sent(&thread_events(&read, scope.as_ref()), &kept);
                 let continued = continuations(&own, &kept);
                 let continues = continued < self.models.continuations;
                 let prior = Prior { earlier: continued_text(&own, &kept), kept: &kept };

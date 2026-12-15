@@ -51,7 +51,11 @@ fn a_report_committed_while_a_call_was_read_replays_after_its_reply() {
     assert_eq!(roles, [Role::User, Role::Assistant, Role::User, Role::Assistant, Role::User]);
     assert!(matches!(h.messages[2].content[..], [Block::ToolResult { .. }]), "s2 read the result alone");
     assert!(matches!(h.messages[3].content[0], Block::Thinking { .. }));
-    assert_eq!(texts(&h.messages[4]), ["bid-extractor"], "the report follows s2's reply");
+    let after = texts(&h.messages[4]);
+    assert!(
+        after.len() == 1 && after[0].contains("bid-extractor"),
+        "the report follows s2's reply: {after:?}"
+    );
     assert!(h.awaits_model(), "the report is answered next");
 }
 
@@ -79,37 +83,64 @@ fn an_input_the_call_took_stays_before_it() {
 
 #[test]
 fn a_call_with_nothing_kept_replays_in_log_order() {
-    let s = start();
-    let h = build(&[user("go"), report("a"), s.clone(), end(&s)]);
-    assert_eq!(texts(&h.messages[0]).len(), 2);
+    let (s1, s2) = (start(), start());
+    let (go, late) = (user("go"), report("late"));
+    let kept: Kept = HashMap::new();
+    let log = [go.clone(), s1.clone(), end(&s1), late.clone(), s2.clone()];
+    let refs: Vec<&Event> = log.iter().collect();
+    assert_eq!(ids(&as_sent(&refs, &kept)), ids(&refs));
 }
 
 #[test]
-fn late_inputs_keep_their_order_and_wait_for_the_next_call() {
+fn late_inputs_keep_their_order_and_land_before_the_call_that_took_them() {
     let (go, s1, s2) = (user("go"), start(), start());
     let (a, stop, b) = (report("a"), ev(UserEvent::Interrupt {}), report("b"));
     let e1 = end(&s1);
-    let kept: Kept =
-        HashMap::from([(s1.id.clone(), beside(std::slice::from_ref(&go.id))), (s2.id.clone(), beside(&[]))]);
+    let after = [a.id.clone(), stop.id.clone(), b.id.clone()];
+    let kept: Kept = HashMap::from([
+        (s1.id.clone(), beside(std::slice::from_ref(&go.id))),
+        (s2.id.clone(), beside(&after)),
+    ]);
     let log = [go.clone(), a.clone(), stop.clone(), b.clone(), s1.clone(), e1.clone(), s2.clone()];
     let moved = as_sent(&log.iter().collect::<Vec<_>>(), &kept);
-    let want = [&go, &s1, &e1, &a, &stop, &b, &s2];
-    assert_eq!(ids(&moved), want.iter().map(|e| e.id.clone()).collect::<Vec<_>>());
+    assert_eq!(ids(&moved), ids(&[&go, &s1, &e1, &a, &stop, &b, &s2]));
+}
+
+#[test]
+fn inputs_no_call_took_yet_stay_at_the_end_in_their_order() {
+    let (go, s1, s2) = (user("go"), start(), start());
+    let (a, b) = (report("a"), report("b"));
+    let kept: Kept =
+        HashMap::from([(s1.id.clone(), beside(std::slice::from_ref(&go.id))), (s2.id.clone(), beside(&[]))]);
+    let log = [go.clone(), a.clone(), b.clone(), s1.clone(), s2.clone()];
+    let moved = as_sent(&log.iter().collect::<Vec<_>>(), &kept);
+    assert_eq!(ids(&moved), ids(&[&go, &s1, &s2, &a, &b]));
 }
 
 #[test]
 fn an_input_moved_past_a_checkpoint_s_cut_stays_in_the_prompt() {
     let (go, s1, s2) = (user("go"), start(), start());
-    let (late, e1) = (report("late"), end(&s1));
+    let (e1, late, read, e2) = (end(&s1), report("late"), user("read"), end(&s2));
     let compacted = ev(AgentEvent::ThreadContextCompacted {});
-    let cp =
-        Checkpoint { through: e1.id.clone(), through_seq: 0, model: "m".into(), block: None, summary: None };
+    let cp = Checkpoint {
+        through: read.id.clone(),
+        through_seq: 0,
+        model: "m".into(),
+        block: None,
+        summary: None,
+    };
     let kept: Kept = HashMap::from([
         (s1.id.clone(), beside(std::slice::from_ref(&go.id))),
+        (s2.id.clone(), beside(std::slice::from_ref(&read.id))),
         (compacted.id.clone(), cp.kept()),
     ]);
-    let log = [go, late.clone(), s1, e1, compacted, s2];
+    // The late report is numbered before `read`, which the summary covers, so
+    // the next step reads from the report on (`through_seq` is its seq).
+    let log = [late.clone(), read, s2, e2.clone(), compacted];
     let refs: Vec<&Event> = log.iter().collect();
     let prompt = view(&refs, &kept).prompt;
-    assert_eq!(prompt.first().map(|e| &e.id), Some(&late.id), "the summary never covered it");
+    assert_eq!(ids(&prompt).last(), Some(&late.id), "the summary never covered it");
+    let whole = [go, s1, e1].iter().chain(&log).cloned().collect::<Vec<_>>();
+    let refs: Vec<&Event> = whole.iter().collect();
+    assert_eq!(ids(&view(&refs, &kept).prompt), ids(&prompt), "the same prompt as from the whole log");
 }

@@ -103,8 +103,13 @@ impl Loop {
             messages.insert(0, cp.message());
         }
         cap(&mut messages, c.tool_output_limit);
-        let Some(last) = cut.checked_sub(1).and_then(|i| view.prompt.get(i)) else { return Ok(None) };
-        let seq = log.kept.get(&last.id).and_then(|k| k.get("seq")).and_then(serde_json::Value::as_i64);
+        let Some(at) = cut.checked_sub(1) else { return Ok(None) };
+        let Some(last) = view.prompt.get(at) else { return Ok(None) };
+        // The next step reads from this seq: an input the prompt moved past the
+        // cut can be numbered below the last event the summary covers.
+        let seq_of =
+            |e: &&Event| log.kept.get(&e.id).and_then(|k| k.get("seq")).and_then(serde_json::Value::as_i64);
+        let seq = view.prompt.iter().skip(at).filter_map(seq_of).min();
         let through = (last.id.clone(), seq.unwrap_or_default());
         let anthropic = ModelProvider::of(model) == ModelProvider::Anthropic;
         let instructions = summary::instructions(&view.prompt, anthropic);
