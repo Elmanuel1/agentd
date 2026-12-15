@@ -1,1 +1,4 @@
 target/
+
+# Local settings for docker/docker-compose.yml, copied from docker/.env.example.
+docker/.env

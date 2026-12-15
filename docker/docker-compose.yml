@@ -8,12 +8,9 @@
 # port is bound to 127.0.0.1. Tools run on a worker that polls the session's
 # environment (`ant beta:worker poll`), outside this stack.
 #
-#   export POSTGRES_PASSWORD=$(openssl rand -hex 16)
-#   for v in AGENTD_API_KEY_PEPPERS AGENTD_WORK_TOKEN_KEYS AGENTD_SECRET_KEYS; do
-#     export "$v=k1:$(openssl rand -hex 32)"; done
-#   export AGENTD_OPENROUTER_API_KEY=...   # or AGENTD_ANTHROPIC_API_KEY, for the loop
-#   docker compose -f docker/docker-compose.yml up
-#   docker compose -f docker/docker-compose.yml logs keys   # the dev API key, printed once
+#   cp docker/.env.example docker/.env   # then set a model key in it
+#   docker compose -f docker/docker-compose.yml up -d
+#   docker compose -f docker/docker-compose.yml logs keys   # the dev API key, new on each start
 
 x-agentd: &agentd
   build:
@@ -44,6 +41,8 @@ x-agentd: &agentd
     AGENTD_RUNTIME_KEYS: ${AGENTD_RUNTIME_KEYS:-}
     AGENTD_ANTHROPIC_API_KEY: ${AGENTD_ANTHROPIC_API_KEY:-}
     AGENTD_OPENROUTER_API_KEY: ${AGENTD_OPENROUTER_API_KEY:-}
+    # Model ids beyond the built-in Anthropic ones, such as OpenRouter's `vendor/model`.
+    AGENTD_MODELS: ${AGENTD_MODELS:-}
     RUST_LOG: info
 
 services:

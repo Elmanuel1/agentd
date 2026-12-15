@@ -1,100 +1,108 @@
 # agentd
 
-A modular Rust control plane that is a **drop-in, wire-compatible replacement
-for Anthropic's Managed Agents API** (`anthropic-beta: managed-agents-2026-04-01`),
-extended with a versioned-memory + dreams layer.
+agentd is a self-hosted server for Anthropic's Managed Agents API (`anthropic-beta: managed-agents-2026-04-01`).
+It serves the same HTTP API as Anthropic, so an Anthropic SDK or the `ant` CLI works against it by changing
+only the base URL and the API key. It runs the agent loop itself and calls the model through the Anthropic
+Messages API or an OpenAI-compatible API such as OpenRouter.
 
-Point any Anthropic SDK at it:
+## Quickstart
 
-```python
-# a key from `agentd keys create`
-client = anthropic.Anthropic(api_key=os.environ["AGENTD_API_KEY"], base_url="http://localhost:8080")
-client.beta.agents.create(name="X", model="claude-sonnet-4-6")   # identical wire
-```
+You need Git, Docker with Compose v2.20 or later, Python 3, and an Anthropic or OpenRouter API key.
 
-## Ground truth, not docs
+1. Clone the repository and copy the example settings:
 
-Every wire shape, limit, and error string was captured from the **live**
-Anthropic API (fixtures in `conformance/fixtures/`, captured 2026-07-03) and enforced by
-`conformance`. Probing found the docs wrong six times; agentd follows
-observed reality:
+   ```sh
+   git clone https://github.com/Elmanuel1/agentd.git && cd agentd
+   cp docker/.env.example docker/.env
+   ```
 
-1. memory update is **POST** (PATCH/PUT → 405 `Allow: DELETE, GET, HEAD, POST`)
-2. session ids are `sesn_…`, not `session_…`
-3. malformed ids → **400** `Invalid agent ID.`, not 404
-4. environment names are **not unique** (dup create → 200)
-5. session `metadata` has **no entry cap** (agent metadata caps at 16)
-6. `DELETE /v1/environments/{id}` → 200, not 204
+   Open `docker/.env` and set `AGENTD_ANTHROPIC_API_KEY`. For OpenRouter, set `AGENTD_OPENROUTER_API_KEY`
+   and list the models agents may use in `AGENTD_MODELS`, such as `anthropic/claude-opus-5.5`
+   (OpenRouter's ids write versions with dots).
 
-## Architecture
+2. Start the stack:
 
-```
-SDK / ant CLI → api (auth · beta gate · envelopes)
-   ├─ crates/resources (one per resource, vertical slices):
-   │    agents · environments · vaults(+credentials) · memory(+versions)
-   │    files · skills · sessions(+events/SSE) · deployments(+runs) · dreams(+runs)
-   │    api-keys (workspace and environment keys) · organizations (Admin API: me, workspaces; admin keys only)
-   │    webhooks (deliveries to each organization's endpoints)
-   ├─ shared           ids · limits (exact strings) · error envelope · cron/DST engine · ports
-   ├─ engine           the agent loop: one model call per step, from the event log (ModelClient, ModelBudget ports)
-   └─ conformance      the swappability oracle (fixture diff, normalized)
-```
+   ```sh
+   docker compose -f docker/docker-compose.yml up -d
+   ```
 
-**Swappable ports:** `SchedulerPort`
-(Postgres, or Temporal Schedules; every sink writes its occurrences to the Postgres fire queue), `ModelClient` (Anthropic Messages API, OpenAI-compatible API, routed by model id),
-`BlobStore` (S3), `SecretStore`, `KeySource`, storage traits per entity
-(in-memory/Postgres). Holders keep each port as `Arc<dyn Port>`. A port with a
-native twin, such as `BlobStore` and `NativeBlobStore` (`shared::ports::blobs`),
-is implemented through the twin: a backend writes plain `async fn` methods that
-return `Send` futures, and the blanket `impl<T: NativeBlobStore> BlobStore for T`
-boxes each call (`shared::ports::BoxFuture`), so the backend is held as
-`Arc<dyn BlobStore>`. The binary picks one backend per port from config at
-boot (`Backends::from_config`). A resource crate contributes a `Module`: its
-routes and the `FireHandler`s for its scheduled work. `AppState::build`
-assembles every resource's module except dreams, so the dreams routes are not
-served and its fire handler is not registered.
+   The first start builds agentd's image from source, which takes several minutes. The stack runs agentd on
+   `http://127.0.0.1:8080` with Postgres, Kafka, Debezium (which copies Postgres changes into Kafka), Valkey and
+   LocalStack (an AWS emulator for S3 and the secret stores). Every port it publishes is bound to `127.0.0.1`.
 
-**The novel layer:** memory versions are immutable with a movable `latest`
-ref (O(1) rollback); dreams propose candidates, a review gate
-(evidence·conflict·novelty) **gates version creation**, and the next session
-resolving `latest` adopts the promotion — promote-don't-replace.
+3. Wait for the stack to make your API key, then export it:
 
-## Run
+   ```sh
+   docker compose -f docker/docker-compose.yml wait keys &&
+   export AGENTD_API_KEY=$(docker compose -f docker/docker-compose.yml logs --no-log-prefix keys | grep '^sk-ant-api03-' | tail -1)
+   ```
 
-```sh
-POSTGRES_PASSWORD=$(openssl rand -hex 16) docker compose -f docker/docker-compose.yml up   # full stack on LocalStack
-docker compose -f docker/docker-compose.yml logs keys   # the dev API key, made at startup and printed once
-cargo test --workspace   # hermetic; AGENTD_PG_TESTS=1 adds the Postgres tests, AGENTD_AWS_ENDPOINT the S3, Secrets Manager, SSM and KMS ones, AGENTD_TEMPORAL_ADDRESS the Temporal ones
-```
+   agentd makes API keys only through its CLI, so a one-off `keys` container makes one on each start and
+   revokes the previous one. Read it again after a restart.
 
-Building needs `protoc` (`brew install protobuf`, or Debian's `protobuf-compiler` and `libprotobuf-dev`): the Temporal SDK compiles its
-protobuf definitions. It also needs OpenSSL's headers (`brew install openssl`, or Debian's `libssl-dev`): librdkafka
-is built with TLS against the system OpenSSL.
+4. Point an Anthropic SDK at agentd and create an agent:
 
-The TLS tests run against servers signed by a test CA (`docker/tls/certs.sh`) and are skipped without its path:
+   ```sh
+   pip install anthropic
+   ```
+
+   ```python
+   import os
+
+   import anthropic
+
+   client = anthropic.Anthropic(api_key=os.environ["AGENTD_API_KEY"], base_url="http://127.0.0.1:8080")
+   agent = client.beta.agents.create(name="hello", model="claude-opus-5-5")  # or an AGENTD_MODELS id
+   print(agent.id)
+   ```
+
+From here, follow Anthropic's Managed Agents documentation: environments, sessions and their events work the
+same way. A session's tools run on a worker that polls its environment (`ant beta:worker poll`), outside the
+stack. A worker authenticates with an environment key, which the `agentd` CLI in the stack makes
+([configuration](docs/configuration.md)):
 
 ```sh
-docker/postgres/start-tls.sh /tmp/agentd-tls   # Postgres with TLS on localhost:5433
-docker/kafka/start-secure.sh /tmp/agentd-tls   # Kafka with SASL_SSL on localhost:19093, SSL on localhost:19094
-docker/valkey/start-tls.sh /tmp/agentd-tls     # Valkey with TLS on localhost:6390
-AGENTD_PG_TLS_CA=/tmp/agentd-tls/ca.pem AGENTD_KAFKA_TLS_CA=/tmp/agentd-tls/ca.pem \
-  AGENTD_VALKEY_TLS_URL=rediss://localhost:6390 AGENTD_VALKEY_TLS_CA=/tmp/agentd-tls/ca.pem \
-  AGENTD_TEMPORAL_TLS_CA=/tmp/agentd-tls/ca.pem AGENTD_OTLP_TLS_CA=/tmp/agentd-tls/ca.pem \
-  cargo test --workspace
+docker compose -f docker/docker-compose.yml exec agentd \
+  agentd environment-keys create --org org_dev --workspace wrkspc_01dev --environment <env_id>
 ```
 
-The Temporal TLS tests also need `AGENTD_TEMPORAL_ADDRESS`, and the Postgres plain-server case `DATABASE_URL`.
+## What it serves
 
-There is no development mode: the stack seals vault credentials in Postgres
-under `AGENTD_SECRET_KEYS` as a production deployment on the default store
-does, the AWS stores run on LocalStack as on AWS, and API keys come from
-`agentd keys create`.
+| Resource | Served |
+|---|---|
+| Agents, environments, vaults and credentials, files, skills | Yes |
+| Sessions, their events and event streams (server-sent events) | Yes |
+| Environment work: the routes a worker polls, acknowledges and heartbeats | Yes |
+| Memory stores (`/v1/memory_stores`), with immutable versions | Yes |
+| Deployments and their scheduled runs | Yes |
+| Organizations and workspaces (Admin API, admin keys only) | Yes |
+| API keys | Through the `agentd` CLI, not the API |
+| Webhooks | Sent to the endpoints `AGENTD_WEBHOOK_ENDPOINTS` names, not configured through the API |
+| Dreams (background runs that propose new memory versions) | No: built, but no route is served |
 
-Backends and settings: [docs/configuration.md](docs/configuration.md).
+agentd follows what the live API does where Anthropic's documentation differs from it. The cases are listed
+in [docs/architecture.md](docs/architecture.md#where-it-differs-from-the-documentation).
 
-## Compile-safety rules (workspace-enforced)
+## Documentation
 
-`unsafe_code = forbid`; clippy `unwrap_used/expect_used/panic/indexing_slicing
-= deny` in all non-test code. Typed IDs (`Id<Agent>` ≠ `Id<Session>`),
-exhaustive event/status enums, `SecretString` with **no `Serialize` impl**
-(secret leakage is a compile error), validated newtypes.
+| Page | Covers |
+|---|---|
+| [Configuration](docs/configuration.md) | Every setting, the backends for each port, and the `agentd` CLI |
+| [Kubernetes](docs/kubernetes.md) | The Helm chart, scheduling, network policy and production settings |
+| [Operations](docs/operations.md) | The process roles, a deployment, and the signals to watch |
+| [Observability](docs/observability.md) | Traces, metrics and logs |
+| [Releases](docs/releases.md) | Deploying a release and cutting one |
+| [Postgres store](docs/postgres-store.md) | The default persistence |
+| [Change records](docs/history.md) | The change feed from Postgres to Kafka |
+| [Architecture](docs/architecture.md) | The crates, the swappable ports, and the code rules |
+| [Development](docs/development.md) | Building, testing, and the TLS tests |
+
+## Development
+
+agentd is a Rust workspace at version 0.1.0. Building needs `protoc` and OpenSSL's headers; the tests are
+hermetic by default, with Postgres, AWS, Temporal and TLS suites turned on by environment variables. See
+[docs/development.md](docs/development.md). Changes come in as pull requests.
+
+## License
+
+None is granted: `Cargo.toml` declares the workspace `UNLICENSED`.
