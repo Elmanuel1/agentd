@@ -77,13 +77,24 @@ pub fn instructions(prompt: &[&Event], anthropic: bool) -> String {
     out
 }
 
-/// The checkpoint `reply` makes, covering up to `through`; `None` when it
-/// carries no summary (CP-10).
+/// The last event a compaction covers, its `seq`, and where the next read starts.
+#[derive(Debug, Clone)]
+pub struct Through {
+    /// The event.
+    pub id: EventId,
+    /// Its `seq`.
+    pub seq: i64,
+    /// The lowest `seq` the prompt sends after it.
+    pub from_seq: i64,
+}
+
+/// The checkpoint `reply` makes, covering up to `through`, the next read
+/// starting at `from_seq`; `None` when it carries no summary (CP-10).
 pub fn checkpoint(
     reply: &ModelResponse,
     model: &str,
     anthropic: bool,
-    (through, through_seq): (EventId, i64),
+    Through { id: through, seq: through_seq, from_seq }: Through,
 ) -> Option<Checkpoint> {
     let (block, summary) = match anthropic {
         true => (reply.content.iter().find(|b| matches!(b, Block::Compaction { .. })).cloned(), None),
@@ -102,6 +113,7 @@ pub fn checkpoint(
     (block.is_some() || summary.is_some()).then(|| Checkpoint {
         through,
         through_seq,
+        from_seq: Some(from_seq),
         model: model.to_owned(),
         block,
         summary,

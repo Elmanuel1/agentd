@@ -11,19 +11,21 @@ use super::PgSessionEventLog;
 use super::rows::{CallsRow, SeqDoc};
 use crate::{diesel_be, parse_doc, pool_be};
 
-/// Each thread's events from its latest checkpoint's covered event (the
-/// snapshot it resumes from), or from its first with `$4`, only thread `$3`'s
+/// Each thread's events from where its latest checkpoint's prompt starts (the
+/// snapshot it resumes from; its covered event for a checkpoint that kept no
+/// `from_seq`), or from its first with `$4`, only thread `$3`'s
 /// when it is set, with every session event, the outcomes' spans, the
 /// client events that answer no call and the answers to its calls, which
 /// need not carry its thread. The cuts read V11's index; the rest V27's.
 /// With `$3` unset (the session's step, which builds no prompt), a processed
 /// successful tool result comes with no content.
 const STEP: &str = "WITH cuts AS (
-       SELECT coalesce(doc->>'session_thread_id', '') AS thread_id,
-              max((doc->'checkpoint'->>'through_seq')::bigint) AS through
+       SELECT DISTINCT ON (1) coalesce(doc->>'session_thread_id', '') AS thread_id,
+              coalesce((doc->'checkpoint'->>'from_seq')::bigint, (doc->'checkpoint'->>'through_seq')::bigint)
+                AS through
        FROM session_events
        WHERE workspace_id = $1 AND session_id = $2 AND doc->>'type' = 'agent.thread_context_compacted'
-       GROUP BY 1)
+       ORDER BY 1, (doc->'checkpoint'->>'through_seq')::bigint DESC)
      SELECT e.seq, CASE
          WHEN $3::text IS NULL
            AND e.event_type IN ('agent.tool_result', 'agent.mcp_tool_result', 'user.tool_result',

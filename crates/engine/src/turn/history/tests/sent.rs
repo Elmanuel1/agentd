@@ -125,6 +125,7 @@ fn an_input_moved_past_a_checkpoint_s_cut_stays_in_the_prompt() {
     let cp = Checkpoint {
         through: read.id.clone(),
         through_seq: 0,
+        from_seq: None,
         model: "m".into(),
         block: None,
         summary: None,
@@ -135,7 +136,7 @@ fn an_input_moved_past_a_checkpoint_s_cut_stays_in_the_prompt() {
         (compacted.id.clone(), cp.kept()),
     ]);
     // The late report is numbered before `read`, which the summary covers, so
-    // the next step reads from the report on (`through_seq` is its seq).
+    // the next step reads from the report on (`from_seq` is its seq).
     let log = [late.clone(), read, s2, e2.clone(), compacted];
     let refs: Vec<&Event> = log.iter().collect();
     let prompt = view(&refs, &kept).prompt;

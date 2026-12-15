@@ -18,6 +18,10 @@ pub struct Checkpoint {
     pub through: EventId,
     /// That event's `seq`: one checkpoint per thread and covered event (V11).
     pub through_seq: i64,
+    /// Where the next step's read starts: the lowest `seq` of the events the
+    /// prompt sends after the summary, an input moved past the cut included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_seq: Option<i64>,
     /// The model that wrote it.
     pub model: String,
     /// The Messages API's signed block, for an Anthropic model.

@@ -28,7 +28,7 @@ use crate::turn::history::{History, Kept, rebuild, thread_events};
 /// A compaction the step runs instead of its turn.
 pub(super) struct Compacting {
     messages: Vec<Message>,
-    through: (EventId, i64),
+    through: summary::Through,
     instructions: String,
     anthropic: bool,
 }
@@ -105,12 +105,12 @@ impl Loop {
         cap(&mut messages, c.tool_output_limit);
         let Some(at) = cut.checked_sub(1) else { return Ok(None) };
         let Some(last) = view.prompt.get(at) else { return Ok(None) };
-        // The next step reads from this seq: an input the prompt moved past the
-        // cut can be numbered below the last event the summary covers.
         let seq_of =
             |e: &&Event| log.kept.get(&e.id).and_then(|k| k.get("seq")).and_then(serde_json::Value::as_i64);
-        let seq = view.prompt.iter().skip(at).filter_map(seq_of).min();
-        let through = (last.id.clone(), seq.unwrap_or_default());
+        let seq = seq_of(last).unwrap_or_default();
+        // An input the prompt moved past the cut can be numbered below `last`.
+        let from_seq = view.prompt.iter().skip(at).filter_map(seq_of).min().unwrap_or(seq);
+        let through = summary::Through { id: last.id.clone(), seq, from_seq };
         let anthropic = ModelProvider::of(model) == ModelProvider::Anthropic;
         let instructions = summary::instructions(&view.prompt, anthropic);
         Ok(Some(Compacting { messages, through, instructions, anthropic }))
