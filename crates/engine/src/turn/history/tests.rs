@@ -205,6 +205,7 @@ fn the_primary_thread_leaves_out_answers_to_another_threads_calls() {
 mod cutoff;
 mod inputs;
 mod interrupts;
+mod sent;
 mod thinking;
 
 #[test]
