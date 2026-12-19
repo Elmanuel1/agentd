@@ -868,7 +868,8 @@ Every command names the organization and reaches only its endpoints. The command
 the same ones an admin API would call.
 
 To rotate a secret, add a new one and give it to the receiver, keeping the old one there too; once every replica
-has reloaded, delete the old one, then take it off the receiver. Each post carries one signature per secret in
+has reloaded, delete the old one; wait one more reload interval plus about two minutes, so every attempt signed
+before the delete (retries run about 31 s apart, three attempts at most) has ended, then take it off the receiver. Each post carries one signature per secret in
 `webhook-signature`, space-separated, and the receiver accepts a post when any signature verifies with a secret it
 holds, so posts verify throughout.
 
