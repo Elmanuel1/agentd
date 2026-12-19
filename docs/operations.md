@@ -76,14 +76,20 @@ write, such as an archive or a token refresh, replaces it there. agentd keeps no
 feed, in the topic `agentd.public.<table>`, as an event with `op` `c` and the row's `actor`.
 
 - `mcp_call`, `resource` `session <sesn> agent <agent> v<version> server <name>`: an agent version's servers never
-  change after it is created. While the version is not archived, its live row still carries its creator:
+  change after it is created, but a new version copies the servers it does not change, so its creator may not be
+  the key that set the URL. Find the first version whose server of that name has the refused URL:
 
   ```sql
-  SELECT actor, archived_at FROM agents
-  WHERE workspace_id = '<workspace>' AND agent_id = '<agent>' AND version = <version>;
+  SELECT version, actor, archived_at FROM agents a
+  WHERE workspace_id = '<workspace>' AND agent_id = '<agent>' AND version <= <version>
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(a.doc->'mcp_servers') s
+                WHERE s->>'name' = '<name>' AND s->>'url' = '<url>')
+  ORDER BY version LIMIT 1;
   ```
 
-  When `archived_at` is set, `actor` is the archiver: read the version's insert from `agentd.public.agents`.
+  Its `actor` set the URL, unless `archived_at` is set: then `actor` is the archiver, so read that version's insert
+  from `agentd.public.agents`. Without the URL at hand, list the versions' `doc->'mcp_servers'` and find where it
+  first appears.
 - `token_refresh`, `resource` `credential <vcrd> in vault <vlt>`: `token_endpoint` cannot change after the credential
   is created (VA-4), and every refresh claim stamps the live row, so read the credential's insert from
   `agentd.public.credentials`.
