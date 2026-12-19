@@ -54,7 +54,7 @@ A `self_hosted` environment's tools run on the customer's worker (`ant beta:work
 | `agentd.loop.turns` with stop reason `retries_exhausted` | above 1% of turns for 15 minutes | turns end on model errors: the same as above |
 | `agentd.loop.compactions` with outcome `failed` or `no_summary` | above 10% of compactions for 30 minutes | threads grow to the window with no summary: check the provider's compaction support for the model |
 | `agentd.loop.mcp_calls` with outcome `unreachable` | above 10% for 15 minutes | MCP servers fail: usually one tenant's server; check the `session.error` events and the `is_error` `agent.mcp_tool_result` events for its name |
-| `agentd.net.refused` (by `path`, `organization`) | any | agentd refused to connect because a URL resolved to an internal address: someone may be probing the internal network. The `WARN` line `net: refused an internal address` names the `path`, `organization`, `workspace`, `resource`, `host` and internal `ip`, and the `api_key` only for `mcp_validate` (the key that asked for the check). Find the key that set the URL from the resource's insert: see [A refused internal address](#a-refused-internal-address). Revoke the key if the activity is not legitimate |
+| `agentd.net.refused` (by `path`, `organization`) | any | agentd refused to connect because a URL resolved to an internal address: someone may be probing the internal network. The `WARN` line `net: refused an internal address` names the `path`, `organization`, `workspace`, `resource`, `host` and internal `ip`, and the `api_key` only for `mcp_validate` (the key that asked for the check). Find the key that set the URL from the resource's insert: see [A refused internal address](#a-refused-internal-address). Revoke the key if the activity is not legitimate. A `webhook` refusal has no key: its endpoint was made by `agentd webhook-endpoints` (actor `operator`), so look in the audit records of the job or host that ran the command |
 | `http.server.request.duration` 5xx ratio | above 1% for 5 minutes | the API fails: read the `request failed` log lines and their spans |
 | `db.client.connection.pending_requests` | above 0 for 5 minutes | the pool is saturated: raise `AGENTD_DB_POOL_SIZE` or add replicas within the database's connection limit |
 | Slot, Debezium health, feed backlog | as `configuration.md`'s change feed section says | the change feed stalls: schedules, webhooks and open event streams wait until it moves again |
@@ -74,6 +74,7 @@ The `resource` field of the `WARN` line names what the URL belongs to. The key (
 `actor` of that row's insert: every write stamps the live row's `actor` with its own key (`history.md`), so a later
 write, such as an archive or a token refresh, replaces it there. agentd keeps no history; the insert is on the change
 feed, in the topic `agentd.public.<table>`, as an event with `op` `c` and the row's `actor`.
+For `webhook` there is no key: the actor is `operator` (below).
 
 - `mcp_call`, `resource` `session <sesn> agent <agent> v<version> server <name>`: an agent version's servers never
   change after it is created, but a new version copies the servers it does not change, so its creator may not be
@@ -96,5 +97,6 @@ feed, in the topic `agentd.public.<table>`, as an event with `op` `c` and the ro
 - `mcp_validate`: `api_key` is the key that asked for the check. The credential's events in
   `agentd.public.credentials` show which key set its `mcp_server_url`.
 - `webhook`: `resource` names the endpoint. Endpoints are made only by `agentd webhook-endpoints`, whose writes carry
-  the actor `operator`, not an API key: whoever can run the command on agentd's hosts set the URL. A URL cannot
+  the actor `operator`, not an API key: find who ran it in the audit records of the job or host that runs the
+  command (`enable`, `disable` and secret changes also write `operator`, so the live row says nothing more). A URL cannot
   change after the endpoint is made, so a URL that passed then and is refused now means its host's DNS changed.

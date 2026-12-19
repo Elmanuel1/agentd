@@ -64,20 +64,22 @@ impl EndpointCache {
 
     /// The enabled endpoint `key`: held, or fetched and then held; `None` when it is gone or disabled.
     pub async fn endpoint(&self, key: &str) -> Result<Option<Arc<Endpoint>>, StoreError> {
-        let reloads = {
-            let held = self.held.read().await;
-            if let Some(found) = held.endpoints.get(key) {
-                return Ok(found.clone());
+        loop {
+            let reloads = {
+                let held = self.held.read().await;
+                if let Some(found) = held.endpoints.get(key) {
+                    return Ok(found.clone());
+                }
+                held.reloads
+            };
+            let fetched = self.store.sending_one(key).await?.map(Arc::new);
+            let mut held = self.held.write().await;
+            // A reload that finished during the fetch is newer: what it holds wins, and a key it lacks is fetched
+            // again against it.
+            if held.reloads == reloads {
+                return Ok(held.endpoints.entry(key.to_owned()).or_insert(fetched).clone());
             }
-            held.reloads
-        };
-        let fetched = self.store.sending_one(key).await?.map(Arc::new);
-        let mut held = self.held.write().await;
-        if held.reloads != reloads {
-            // A reload finished during the fetch: what it loaded is at least as new.
-            return Ok(held.endpoints.get(key).cloned().flatten().or(fetched));
         }
-        Ok(held.endpoints.entry(key.to_owned()).or_insert(fetched).clone())
     }
 }
 

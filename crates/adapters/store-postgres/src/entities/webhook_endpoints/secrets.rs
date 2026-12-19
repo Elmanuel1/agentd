@@ -76,11 +76,14 @@ async fn held(
     if found == 0 {
         return Ok(None);
     }
+    // Scoped by organization too, so an unlocked read never lists another organization's endpoint made since.
     let rows: Vec<Listed> = diesel::sql_query(
-        "SELECT secret_id, endpoint_id, created_at FROM webhook_endpoint_secrets
-         WHERE endpoint_id = $1 ORDER BY created_at, secret_id",
+        "SELECT s.secret_id, s.endpoint_id, s.created_at
+         FROM webhook_endpoint_secrets s JOIN webhook_endpoints e ON e.endpoint_id = s.endpoint_id
+         WHERE s.endpoint_id = $1 AND e.org_id = $2 ORDER BY s.created_at, s.secret_id",
     )
     .bind::<Text, _>(endpoint)
+    .bind::<Text, _>(org)
     .load(c)
     .await?;
     let listed = rows.into_iter().map(|r| EndpointSecret {
