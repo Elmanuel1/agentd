@@ -53,7 +53,7 @@ A `self_hosted` environment's tools run on the customer's worker (`ant beta:work
 | `agentd.loop.turns` with stop reason `retries_exhausted` | above 1% of turns for 15 minutes | turns end on model errors: the same as above |
 | `agentd.loop.compactions` with outcome `failed` or `no_summary` | above 10% of compactions for 30 minutes | threads grow to the window with no summary: check the provider's compaction support for the model |
 | `agentd.loop.mcp_calls` with outcome `unreachable` | above 10% for 15 minutes | MCP servers fail: usually one tenant's server; check the `session.error` events and the `is_error` `agent.mcp_tool_result` events for its name |
-| `agentd.net.refused` (by `path`, `organization`) | any | agentd refused to connect because a URL resolved to an internal address: someone may be probing the internal network. The `WARN` line `net: refused an internal address` names the `path`, `organization`, `workspace`, `resource`, `host` and internal `ip`, and the `api_key` only for `mcp_validate` (the key that asked for the check). Find the key that set the URL from the first history row of the resource: see [A refused internal address](#a-refused-internal-address). Revoke the key if the activity is not legitimate |
+| `agentd.net.refused` (by `path`, `organization`) | any | agentd refused to connect because a URL resolved to an internal address: someone may be probing the internal network. The `WARN` line `net: refused an internal address` names the `path`, `organization`, `workspace`, `resource`, `host` and internal `ip`, and the `api_key` only for `mcp_validate` (the key that asked for the check). Find the key that set the URL from the resource's insert: see [A refused internal address](#a-refused-internal-address). Revoke the key if the activity is not legitimate |
 | `http.server.request.duration` 5xx ratio | above 1% for 5 minutes | the API fails: read the `request failed` log lines and their spans |
 | `db.client.connection.pending_requests` | above 0 for 5 minutes | the pool is saturated: raise `AGENTD_DB_POOL_SIZE` or add replicas within the database's connection limit |
 | Slot, Debezium health, feed backlog | as `configuration.md`'s change feed section says | the change feed stalls: schedules, webhooks and open event streams wait until it moves again |
@@ -69,28 +69,24 @@ A `self_hosted` environment's tools run on the customer's worker (`ant beta:work
 
 ### A refused internal address
 
-The `resource` field of the `WARN` line names what the URL belongs to. Each query returns the key (`apikey_…`) that
-created it, as `history.md` describes `actor`. The first history row is the creation: later writes, such as a token
-refresh claiming a credential, stamp their own actor on the live row.
+The `resource` field of the `WARN` line names what the URL belongs to. The key (`apikey_…`) that set the URL is the
+`actor` of that row's insert: every write stamps the live row's `actor` with its own key (`history.md`), so a later
+write, such as an archive or a token refresh, replaces it there. agentd keeps no history; the insert is on the change
+feed, in the topic `agentd.public.<table>`, as an event with `op` `c` and the row's `actor`.
 
-- `mcp_call`, `resource` `session <sesn> agent <agent> v<version> server <name>`: an agent version never changes
-  after it is created, so its first row names the key that set the server URL.
+- `mcp_call`, `resource` `session <sesn> agent <agent> v<version> server <name>`: an agent version's servers never
+  change after it is created. While the version is not archived, its live row still carries its creator:
 
   ```sql
-  SELECT actor FROM history.agents
-  WHERE workspace_id = '<workspace>' AND agent_id = '<agent>' AND version = <version>
-  ORDER BY committed_at LIMIT 1;
+  SELECT actor, archived_at FROM agents
+  WHERE workspace_id = '<workspace>' AND agent_id = '<agent>' AND version = <version>;
   ```
 
+  When `archived_at` is set, `actor` is the archiver: read the version's insert from `agentd.public.agents`.
 - `token_refresh`, `resource` `credential <vcrd> in vault <vlt>`: `token_endpoint` cannot change after the credential
-  is created (VA-4), so its first row names the key that set it.
-
-  ```sql
-  SELECT actor FROM history.credentials
-  WHERE workspace_id = '<workspace>' AND vault_id = '<vlt>' AND credential_id = '<vcrd>'
-  ORDER BY committed_at LIMIT 1;
-  ```
-
-- `mcp_validate`: `api_key` is the key that asked for the check. The credential's rows in `history.credentials`, in
-  `committed_at` order, show which key set its `mcp_server_url`.
-- `webhook`: no key is involved. The endpoint's configuration, or its host's DNS, changed.
+  is created (VA-4), and every refresh claim stamps the live row, so read the credential's insert from
+  `agentd.public.credentials`.
+- `mcp_validate`: `api_key` is the key that asked for the check. The credential's events in
+  `agentd.public.credentials` show which key set its `mcp_server_url`.
+- `webhook`: `resource` names the endpoint. The `actor` of its insert in `agentd.public.webhook_endpoints` (or of
+  the live `webhook_endpoints` row, which only `disable` updates) created it; otherwise its host's DNS changed.
