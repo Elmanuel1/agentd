@@ -1,6 +1,6 @@
 -- Webhook endpoints and their signing secrets, made by `agentd webhook-endpoints`. An endpoint belongs to one
--- organization for its whole life: nothing updates `org_id`. No key cascades: deleting an endpoint, or its
--- organization, deletes its deliveries, secrets and rows explicitly, in one transaction.
+-- organization for its whole life: nothing updates `org_id`. No key cascades: deleting an endpoint deletes its
+-- deliveries and secrets explicitly, in one transaction.
 -- Both tables are tracked: each write records its writer and each delete is announced, so the change feed carries
 -- who created, disabled or deleted an endpoint, and who added or deleted a secret.
 set local lock_timeout = '5s';

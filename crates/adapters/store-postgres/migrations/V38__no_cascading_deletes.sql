@@ -1,6 +1,5 @@
--- No foreign key cascades: an organization delete removes each of its rows by an explicit statement in its own
--- transaction (`agentd organization delete`), so a stray `DELETE FROM organizations` fails on the first row that
--- still names the organization instead of removing everything under it. `not valid`, as V30 added them: no table is
+-- No foreign key cascades, so a stray `DELETE FROM organizations` fails on the first row that still names the
+-- organization instead of removing everything under it. `not valid`, as V30 added them: no table is
 -- scanned, and every write after this is checked.
 set local lock_timeout = '5s';
 
