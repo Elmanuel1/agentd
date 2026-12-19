@@ -64,13 +64,16 @@ async fn ended(marks: &Marks) {
     }
 }
 
+/// A body about org_1, the organization `hooks` configures.
+const BODY: &str = r#"{"type":"event","id":"whe_1","data":{"organization_id":"org_1"}}"#;
+
 fn change(url: &str) -> Change {
     Change {
         table: "webhook_deliveries".into(),
         op: ChangeOp::Insert,
         position: None,
         before: None,
-        after: Some(json!({"webhook_id": "whe_1", "endpoint_key": "a", "endpoint_url": url, "body": "{}"})),
+        after: Some(json!({"webhook_id": "whe_1", "endpoint_key": "a", "endpoint_url": url, "body": BODY})),
     }
 }
 
@@ -90,7 +93,7 @@ async fn a_delivery_is_signed_and_sent_with_live_s_headers() {
     assert_eq!(h["webhook-id"], "whe_1");
     let ts: i64 = h["webhook-timestamp"].to_str().unwrap().parse().unwrap();
     let secret = SigningSecret::parse("whsec_c2VjcmV0").unwrap();
-    assert_eq!(h["webhook-signature"].to_str().unwrap(), sign(&secret, "whe_1", ts, "{}"));
+    assert_eq!(h["webhook-signature"].to_str().unwrap(), sign(&secret, "whe_1", ts, BODY));
     assert_eq!(marks.0.lock().as_slice(), [("delivered whe_1".to_owned(), 1)]);
 }
 
@@ -138,4 +141,16 @@ async fn a_redirect_is_not_followed() {
     ended(&marks).await;
     assert_eq!((n.load(Ordering::SeqCst), followed.load(Ordering::SeqCst)), (3, 0));
     assert_eq!(marks.0.lock().as_slice(), [("dropped whe_1".to_owned(), 3)]);
+}
+
+#[tokio::test]
+async fn an_endpoint_now_configured_for_another_organization_gets_nothing() {
+    let (url, guard, _, n) = receiver(StatusCode::OK).await;
+    let marks = Arc::new(Marks::default());
+    let json = json!([{"id": "a", "organization_id": "org_2", "url": url, "secret": "whsec_c2VjcmV0"}]);
+    let moved = Arc::new(Webhooks::parse(&json.to_string()).unwrap());
+    let sender = WebhookSender::new(moved, marks.clone(), guard, Duration::from_millis(10));
+    sender.handle(&change(&url)).await.unwrap();
+    assert_eq!(n.load(Ordering::SeqCst), 0);
+    assert_eq!(marks.0.lock().as_slice(), [("dropped whe_1".to_owned(), 0)]);
 }

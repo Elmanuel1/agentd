@@ -125,6 +125,20 @@ pub(super) fn body(org: &str, workspace: &str, kind: &EventKind, id: &str) -> (S
     (webhook_id, text)
 }
 
+/// The organization a delivery's body reports on.
+pub(super) fn organization_of(body: &str) -> Option<&str> {
+    #[derive(serde::Deserialize)]
+    struct Body<'a> {
+        #[serde(borrow)]
+        data: Data<'a>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Data<'a> {
+        organization_id: &'a str,
+    }
+    serde_json::from_str::<Body<'_>>(body).ok().map(|b| b.data.organization_id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,5 +160,7 @@ mod tests {
             serde_json::json!({"type": "vault_credential.archived", "id": "vcrd_1", "organization_id": "org_1",
                 "workspace_id": "wrkspc_1", "vault_id": "vlt_1"})
         );
+        assert_eq!(organization_of(&text), Some("org_1"));
+        assert_eq!(organization_of("{}"), None);
     }
 }

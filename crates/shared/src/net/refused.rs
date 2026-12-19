@@ -64,7 +64,7 @@ pub(super) fn record(caller: &Caller, host: &str, ip: &str) {
         path = caller.path.as_str(),
         organization = %caller.organization,
         workspace = %caller.workspace,
-        resource = %caller.resource,
+        resource = ?caller.resource,
         api_key = caller.api_key.as_deref().unwrap_or("none"),
         host,
         ip,

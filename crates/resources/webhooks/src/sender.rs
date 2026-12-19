@@ -22,6 +22,7 @@ use shared::ports::changes::{Change, ChangeOp, NativeChangeHandler, Source};
 use shared::{BackendError, Timestamp};
 
 use super::endpoints::{Endpoint, Webhooks};
+use super::event::organization_of;
 use super::sign::sign;
 
 /// The attempts a delivery gets.
@@ -114,9 +115,18 @@ impl WebhookSender {
         Self { guard, webhooks, marks, spacing, retrying: Arc::new(tokio::sync::Semaphore::new(RETRYING)) }
     }
 
-    /// One attempt to `endpoint`; false when it was refused, failed or was
-    /// not answered 2xx.
+    /// One attempt to `endpoint`, its lookup and its request within one
+    /// `TIMEOUT`; false when it was refused, failed, timed out or was not
+    /// answered 2xx.
     async fn attempt(&self, id: &str, endpoint: &Endpoint, body: &str) -> bool {
+        let sent = tokio::time::timeout(TIMEOUT, self.send(id, endpoint, body)).await;
+        sent.unwrap_or_else(|_| {
+            tracing::warn!(webhook_id = %id, endpoint = %endpoint.key, "webhooks: an attempt timed out");
+            false
+        })
+    }
+
+    async fn send(&self, id: &str, endpoint: &Endpoint, body: &str) -> bool {
         let Ok(url) = endpoint.url.parse::<reqwest::Url>() else {
             tracing::warn!(webhook_id = %id, endpoint = %endpoint.key, "webhooks: the endpoint URL does not parse");
             return false;
@@ -156,7 +166,8 @@ impl NativeChangeHandler for WebhookSender {
     }
 
     /// A new row is sent; its own marks (updates) are not changes to send.
-    /// An endpoint no longer configured drops the delivery.
+    /// An endpoint no longer configured, or now configured for another
+    /// organization than the event's, drops the delivery.
     async fn handle(&self, change: &Change) -> Result<(), BackendError> {
         let Some(row) = change.after.as_ref().filter(|_| change.op == ChangeOp::Insert) else {
             return Ok(());
@@ -166,6 +177,10 @@ impl NativeChangeHandler for WebhookSender {
         let Some(endpoint) = self.webhooks.endpoint(key).cloned() else {
             return self.marks.dropped(id, key, 0).await;
         };
+        if organization_of(body) != Some(endpoint.organization_id.as_str()) {
+            tracing::warn!(webhook_id = %id, endpoint = %key, "webhooks: the endpoint now belongs to another organization; dropped");
+            return self.marks.dropped(id, key, 0).await;
+        }
         if self.attempt(id, &endpoint, body).await {
             return self.marks.delivered(id, key, 1).await;
         }
