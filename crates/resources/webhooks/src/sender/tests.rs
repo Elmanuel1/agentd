@@ -24,7 +24,11 @@ impl NativeDeliveryMarks for Marks {
     }
 }
 
-async fn receiver(code: StatusCode) -> (String, Arc<Mutex<Vec<HeaderMap>>>, Arc<AtomicUsize>) {
+type Seen = (String, Guard, Arc<Mutex<Vec<HeaderMap>>>, Arc<AtomicUsize>);
+
+/// A local receiver answering `code` (with `location`, when given), its URL
+/// and a guard that lets its socket alone through.
+async fn receiver_at(code: StatusCode, location: Option<String>) -> Seen {
     let got = Arc::new(Mutex::new(Vec::new()));
     let n = Arc::new(AtomicUsize::new(0));
     let (seen, count) = (got.clone(), n.clone());
@@ -33,13 +37,31 @@ async fn receiver(code: StatusCode) -> (String, Arc<Mutex<Vec<HeaderMap>>>, Arc<
         post(move |h: HeaderMap| async move {
             seen.lock().push(h);
             count.fetch_add(1, Ordering::SeqCst);
-            code
+            let mut reply = HeaderMap::new();
+            if let Some(to) = location {
+                reply.insert("location", to.parse().unwrap());
+            }
+            (code, reply)
         }),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/hook", listener.local_addr().unwrap());
+    let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.ok() });
-    (url, got, n)
+    (format!("http://{addr}/hook"), Guard::allowing(vec![addr]), got, n)
+}
+
+async fn receiver(code: StatusCode) -> Seen {
+    receiver_at(code, None).await
+}
+
+/// Waits until `marks` records the delivery's end.
+async fn ended(marks: &Marks) {
+    for _ in 0..100 {
+        if !marks.0.lock().is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 fn change(url: &str) -> Change {
@@ -59,9 +81,9 @@ fn hooks(url: &str) -> Arc<Webhooks> {
 
 #[tokio::test]
 async fn a_delivery_is_signed_and_sent_with_live_s_headers() {
-    let (url, got, _) = receiver(StatusCode::OK).await;
+    let (url, guard, got, _) = receiver(StatusCode::OK).await;
     let marks = Arc::new(Marks::default());
-    let sender = WebhookSender::new(hooks(&url), marks.clone(), Duration::from_millis(10)).unwrap();
+    let sender = WebhookSender::new(hooks(&url), marks.clone(), guard, Duration::from_millis(10));
     sender.handle(&change(&url)).await.unwrap();
     let h = got.lock()[0].clone();
     assert_eq!(h["user-agent"], "Claude-Platform");
@@ -74,17 +96,46 @@ async fn a_delivery_is_signed_and_sent_with_live_s_headers() {
 
 #[tokio::test]
 async fn a_refused_delivery_gets_three_attempts_with_one_id_then_drops() {
-    let (url, got, n) = receiver(StatusCode::UNAUTHORIZED).await;
+    let (url, guard, got, n) = receiver(StatusCode::UNAUTHORIZED).await;
     let marks = Arc::new(Marks::default());
-    let sender = WebhookSender::new(hooks(&url), marks.clone(), Duration::from_millis(10)).unwrap();
+    let sender = WebhookSender::new(hooks(&url), marks.clone(), guard, Duration::from_millis(10));
     sender.handle(&change(&url)).await.unwrap();
-    for _ in 0..100 {
-        if !marks.0.lock().is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    ended(&marks).await;
     assert_eq!(n.load(Ordering::SeqCst), 3);
     assert!(got.lock().iter().all(|h| h["webhook-id"] == "whe_1"));
+    assert_eq!(marks.0.lock().as_slice(), [("dropped whe_1".to_owned(), 3)]);
+}
+
+#[tokio::test]
+async fn a_delivery_goes_to_the_configured_url_not_the_row_s_copy() {
+    let (url, guard, _, n) = receiver(StatusCode::OK).await;
+    let (elsewhere, _, _, other) = receiver(StatusCode::OK).await;
+    let marks = Arc::new(Marks::default());
+    let sender = WebhookSender::new(hooks(&url), marks.clone(), guard, Duration::from_millis(10));
+    sender.handle(&change(&elsewhere)).await.unwrap();
+    assert_eq!((n.load(Ordering::SeqCst), other.load(Ordering::SeqCst)), (1, 0));
+    assert_eq!(marks.0.lock().as_slice(), [("delivered whe_1".to_owned(), 1)]);
+}
+
+#[tokio::test]
+async fn an_endpoint_on_an_internal_address_is_never_called() {
+    let (url, _, _, n) = receiver(StatusCode::OK).await;
+    let marks = Arc::new(Marks::default());
+    let sender = WebhookSender::new(hooks(&url), marks.clone(), Guard::default(), Duration::from_millis(10));
+    sender.handle(&change(&url)).await.unwrap();
+    ended(&marks).await;
+    assert_eq!(n.load(Ordering::SeqCst), 0);
+    assert_eq!(marks.0.lock().as_slice(), [("dropped whe_1".to_owned(), 3)]);
+}
+
+#[tokio::test]
+async fn a_redirect_is_not_followed() {
+    let (target, _, _, followed) = receiver(StatusCode::OK).await;
+    let (url, guard, _, n) = receiver_at(StatusCode::FOUND, Some(target)).await;
+    let marks = Arc::new(Marks::default());
+    let sender = WebhookSender::new(hooks(&url), marks.clone(), guard, Duration::from_millis(10));
+    sender.handle(&change(&url)).await.unwrap();
+    ended(&marks).await;
+    assert_eq!((n.load(Ordering::SeqCst), followed.load(Ordering::SeqCst)), (3, 0));
     assert_eq!(marks.0.lock().as_slice(), [("dropped whe_1".to_owned(), 3)]);
 }

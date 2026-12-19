@@ -5,6 +5,11 @@
 //! same `webhook-id`, then dropped (H-3). The first attempt is delivered at
 //! least once; a replica that stops during the retries leaves the row with
 //! neither `delivered_at` nor `dropped_at`.
+//!
+//! Each attempt goes to the endpoint's configured URL, never the copy on the
+//! row, through the same [`Guard`] as MCP calls: an endpoint that resolves to
+//! an internal address is refused before any byte is sent, and a redirect is
+//! never followed.
 
 use shared::ports::BoxFuture;
 use std::future::Future;
@@ -12,16 +17,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
+use shared::net::Guard;
 use shared::ports::changes::{Change, ChangeOp, NativeChangeHandler, Source};
 use shared::{BackendError, Timestamp};
 
-use super::endpoints::Webhooks;
+use super::endpoints::{Endpoint, Webhooks};
 use super::sign::sign;
 
 /// The attempts a delivery gets.
 const ATTEMPTS: i64 = 3;
 /// How long one attempt may take.
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// The `user-agent` live's deliveries carry.
+const USER_AGENT: &str = "Claude-Platform";
 /// Deliveries retried at once per replica.
 const RETRYING: usize = 256;
 
@@ -81,7 +89,7 @@ impl<T: NativeDeliveryMarks> DeliveryMarks for T {
 /// Posts deliveries to their endpoints.
 #[derive(Clone)]
 pub struct WebhookSender {
-    http: reqwest::Client,
+    guard: Guard,
     webhooks: Arc<Webhooks>,
     marks: Arc<dyn DeliveryMarks>,
     spacing: Duration,
@@ -95,31 +103,39 @@ impl std::fmt::Debug for WebhookSender {
 }
 
 impl WebhookSender {
-    /// A sender to `webhooks`' endpoints, recording each end in `marks`,
-    /// attempts `spacing` apart (live: about 31 s).
+    /// A sender to `webhooks`' endpoints through `guard`, recording each end
+    /// in `marks`, attempts `spacing` apart (live: about 31 s).
     pub fn new(
         webhooks: Arc<Webhooks>,
         marks: Arc<dyn DeliveryMarks>,
+        guard: Guard,
         spacing: Duration,
-    ) -> Result<Self, String> {
-        let http = reqwest::Client::builder()
-            .timeout(TIMEOUT)
-            .user_agent("Claude-Platform")
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|e| e.to_string())?;
-        Ok(Self { http, webhooks, marks, spacing, retrying: Arc::new(tokio::sync::Semaphore::new(RETRYING)) })
+    ) -> Self {
+        Self { guard, webhooks, marks, spacing, retrying: Arc::new(tokio::sync::Semaphore::new(RETRYING)) }
     }
 
-    async fn attempt(&self, id: &str, url: &str, body: &str, secret: &super::SigningSecret) -> bool {
+    /// One attempt to `endpoint`; false when it was refused, failed or was
+    /// not answered 2xx.
+    async fn attempt(&self, id: &str, endpoint: &Endpoint, body: &str) -> bool {
+        let Ok(url) = endpoint.url.parse::<reqwest::Url>() else {
+            tracing::warn!(webhook_id = %id, endpoint = %endpoint.key, "webhooks: the endpoint URL does not parse");
+            return false;
+        };
+        let http = match self.guard.client(&url, TIMEOUT).await {
+            Ok(http) => http,
+            Err(e) => {
+                tracing::warn!(webhook_id = %id, endpoint = %endpoint.key, error = %e, "webhooks: the endpoint was refused");
+                return false;
+            }
+        };
         let ts = Timestamp::now().as_datetime().timestamp();
-        let sent = self
-            .http
+        let sent = http
             .post(url)
+            .header("user-agent", USER_AGENT)
             .header("content-type", "application/json")
             .header("webhook-id", id)
             .header("webhook-timestamp", ts.to_string())
-            .header("webhook-signature", sign(secret, id, ts, body))
+            .header("webhook-signature", sign(&endpoint.secret, id, ts, body))
             .body(body.to_owned())
             .send()
             .await;
@@ -139,21 +155,17 @@ impl NativeChangeHandler for WebhookSender {
             return Ok(());
         };
         let field = |k: &str| row.get(k).and_then(Value::as_str).unwrap_or_default();
-        let (id, key, url, body) =
-            (field("webhook_id"), field("endpoint_key"), field("endpoint_url"), field("body"));
-        let Some(endpoint) = self.webhooks.endpoint(key) else {
+        let (id, key, body) = (field("webhook_id"), field("endpoint_key"), field("body"));
+        let Some(endpoint) = self.webhooks.endpoint(key).cloned() else {
             return self.marks.dropped(id, key, 0).await;
         };
-        if self.attempt(id, url, body, &endpoint.secret).await {
+        if self.attempt(id, &endpoint, body).await {
             return self.marks.delivered(id, key, 1).await;
         }
-        let (me, delivery) = (self.clone(), [id, key, url, body].map(str::to_owned));
-        let secret = endpoint.secret.clone();
+        let (me, id, body) = (self.clone(), id.to_owned(), body.to_owned());
         tokio::spawn(async move {
             let Ok(_held) = me.retrying.clone().acquire_owned().await else { return };
-            let [id, key, url, body] = delivery;
-            let outcome = me.retry(&id, &key, &url, &body, &secret).await;
-            if let Err(e) = outcome {
+            if let Err(e) = me.retry(&id, &endpoint, &body).await {
                 tracing::warn!(webhook_id = %id, error = %e, "webhooks: a delivery's end could not be recorded");
             }
         });
@@ -163,17 +175,11 @@ impl NativeChangeHandler for WebhookSender {
 
 impl WebhookSender {
     /// The attempts after the first, `spacing` apart, then the delivery's end.
-    async fn retry(
-        &self,
-        id: &str,
-        key: &str,
-        url: &str,
-        body: &str,
-        secret: &super::SigningSecret,
-    ) -> Result<(), BackendError> {
+    async fn retry(&self, id: &str, endpoint: &Endpoint, body: &str) -> Result<(), BackendError> {
+        let key = endpoint.key.as_str();
         for attempt in 2..=ATTEMPTS {
             tokio::time::sleep(self.spacing).await;
-            if self.attempt(id, url, body, secret).await {
+            if self.attempt(id, endpoint, body).await {
                 return self.marks.delivered(id, key, attempt).await;
             }
         }

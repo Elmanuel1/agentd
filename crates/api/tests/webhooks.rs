@@ -146,7 +146,8 @@ async fn a_pending_delivery_is_sent_by_a_sender_started_after_it_was_written() {
         }),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/in", listener.local_addr().unwrap());
+    let addr = listener.local_addr().unwrap();
+    let url = format!("http://{addr}/in");
     tokio::spawn(async move { axum::serve(listener, receiver).await.ok() });
     let json = json!([{"id": "e1", "organization_id": rig.org, "url": url, "secret": "whsec_c2VjcmV0"}]);
     let hooks = Arc::new(Webhooks::parse(&json.to_string()).unwrap());
@@ -173,7 +174,8 @@ async fn a_pending_delivery_is_sent_by_a_sender_started_after_it_was_written() {
     assert!(rows[0].row["delivered_at"].is_null());
 
     let marks = store_postgres::PgDeliveryMarks::new(rig.pg.clone());
-    let sender = webhooks::WebhookSender::new(hooks, marks, std::time::Duration::from_millis(10)).unwrap();
+    let guard = shared::net::Guard::allowing(vec![addr]);
+    let sender = webhooks::WebhookSender::new(hooks, marks, guard, std::time::Duration::from_millis(10));
     let change = Change {
         table: "webhook_deliveries".into(),
         op: ChangeOp::Insert,

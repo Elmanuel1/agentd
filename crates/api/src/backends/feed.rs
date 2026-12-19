@@ -36,8 +36,8 @@ pub(crate) async fn start(
     meter: &Meter,
 ) -> Result<ChangeFeed, BootError> {
     let feed = ChangeFeed::from_config(streams, valkey).await;
-    let sender = WebhookSender::new(hooks, PgDeliveryMarks::new(pg.clone()), WEBHOOK_RETRY)
-        .map_err(BootError::Signals)?;
+    let marks = PgDeliveryMarks::new(pg.clone());
+    let sender = WebhookSender::new(hooks, marks, shared::net::Guard::default(), WEBHOOK_RETRY);
     drop(telemetry::feed::watch(meter, pg.diesel.clone(), &streams.changes_slot));
     let handlers: Vec<Arc<dyn ChangeHandler>> = vec![
         Arc::new(ScheduleOutbox::new(schedules)),

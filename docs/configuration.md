@@ -858,6 +858,14 @@ anew under the same `webhook-id`, then dropped; the row records
 `delivered_at` or `dropped_at`. Delivery is at least once, so a receiver
 dedupes on `webhook-id`.
 
+Each attempt posts to the endpoint's `url` as configured now, and connects
+the way agentd reaches an MCP server: the host must resolve to public
+addresses only, the connection is pinned to the addresses just checked, and a
+redirect is never followed. An endpoint on a private, loopback or link-local
+address (the cloud metadata address among them) is refused before any byte is
+sent, and counts as a failed attempt; put a receiver on an internal network
+behind a public hostname.
+
 ## Telemetry
 
 | Variable | Default | Meaning |
