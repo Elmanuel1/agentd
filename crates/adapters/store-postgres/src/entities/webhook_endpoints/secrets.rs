@@ -1,15 +1,15 @@
-//! `EndpointSecretsStore` on Postgres: the `webhook_endpoint_secrets` rows of an endpoint the service has checked
-//! belongs to the caller's organization.
+//! `EndpointSecretsStore` on Postgres: the `webhook_endpoint_secrets` rows of an organization's endpoint. A write
+//! locks the endpoint's row first, so two writes to one endpoint's secrets run one after the other.
 
 use chrono::{DateTime, Utc};
 use diesel::QueryableByName;
 use diesel::sql_types::{Bytea, Text, Timestamptz};
-use diesel_async::{AsyncPgConnection, RunQueryDsl};
+use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl};
 use shared::Timestamp;
 use shared::hash::SecretKeys;
 use webhooks::{EndpointSecret, NativeEndpointSecretsStore, NewSecret, StoreError};
 
-use super::{SealedSecret, seal};
+use super::{SealedSecret, missing, seal};
 use crate::{PgBackend, diesel_be, pool_be};
 
 /// Endpoint secrets in Postgres, sealed under `keys`.
@@ -57,44 +57,102 @@ struct Listed {
     created_at: DateTime<Utc>,
 }
 
+/// The secrets of `org`'s endpoint `endpoint`, or `None` when the endpoint is not `org`'s. `lock` holds the
+/// endpoint's row until the transaction ends.
+async fn held(
+    c: &mut AsyncPgConnection,
+    org: &str,
+    endpoint: &str,
+    lock: bool,
+) -> Result<Option<Vec<EndpointSecret>>, diesel::result::Error> {
+    let found = diesel::sql_query(format!(
+        "SELECT endpoint_id FROM webhook_endpoints WHERE org_id = $1 AND endpoint_id = $2{}",
+        if lock { " FOR UPDATE" } else { "" }
+    ))
+    .bind::<Text, _>(org)
+    .bind::<Text, _>(endpoint)
+    .execute(c)
+    .await?;
+    if found == 0 {
+        return Ok(None);
+    }
+    let rows: Vec<Listed> = diesel::sql_query(
+        "SELECT secret_id, endpoint_id, created_at FROM webhook_endpoint_secrets
+         WHERE endpoint_id = $1 ORDER BY created_at, secret_id",
+    )
+    .bind::<Text, _>(endpoint)
+    .load(c)
+    .await?;
+    let listed = rows.into_iter().map(|r| EndpointSecret {
+        id: r.secret_id,
+        endpoint_id: r.endpoint_id,
+        created_at: Timestamp::from_datetime(r.created_at),
+    });
+    Ok(Some(listed.collect()))
+}
+
 impl NativeEndpointSecretsStore for PgEndpointSecretsStore {
-    async fn create(&self, endpoint: &str, secret: &NewSecret) -> Result<(), StoreError> {
+    async fn create(
+        &self,
+        org: &str,
+        endpoint: &str,
+        secret: &NewSecret,
+        at_most: usize,
+    ) -> Result<bool, StoreError> {
         let sealed = seal(&self.keys, endpoint, secret)?;
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
-        insert(&mut conn, endpoint, &secret.id, &sealed).await.map_err(diesel_be)
+        conn.transaction::<_, diesel::result::Error, _>(async move |c| {
+            let Some(secrets) = held(c, org, endpoint, true).await? else {
+                return Ok(Err(missing(endpoint)));
+            };
+            if secrets.len() >= at_most {
+                return Ok(Ok(false));
+            }
+            insert(c, endpoint, &secret.id, &sealed).await?;
+            Ok(Ok(true))
+        })
+        .await
+        .map_err(diesel_be)?
     }
 
-    async fn list(&self, endpoint: &str) -> Result<Vec<EndpointSecret>, StoreError> {
+    async fn list(&self, org: &str, endpoint: &str) -> Result<Vec<EndpointSecret>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
-        let rows: Vec<Listed> = diesel::sql_query(
-            "SELECT secret_id, endpoint_id, created_at FROM webhook_endpoint_secrets
-             WHERE endpoint_id = $1 ORDER BY created_at, secret_id",
-        )
-        .bind::<Text, _>(endpoint)
-        .load(&mut conn)
-        .await
-        .map_err(diesel_be)?;
-        let listed = rows.into_iter().map(|r| EndpointSecret {
-            id: r.secret_id,
-            endpoint_id: r.endpoint_id,
-            created_at: Timestamp::from_datetime(r.created_at),
-        });
-        Ok(listed.collect())
+        conn.transaction::<_, diesel::result::Error, _>(async move |c| held(c, org, endpoint, false).await)
+            .await
+            .map_err(diesel_be)?
+            .ok_or_else(|| missing(endpoint))
     }
 
-    async fn delete(&self, endpoint: &str, secret: &str) -> Result<(), StoreError> {
+    async fn delete(
+        &self,
+        org: &str,
+        endpoint: &str,
+        secret: &str,
+        at_least: usize,
+    ) -> Result<bool, StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
-        let gone = diesel::sql_query(
-            "DELETE FROM webhook_endpoint_secrets WHERE endpoint_id = $1 AND secret_id = $2",
-        )
-        .bind::<Text, _>(endpoint)
-        .bind::<Text, _>(secret)
-        .execute(&mut *conn)
+        conn.transaction::<_, diesel::result::Error, _>(async move |c| {
+            let Some(secrets) = held(c, org, endpoint, true).await? else {
+                return Ok(Err(missing(endpoint)));
+            };
+            if !secrets.iter().any(|s| s.id == secret) {
+                return Ok(Err(StoreError::NotFound(format!(
+                    "secret {secret} of webhook endpoint {endpoint}"
+                ))));
+            }
+            if secrets.len() <= at_least {
+                return Ok(Ok(false));
+            }
+            diesel::sql_query(
+                "DELETE FROM webhook_endpoint_secrets WHERE endpoint_id = $1 AND secret_id = $2",
+            )
+            .bind::<Text, _>(endpoint)
+            .bind::<Text, _>(secret)
+            .execute(c)
+            .await?;
+            Ok(Ok(true))
+        })
         .await
-        .map_err(diesel_be)?;
-        match gone {
-            0 => Err(StoreError::NotFound(format!("secret {secret} of webhook endpoint {endpoint}"))),
-            _ => Ok(()),
-        }
+        .map_err(diesel_be)?
     }
 }

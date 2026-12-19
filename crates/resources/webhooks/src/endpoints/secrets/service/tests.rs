@@ -5,12 +5,13 @@ use std::sync::Arc;
 use super::*;
 use crate::endpoints::fakes::Memory;
 use crate::endpoints::service::WebhookEndpoints;
+use crate::endpoints::store::StoreError;
 
 async fn one_endpoint() -> (EndpointSecrets, String, String) {
     let store = Arc::new(Memory::default());
     let endpoints = WebhookEndpoints::new(store.clone());
     let (made, first) = endpoints.create("org_1", "https://hooks.example.com/x", None).await.unwrap();
-    (EndpointSecrets::new(store.clone(), store), made.id, first.id)
+    (EndpointSecrets::new(store), made.id, first.id)
 }
 
 #[tokio::test]

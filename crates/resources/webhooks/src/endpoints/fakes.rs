@@ -67,7 +67,8 @@ impl NativeWebhookEndpointsStore for Memory {
             return Err(StoreError::Exists(endpoint.id.clone()));
         }
         self.endpoints.lock().push(endpoint.clone());
-        NativeEndpointSecretsStore::create(self, &endpoint.id, secret).await
+        self.push(&endpoint.id, secret);
+        Ok(())
     }
     async fn list(&self, org: &str) -> Result<Vec<WebhookEndpoint>, StoreError> {
         Ok(self.endpoints.lock().iter().filter(|e| e.organization_id == org).cloned().collect())
@@ -108,27 +109,58 @@ impl NativeWebhookEndpointsStore for Memory {
     }
 }
 
-impl NativeEndpointSecretsStore for Memory {
-    async fn create(&self, endpoint: &str, secret: &NewSecret) -> Result<(), StoreError> {
+impl Memory {
+    fn push(&self, endpoint: &str, secret: &NewSecret) {
         let listed = EndpointSecret {
             id: secret.id.clone(),
             endpoint_id: endpoint.into(),
             created_at: Timestamp::now(),
         };
         self.secrets.lock().push((endpoint.into(), listed, secret.value.expose_secret().to_owned()));
-        Ok(())
     }
-    async fn list(&self, endpoint: &str) -> Result<Vec<EndpointSecret>, StoreError> {
-        Ok(self
-            .secrets
-            .lock()
-            .iter()
-            .filter(|(of, _, _)| of == endpoint)
-            .map(|(_, s, _)| s.clone())
-            .collect())
+
+    /// The secrets of `org`'s endpoint `endpoint`; `NotFound` when it is not `org`'s.
+    fn held(&self, org: &str, endpoint: &str) -> Result<Vec<EndpointSecret>, StoreError> {
+        if !self.endpoints.lock().iter().any(|e| e.organization_id == org && e.id == endpoint) {
+            return Err(missing(endpoint));
+        }
+        let secrets = self.secrets.lock();
+        Ok(secrets.iter().filter(|(of, _, _)| of == endpoint).map(|(_, s, _)| s.clone()).collect())
     }
-    async fn delete(&self, endpoint: &str, secret: &str) -> Result<(), StoreError> {
+}
+
+impl NativeEndpointSecretsStore for Memory {
+    async fn create(
+        &self,
+        org: &str,
+        endpoint: &str,
+        secret: &NewSecret,
+        at_most: usize,
+    ) -> Result<bool, StoreError> {
+        if self.held(org, endpoint)?.len() >= at_most {
+            return Ok(false);
+        }
+        self.push(endpoint, secret);
+        Ok(true)
+    }
+    async fn list(&self, org: &str, endpoint: &str) -> Result<Vec<EndpointSecret>, StoreError> {
+        self.held(org, endpoint)
+    }
+    async fn delete(
+        &self,
+        org: &str,
+        endpoint: &str,
+        secret: &str,
+        at_least: usize,
+    ) -> Result<bool, StoreError> {
+        let held = self.held(org, endpoint)?;
+        if !held.iter().any(|s| s.id == secret) {
+            return Err(missing(secret));
+        }
+        if held.len() <= at_least {
+            return Ok(false);
+        }
         self.secrets.lock().retain(|(of, s, _)| !(of == endpoint && s.id == secret));
-        Ok(())
+        Ok(true)
     }
 }

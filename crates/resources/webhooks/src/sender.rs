@@ -6,8 +6,9 @@
 //! least once; a replica that stops during the retries leaves the row with
 //! neither `delivered_at` nor `dropped_at`.
 //!
-//! Each attempt goes to the endpoint's URL as the [`EndpointCache`] holds it,
-//! never the copy on the row, signed once with each of its secrets, through
+//! Each attempt goes to the endpoint's URL as the [`EndpointCache`] holds it
+//! at that attempt, never the copy on the row, and only while the endpoint
+//! belongs to the event's organization, signed once with each of its secrets, through
 //! the same [`Guard`] as MCP calls: an endpoint that resolves to an internal
 //! address is refused before any byte is sent, and a redirect is never
 //! followed.
@@ -166,28 +167,23 @@ impl NativeChangeHandler for WebhookSender {
     }
 
     /// A new row is sent; its own marks (updates) are not changes to send.
-    /// An endpoint deleted or disabled since drops the delivery. An endpoint
-    /// never changes organization, so the row's endpoint is still the event's
-    /// organization's. A store that does not answer leaves the row to the
-    /// feed's retry.
+    /// A store that does not answer leaves the row to the feed's retry.
     async fn handle(&self, change: &Change) -> Result<(), BackendError> {
         let Some(row) = change.after.as_ref().filter(|_| change.op == ChangeOp::Insert) else {
             return Ok(());
         };
         let field = |k: &str| row.get(k).and_then(Value::as_str).unwrap_or_default();
         let (id, key, body) = (field("webhook_id"), field("endpoint_key"), field("body"));
-        let found = self.endpoints.endpoint(key).await.map_err(BackendError::new)?;
-        let Some(endpoint) = found else {
-            tracing::info!(webhook_id = %id, endpoint = %key, "webhooks: the endpoint is gone or disabled; dropped");
+        let Some(endpoint) = self.current(id, key, body).await? else {
             return self.marks.dropped(id, key, 0).await;
         };
         if self.attempt(id, &endpoint, body).await {
             return self.marks.delivered(id, key, 1).await;
         }
-        let (me, id, body) = (self.clone(), id.to_owned(), body.to_owned());
+        let (me, id, key, body) = (self.clone(), id.to_owned(), key.to_owned(), body.to_owned());
         tokio::spawn(async move {
             let Ok(_held) = me.retrying.clone().acquire_owned().await else { return };
-            if let Err(e) = me.retry(&id, &endpoint, &body).await {
+            if let Err(e) = me.retry(&id, &key, &body).await {
                 tracing::warn!(webhook_id = %id, error = %e, "webhooks: a delivery's end could not be recorded");
             }
         });
@@ -195,13 +191,40 @@ impl NativeChangeHandler for WebhookSender {
     }
 }
 
+/// The `data.organization_id` of a delivery's body.
+fn organization(body: &str) -> Option<String> {
+    let parsed: Value = serde_json::from_str(body).ok()?;
+    parsed.pointer("/data/organization_id")?.as_str().map(str::to_owned)
+}
+
 impl WebhookSender {
-    /// The attempts after the first, `spacing` apart, then the delivery's end.
-    async fn retry(&self, id: &str, endpoint: &Endpoint, body: &str) -> Result<(), BackendError> {
-        let key = endpoint.key.as_str();
+    /// The endpoint `key` as the cache holds it now, when it is enabled and
+    /// belongs to the organization of the event in `body`. An endpoint of
+    /// another organization means its id was deleted and made again for
+    /// another organization while this delivery waited: it is never sent
+    /// there, and a person should look.
+    async fn current(&self, id: &str, key: &str, body: &str) -> Result<Option<Arc<Endpoint>>, BackendError> {
+        let Some(endpoint) = self.endpoints.endpoint(key).await.map_err(BackendError::new)? else {
+            tracing::info!(webhook_id = %id, endpoint = %key, "webhooks: the endpoint is gone or disabled; dropped");
+            return Ok(None);
+        };
+        if organization(body).as_deref() != Some(endpoint.organization_id.as_str()) {
+            tracing::error!(webhook_id = %id, endpoint = %key, organization = %endpoint.organization_id,
+                "webhooks: the endpoint belongs to another organization than the event; dropped");
+            return Ok(None);
+        }
+        Ok(Some(endpoint))
+    }
+
+    /// The attempts after the first, `spacing` apart, each to the endpoint as
+    /// it is then, then the delivery's end.
+    async fn retry(&self, id: &str, key: &str, body: &str) -> Result<(), BackendError> {
         for attempt in 2..=ATTEMPTS {
             tokio::time::sleep(self.spacing).await;
-            if self.attempt(id, endpoint, body).await {
+            let Some(endpoint) = self.current(id, key, body).await? else {
+                return self.marks.dropped(id, key, attempt - 1).await;
+            };
+            if self.attempt(id, &endpoint, body).await {
                 return self.marks.delivered(id, key, attempt).await;
             }
         }

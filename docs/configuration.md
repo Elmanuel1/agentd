@@ -842,7 +842,8 @@ A webhook endpoint is a URL that receives an organization's events as signed HTT
 one organization and has one to five signing secrets. Both live in Postgres; the `agentd webhook-endpoints` command
 is the one way to make and change them.
 
-Quickstart, with `AGENTD_SECRET_KEYS` and `DATABASE_URL` set as for the server:
+Quickstart, run with the server's environment: the command reads the whole configuration, as the server does, and
+uses `DATABASE_URL` and `AGENTD_SECRET_KEYS` from it:
 
 ```sh
 agentd webhook-endpoints create --org org_01abc --url https://hooks.example.com/agentd
@@ -857,17 +858,22 @@ that meets an endpoint it has not loaded yet reads it at once.
 |---|---|
 | `create --org <org> --url <https url> [--id <id>]` | Makes an endpoint with a generated `whep_…` id, or the id given, and its first secret. Prints the id, then the secret |
 | `list --org <org>` | One line per endpoint: id, URL, `enabled` or `disabled`, when it was made |
-| `disable --org <org> <id>`, `enable --org <org> <id>` | A disabled endpoint gets no new event. Deliveries already queued for it are dropped unsent once each replica has reloaded |
+| `disable --org <org> <id>`, `enable --org <org> <id>` | A disabled endpoint gets no new event. Deliveries already queued for it, retries included, are dropped unsent once each replica has reloaded |
 | `delete --org <org> <id>` | Deletes the endpoint, its secrets and its deliveries, in one transaction. A replica that still holds it stops at its next reload |
-| `secrets create --org <org> <id>` | Adds a secret, up to 5. Prints it this once. Posts carry its signature once each replica has reloaded |
+| `secrets create --org <org> <id>` | Adds a secret, up to 5 (two creates at once cannot pass 5). Prints it this once. Posts carry its signature once each replica has reloaded |
 | `secrets list --org <org> <id>` | One line per secret: its `whsk_…` id and when it was made. Never the value |
-| `secrets delete --org <org> <id> <secret>` | Deletes a secret. The last one is refused: delete the endpoint instead |
+| `secrets delete --org <org> <id> <secret>` | Deletes a secret. The last one is refused, even when two deletes run at once: delete the endpoint instead |
 
 Every command names the organization and reaches only its endpoints. The command and the services behind it are
 the same ones an admin API would call.
 
-To rotate a secret, add a new one, move the receiver to it, then delete the old one. Each post carries one
-signature per secret in `webhook-signature`, space separated, so the receiver verifies throughout.
+To rotate a secret, add a new one and give it to the receiver, keeping the old one there too; once every replica
+has reloaded, delete the old one, then take it off the receiver. Each post carries one signature per secret in
+`webhook-signature`, space-separated, and the receiver accepts a post when any signature verifies with a secret it
+holds, so posts verify throughout.
+
+A delivery is sent only to an endpoint of the organization its event belongs to. An endpoint id deleted and made
+again for another organization while deliveries waited gets none of them: each is dropped and logged at `ERROR`.
 
 A URL must be `https://`, and a name that is `localhost` or ends in `.localhost`, or a literal internal address, is
 refused when the endpoint is made. A hostname is not resolved then: what it resolves to can change, so it is

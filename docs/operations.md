@@ -62,7 +62,7 @@ A `self_hosted` environment's tools run on the customer's worker (`ant beta:work
 | `agentd.stream.fills` with source `postgres` | above 1 a second across replicas for 15 minutes | tails read Postgres for what their live streams no longer hold: the feed stalled past the live streams' 5 minutes, or a session outran its 100 kept entries |
 | Valkey `used_memory` | above 80% of `maxmemory` | a full Valkey refuses the feed's appends and the feed stalls: add memory as `configuration.md`'s "Live streams" sizes it |
 | `agentd.feed.slot.lost` | 1, or absent from every replica for 5 minutes | the slot is invalidated (`wal_status = 'lost'`) and the feed has a gap: follow `history.md` ("After a lost slot"). A slot that does not exist yet, on a new deployment, is no gap only if nothing committed before Debezium Server first made it. Absent: no replica can read the slot |
-| `webhook_deliveries` rows with `dropped_at` set | any for an enabled endpoint | an endpoint refused three attempts: check the endpoint's URL and that the receiver has a current secret (`agentd webhook-endpoints secrets list`) |
+| `webhook_deliveries` rows with `dropped_at` set | any for an enabled endpoint | `attempt` 3: the endpoint refused three attempts; check its URL and that the receiver holds a current secret (`agentd webhook-endpoints secrets list`). `attempt` below 3: the endpoint was disabled, deleted or of another organization when an attempt was due, and the sender's `INFO` or `ERROR` line names which |
 | `agentd.retention.last_success` | older than 15 minutes while retention is set | retention stopped: read its `warn` lines |
 | `agentd.scheduler.fires.due` (max across replicas) | above 0 for 5 minutes | due fires wait: the workers are failing or behind; read the `fires:` log lines and `agentd.scheduler.fires` with outcome `retried` |
 | `agentd.scheduler.fire.lag` p99 | over 60 s | fires start late: check the database's load and the fire handlers' `warn` lines |
@@ -89,5 +89,6 @@ feed, in the topic `agentd.public.<table>`, as an event with `op` `c` and the ro
   `agentd.public.credentials`.
 - `mcp_validate`: `api_key` is the key that asked for the check. The credential's events in
   `agentd.public.credentials` show which key set its `mcp_server_url`.
-- `webhook`: `resource` names the endpoint. The `actor` of its insert in `agentd.public.webhook_endpoints` (or of
-  the live `webhook_endpoints` row, which only `disable` updates) created it; otherwise its host's DNS changed.
+- `webhook`: `resource` names the endpoint. Endpoints are made only by `agentd webhook-endpoints`, whose writes carry
+  the actor `operator`, not an API key: whoever can run the command on agentd's hosts set the URL. A URL cannot
+  change after the endpoint is made, so a URL that passed then and is refused now means its host's DNS changed.

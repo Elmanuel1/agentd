@@ -27,8 +27,11 @@ async fn backend() -> PgBackend {
     PgBackend::connect(&url).await.unwrap()
 }
 
+/// Unique per call, also between tests that run at once.
 fn tag() -> String {
-    Timestamp::now().as_datetime().timestamp_nanos_opt().unwrap().to_string()
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{}{n}", Timestamp::now().as_datetime().timestamp_nanos_opt().unwrap())
 }
 
 #[derive(diesel::QueryableByName)]
@@ -81,7 +84,11 @@ async fn each_secret_is_sealed_and_opened_for_the_sender_and_only_its_organizati
     let (org, id) = (endpoint.organization_id.as_str(), endpoint.id.as_str());
     assert!(matches!(store.create(&endpoint, &NewSecret::generate()).await, Err(StoreError::Exists(_))));
     let second = NewSecret::generate();
-    secrets.create(id, &second).await.unwrap();
+    assert!(secrets.create(org, id, &second, 5).await.unwrap());
+    assert!(
+        !secrets.create(org, id, &NewSecret::generate(), 2).await.unwrap(),
+        "an endpoint at its most takes no other"
+    );
 
     let stored =
         count(&pg, "SELECT count(*) AS n FROM webhook_endpoint_secrets WHERE endpoint_id = $1", id).await;
@@ -103,13 +110,17 @@ async fn each_secret_is_sealed_and_opened_for_the_sender_and_only_its_organizati
     assert_eq!(sending.secrets, vec![signing(&first), signing(&second)]);
     assert!(store.sending().await.unwrap().iter().any(|e| e.key == id));
     assert_eq!(
-        secrets.list(id).await.unwrap().iter().map(|s| s.id.clone()).collect::<Vec<_>>(),
+        secrets.list(org, id).await.unwrap().iter().map(|s| s.id.clone()).collect::<Vec<_>>(),
         [first.id.clone(), second.id.clone()]
     );
 
     assert!(matches!(store.get("org_other", id).await, Err(StoreError::NotFound(_))));
     assert!(matches!(store.set_enabled("org_other", id, false).await, Err(StoreError::NotFound(_))));
     assert!(matches!(store.delete("org_other", id).await, Err(StoreError::NotFound(_))));
+    let other = secrets.create("org_other", id, &NewSecret::generate(), 5).await;
+    assert!(matches!(other, Err(StoreError::NotFound(_))));
+    assert!(matches!(secrets.list("org_other", id).await, Err(StoreError::NotFound(_))));
+    assert!(matches!(secrets.delete("org_other", id, &first.id, 1).await, Err(StoreError::NotFound(_))));
     assert_eq!(store.list(org).await.unwrap(), vec![endpoint.clone()]);
 
     store.set_enabled(org, id, false).await.unwrap();
@@ -166,4 +177,25 @@ async fn a_reseal_moves_every_secret_to_the_first_key_and_names_any_that_does_no
     assert_eq!(k1, 1);
     let new_only = PgWebhookEndpointsStore::new(pg.clone(), SecretKeys::parse(K1).unwrap());
     assert_eq!(new_only.sending_one(id).await.unwrap().unwrap().secrets, vec![signing(&secret)]);
+}
+
+#[tokio::test]
+async fn two_deletes_of_an_endpoint_s_two_secrets_at_once_leave_one() {
+    if !enabled() {
+        return;
+    }
+    let pg = backend().await;
+    let keys = SecretKeys::parse(K1).unwrap();
+    let store = PgWebhookEndpointsStore::new(pg.clone(), keys.clone());
+    let secrets = PgEndpointSecretsStore::new(pg.clone(), keys);
+    let (endpoint, first) = made(&pg, &store).await;
+    let (org, id) = (endpoint.organization_id.as_str(), endpoint.id.as_str());
+    let second = NewSecret::generate();
+    assert!(secrets.create(org, id, &second, 5).await.unwrap());
+
+    let (a, b) = tokio::join!(secrets.delete(org, id, &first.id, 1), secrets.delete(org, id, &second.id, 1));
+    let mut deleted = [a.unwrap(), b.unwrap()];
+    deleted.sort();
+    assert_eq!(deleted, [false, true], "the endpoint's lock lets only one of them go");
+    assert_eq!(secrets.list(org, id).await.unwrap().len(), 1);
 }

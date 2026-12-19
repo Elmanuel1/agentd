@@ -270,7 +270,7 @@ impl NativeWebhookEndpointsStore for PgWebhookEndpointsStore {
     }
 }
 
-fn missing(id: &str) -> StoreError {
+pub(super) fn missing(id: &str) -> StoreError {
     StoreError::NotFound(format!("webhook endpoint {id}"))
 }
 

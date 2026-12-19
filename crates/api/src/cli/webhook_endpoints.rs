@@ -94,9 +94,8 @@ async fn run(config: &Config, command: WebhookCommand) -> Result<(Vec<String>, E
         .clone()
         .ok_or("AGENTD_SECRET_KEYS is required: endpoint secrets are sealed under it")?;
     let pg = primary(&config.store).await.map_err(|e| e.to_string())?;
-    let store = Arc::new(PgWebhookEndpointsStore::new(pg.clone(), keys.clone()));
-    let endpoints = WebhookEndpoints::new(store.clone());
-    let secrets = EndpointSecrets::new(store, Arc::new(PgEndpointSecretsStore::new(pg, keys)));
+    let endpoints = WebhookEndpoints::new(Arc::new(PgWebhookEndpointsStore::new(pg.clone(), keys.clone())));
+    let secrets = EndpointSecrets::new(Arc::new(PgEndpointSecretsStore::new(pg, keys)));
     let done = |line: String| Ok((vec![line], ExitCode::SUCCESS));
     let e = |e: webhooks::EndpointError| e.to_string();
     match command {

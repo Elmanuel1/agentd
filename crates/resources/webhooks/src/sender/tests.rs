@@ -183,3 +183,30 @@ async fn a_disabled_or_deleted_endpoint_gets_nothing_and_is_read_once() {
     assert_eq!(marks.0.lock().as_slice(), [("dropped whe_1".to_owned(), 0), ("dropped whe_1".to_owned(), 0)]);
     assert_eq!(*store.fetched.lock(), 1, "a gone endpoint is held as gone until the next reload");
 }
+
+#[tokio::test]
+async fn an_endpoint_of_another_organization_than_the_event_is_never_called() {
+    let (url, guard, _, n) = receiver(StatusCode::OK).await;
+    let marks = Arc::new(Marks::default());
+    let store = Arc::new(Memory::with("a", "org_2", &url, &["whsec_c2VjcmV0"]));
+    let sender =
+        WebhookSender::new(EndpointCache::new(store), marks.clone(), guard, Duration::from_millis(10));
+    sender.handle(&change(&url)).await.unwrap();
+    assert_eq!(n.load(Ordering::SeqCst), 0);
+    assert_eq!(marks.0.lock().as_slice(), [("dropped whe_1".to_owned(), 0)]);
+}
+
+#[tokio::test]
+async fn a_retry_reads_the_endpoint_again_and_stops_once_it_is_disabled() {
+    let (url, guard, _, n) = receiver(StatusCode::UNAUTHORIZED).await;
+    let marks = Arc::new(Marks::default());
+    let store = Arc::new(Memory::with("a", "org_1", &url, &["whsec_c2VjcmV0"]));
+    let cache = EndpointCache::new(store.clone());
+    let sender = WebhookSender::new(cache.clone(), marks.clone(), guard, Duration::from_millis(50));
+    sender.handle(&change(&url)).await.unwrap();
+    store.endpoints.lock()[0].enabled = false;
+    cache.reload().await.unwrap();
+    ended(&marks).await;
+    assert_eq!(n.load(Ordering::SeqCst), 1);
+    assert_eq!(marks.0.lock().as_slice(), [("dropped whe_1".to_owned(), 1)]);
+}
