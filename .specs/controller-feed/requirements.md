@@ -17,7 +17,7 @@ table keyed by `workspace_id` with no `org_id`. *tracked table*: a table with th
 triggers, `replica identity full` and an entry in Debezium's include list (`docs/history.md`). *an organization's workspaces*: the workspace ids of its `workspaces` rows and of its API
 and environment keys (D5).
 
-**Build order:** one code PR of ordered commits: CF-20 to CF-24 (environments), then CF-1 to CF-9, CF-13, CF-14 and CF-33
+**Build order:** one code PR of ordered commits: CF-20 to CF-24 (environments), then CF-1 to CF-8 and CF-13
 (organizations), then CF-10 to CF-12, CF-16 and CF-19 (change times and versions), then CF-18 (the sweep), then CF-30 to CF-32 (the feed, `docs/history.md` with it).
 
 ## Organizations
@@ -30,12 +30,9 @@ and environment keys (D5).
 | CF-4 | If `agentd organization create --id` names an existing organization, then agentd shall exit with failure naming the id, and insert nothing. |
 | CF-5 | If a `workspaces`, `environments`, `admin_keys`, `api_keys`, `environment_keys` or `work_items` row names an `org_id` with no `organizations` row, then the store shall refuse the write. |
 | CF-6 | If `agentd keys`, `admin-keys` or `environment-keys create` names an organization with no row, then agentd shall exit with failure naming the organization, and create no key. |
-| CF-7 | When `agentd organization delete <org_id>` runs, agentd shall delete, in one transaction, the `organizations` row, every row of the org-scoped tables with that `org_id`, and every row of the workspace-scoped tables whose workspace is one of the organization's workspaces. |
-| CF-8 | When an organization delete commits, agentd shall delete from the secret store the secrets of the credentials it removed, and from the blob store the blobs of the files, skill versions and memory versions it removed, and shall print what it removed. |
-| CF-9 | When an organization delete removes a deployment that is not archived, agentd shall write that deployment's schedule delete into `schedule_outbox` in the delete's transaction. |
+| CF-7 | When `agentd organization delete <org_id>` runs for an organization no `workspaces`, `environments`, `admin_keys`, `api_keys`, `environment_keys`, `work_items` or `webhook_endpoints` row names, agentd shall delete its `organizations` row. |
+| CF-8 | If `agentd organization delete` names an organization that a row of those tables names, then agentd shall delete nothing, exit with failure, and name each such table with its count of rows. |
 | CF-13 | If `agentd organization delete` names an organization with no row, then agentd shall exit with failure naming it, and delete nothing. |
-| CF-33 | When an organization delete commits, agentd shall delete from the scheduler the schedule of each dream it removed that was not archived. |
-| CF-14 | If removing a secret, blob or dream schedule fails after an organization delete commits, then agentd shall print each one it did not remove and exit with failure. |
 | CF-18 | agentd shall, once an hour on one replica, the first an hour after it starts, remove from the secret store every secret no `credentials` row names, and from the blob store every blob no `files`, `skill_versions` or `memory_versions` row names, leaving any written less than 24 hours ago and any whose key is not in the form agentd writes (typed vault, credential, file, skill, memory store and version ids). |
 
 ## Change times and versions
@@ -82,9 +79,5 @@ and environment keys (D5).
 - A workspace delete route or command; workspaces stay archive-only through the API.
 - Foreign keys between workspace-scoped tables and `workspaces`.
 - Two organizations whose keys name the same workspace id: the workspace-scoped tables carry no `org_id`, so they
-  share that workspace's rows today, and an organization delete removes them.
-- Withdrawing webhook deliveries already queued before an organization delete (D8).
-- A workspace write that authenticated before an organization delete and commits after it: the workspace-scoped
-  tables have no foreign key, so its row stays. The delete removes the keys in its transaction, so no request
-  authenticates after it commits.
-- Stopping a sandbox that is running for a session an organization delete removes.
+  share that workspace's rows.
+- Deleting an organization that owns anything, or what it owns (D4).

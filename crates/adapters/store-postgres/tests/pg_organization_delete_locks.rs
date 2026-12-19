@@ -1,12 +1,12 @@
-//! An organization's delete and a write in one of its workspaces that adds a webhook delivery take their locks in
-//! one order, so neither is aborted as a deadlock. Gated by `AGENTD_PG_TESTS=1` + `DATABASE_URL`.
+//! An organization's delete, while a write in one of its workspaces adds a webhook delivery, refuses the
+//! organization as not empty and neither is aborted as a deadlock. Gated by `AGENTD_PG_TESTS=1` + `DATABASE_URL`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::time::Duration;
 
-use ::organizations::registry::OrganizationsStore;
-use diesel::sql_types::{BigInt, Integer, Text};
+use ::organizations::registry::{OrganizationsStore, StoreError};
+use diesel::sql_types::{BigInt, Text};
 use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl};
 use shared::{OrgId, Timestamp};
 use store_postgres::{PgBackend, PgOrganizationsStore};
@@ -21,19 +21,13 @@ async fn run(conn: &mut AsyncPgConnection, sql: &str, a: &str) -> Result<usize, 
 }
 
 #[derive(diesel::QueryableByName)]
-struct Pid {
-    #[diesel(sql_type = Integer)]
-    pid: i32,
-}
-
-#[derive(diesel::QueryableByName)]
 struct Count {
     #[diesel(sql_type = BigInt)]
     n: i64,
 }
 
 #[tokio::test]
-async fn a_credential_write_adding_a_delivery_does_not_deadlock_with_its_organization_s_delete() {
+async fn a_credential_write_adding_a_delivery_commits_and_its_organization_s_delete_is_refused() {
     let Some(url) = url() else { return };
     let pg = PgBackend::connect(&url).await.unwrap();
     let t = Timestamp::now().as_datetime().timestamp_nanos_opt().unwrap();
@@ -59,28 +53,14 @@ async fn a_credential_write_adding_a_delivery_does_not_deadlock_with_its_organiz
     )
     .await
     .unwrap();
-    let archive_pid: Pid =
-        diesel::sql_query("SELECT pg_backend_pid() AS pid").get_result(&mut archive).await.unwrap();
     let store = PgOrganizationsStore::new(pg.clone());
     let id = OrgId::new(&org);
-    let delete = tokio::spawn(async move { store.delete(&id).await });
-    // The delete reaches the credential the archive holds and waits on it.
-    let mut blocked = 0;
-    for _ in 0..200 {
-        let waiting: Count = diesel::sql_query(
-            "SELECT count(*) AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
-        )
-        .bind::<Integer, _>(archive_pid.pid)
-        .get_result(&mut setup)
-        .await
-        .unwrap();
-        blocked = waiting.n;
-        if blocked > 0 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    assert_eq!(blocked, 1, "the organization's delete waits on the archive's credential");
+    // The delete counts the organization's rows without waiting on the credential the archive holds.
+    let refused = tokio::time::timeout(Duration::from_secs(10), store.delete(&id)).await;
+    assert!(
+        matches!(refused, Ok(Err(StoreError::NotEmpty(..)))),
+        "the organization's delete, while the archive is open: {refused:?}"
+    );
     let delivered = run(
         &mut archive,
         "INSERT INTO webhook_deliveries (webhook_id, endpoint_key, endpoint_url, body, next_attempt_at)
@@ -91,7 +71,6 @@ async fn a_credential_write_adding_a_delivery_does_not_deadlock_with_its_organiz
     let committed = run(&mut archive, "COMMIT", "").await;
     assert!(delivered.is_ok(), "the archive's delivery: {delivered:?}");
     assert!(committed.is_ok(), "the archive's commit: {committed:?}");
-    assert!(delete.await.unwrap().is_ok(), "the organization's delete failed");
 
     let left: Count = diesel::sql_query(
         "SELECT (SELECT count(*) FROM organizations WHERE org_id = $1)
@@ -101,5 +80,5 @@ async fn a_credential_write_adding_a_delivery_does_not_deadlock_with_its_organiz
     .get_result(&mut setup)
     .await
     .unwrap();
-    assert_eq!(left.n, 0, "the organization and the archive's delivery are deleted");
+    assert_eq!(left.n, 2, "the organization and the archive's delivery stay");
 }

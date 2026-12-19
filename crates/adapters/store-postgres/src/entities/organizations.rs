@@ -2,7 +2,7 @@
 
 mod delete;
 
-use ::organizations::registry::{NativeOrganizationsStore, Removed, StoreError};
+use ::organizations::registry::{NativeOrganizationsStore, StoreError};
 use diesel::sql_types::Text;
 use diesel_async::RunQueryDsl;
 use shared::OrgId;
@@ -37,7 +37,7 @@ impl NativeOrganizationsStore for PgOrganizationsStore {
         }
     }
 
-    async fn delete(&self, org: &OrgId) -> Result<Removed, StoreError> {
+    async fn delete(&self, org: &OrgId) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         delete::organization(&mut conn, org).await
     }
