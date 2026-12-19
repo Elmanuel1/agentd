@@ -77,7 +77,7 @@ docker compose -f docker/docker-compose.yml exec agentd \
 | Deployments and their scheduled runs | Yes |
 | Organizations and workspaces (Admin API, admin keys only) | Yes |
 | API keys | Through the `agentd` CLI, not the API |
-| Webhooks | Sent to the endpoints `AGENTD_WEBHOOK_ENDPOINTS` names, not configured through the API |
+| Webhooks | Sent to the endpoints made with `agentd webhook-endpoints`, not configured through the API |
 | Dreams (background runs that propose new memory versions) | No: built, but no route is served |
 
 agentd follows what the live API does where Anthropic's documentation differs from it. The cases are listed

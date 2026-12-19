@@ -35,8 +35,9 @@ and any one of them can stop at any time.
 - S3 for blobs. Vault credentials are sealed in Postgres under `AGENTD_SECRET_KEYS` by default, or kept in
   Secrets Manager or SSM Parameter Store under a KMS key (`AGENTD_SECRETS`).
 - The keys from the environment (`AGENTD_API_KEY_PEPPERS`, `AGENTD_WORK_TOKEN_KEYS`, `AGENTD_SECRET_KEYS` on
-  the Postgres store), a model provider key, `AGENTD_API_BASE_URL`, and
-  `AGENTD_WEBHOOK_ENDPOINTS` for webhooks.
+  the Postgres store and for webhooks), a model provider key and `AGENTD_API_BASE_URL`. Each organization's
+  webhook endpoints are made with `agentd webhook-endpoints create`, run as a job.
+- Core dumps off on agentd's hosts: a replica holds the master keys and the opened webhook secrets in memory.
 - At least two `api` replicas behind the load balancer and two `loop` replicas, or two `all` replicas.
 - On Kubernetes, the Helm chart in `deploy/helm/agentd`; `kubernetes.md` has its values and a local kind setup.
 
@@ -61,7 +62,7 @@ A `self_hosted` environment's tools run on the customer's worker (`ant beta:work
 | `agentd.stream.fills` with source `postgres` | above 1 a second across replicas for 15 minutes | tails read Postgres for what their live streams no longer hold: the feed stalled past the live streams' 5 minutes, or a session outran its 100 kept entries |
 | Valkey `used_memory` | above 80% of `maxmemory` | a full Valkey refuses the feed's appends and the feed stalls: add memory as `configuration.md`'s "Live streams" sizes it |
 | `agentd.feed.slot.lost` | 1, or absent from every replica for 5 minutes | the slot is invalidated (`wal_status = 'lost'`) and the feed has a gap: follow `history.md` ("After a lost slot"). A slot that does not exist yet, on a new deployment, is no gap only if nothing committed before Debezium Server first made it. Absent: no replica can read the slot |
-| `webhook_deliveries` rows with `dropped_at` set | any for a configured endpoint | an endpoint refused three attempts: check the endpoint and its secret |
+| `webhook_deliveries` rows with `dropped_at` set | any for an enabled endpoint | an endpoint refused three attempts: check the endpoint's URL and that the receiver has a current secret (`agentd webhook-endpoints secrets list`) |
 | `agentd.retention.last_success` | older than 15 minutes while retention is set | retention stopped: read its `warn` lines |
 | `agentd.scheduler.fires.due` (max across replicas) | above 0 for 5 minutes | due fires wait: the workers are failing or behind; read the `fires:` log lines and `agentd.scheduler.fires` with outcome `retried` |
 | `agentd.scheduler.fire.lag` p99 | over 60 s | fires start late: check the database's load and the fire handlers' `warn` lines |

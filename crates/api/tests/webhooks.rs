@@ -11,13 +11,35 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use common::{Auth, KEY, Rig, Streaming};
 use serde_json::{Value, json};
-use webhooks::Webhooks;
+use shared::hash::SecretKeys;
+use store_postgres::PgWebhookEndpointsStore;
+use webhooks::{NewSecret, WebhookEndpoint, WebhookEndpointsStore};
+
+/// The endpoints of the rig's database, sealed under one master key.
+fn endpoints(rig: &Rig) -> Arc<PgWebhookEndpointsStore> {
+    let keys =
+        SecretKeys::parse("k1:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f").unwrap();
+    Arc::new(PgWebhookEndpointsStore::new(rig.pg.clone(), keys))
+}
+
+/// One enabled endpoint of the rig's organization posting to `url`, with one secret.
+async fn endpoint(rig: &Rig, url: &str) -> Arc<PgWebhookEndpointsStore> {
+    let store = endpoints(rig);
+    let made = WebhookEndpoint {
+        id: format!("whep_{}", common::stamp()),
+        organization_id: rig.org.clone(),
+        url: url.to_owned(),
+        enabled: true,
+        created_at: shared::time::Timestamp::now(),
+    };
+    store.create(&made, &NewSecret::generate()).await.unwrap();
+    store
+}
 
 /// The rig's app, its sessions and vaults sending to one endpoint of the rig's organization.
-fn sending(rig: &Rig) -> axum::Router {
-    let json = json!([{"id": "e1", "organization_id": rig.org, "url": "https://hooks.agentd.test/in", "secret": "whsec_c2VjcmV0"}]);
-    let webhooks = Arc::new(Webhooks::parse(&json.to_string()).unwrap());
-    rig.replica(&rig.stores, Streaming { webhooks, ..Streaming::default() })
+async fn sending(rig: &Rig) -> axum::Router {
+    endpoint(rig, "https://hooks.agentd.test/in").await;
+    rig.replica(&rig.stores, Streaming::default())
 }
 
 #[derive(diesel::QueryableByName)]
@@ -45,7 +67,7 @@ fn kinds(bodies: &[Value]) -> Vec<&str> {
 async fn an_archive_terminates_the_session_with_its_event_and_webhook() {
     // U3, H-1.
     let Some(rig) = Rig::new().await else { return };
-    let app = sending(&rig);
+    let app = sending(&rig).await;
     let env = rig.environment("self_hosted").await;
     let s = rig.session(&env, json!({})).await;
     let (st, archived) = common::send_to(
@@ -71,7 +93,7 @@ async fn an_archive_terminates_the_session_with_its_event_and_webhook() {
 async fn vault_and_credential_writes_send_live_s_lifecycle_events() {
     // H-6, B29: a vault's archive sends one event per credential it archives.
     let Some(rig) = Rig::new().await else { return };
-    let app = sending(&rig);
+    let app = sending(&rig).await;
     let call = |method: &'static str, path: String, body: Option<Value>| {
         let app = app.clone();
         async move { common::send_to(&app, common::request(method, &path, Auth::Key(KEY), body)).await }
@@ -136,12 +158,14 @@ async fn a_pending_delivery_is_sent_by_a_sender_started_after_it_was_written() {
     use axum::routing::post;
     use shared::ports::changes::{Change, ChangeHandler, ChangeOp};
     let Some(rig) = Rig::new().await else { return };
-    let got = Arc::new(parking_lot::Mutex::new(0));
+    let got = Arc::new(parking_lot::Mutex::new(Vec::<String>::new()));
     let seen = got.clone();
     let receiver = axum::Router::new().route(
         "/in",
-        post(move || async move {
-            *seen.lock() += 1;
+        post(move |headers: axum::http::HeaderMap| async move {
+            let signature =
+                headers.get("webhook-signature").and_then(|v| v.to_str().ok()).unwrap_or_default();
+            seen.lock().push(signature.to_owned());
             StatusCode::OK
         }),
     );
@@ -149,9 +173,8 @@ async fn a_pending_delivery_is_sent_by_a_sender_started_after_it_was_written() {
     let addr = listener.local_addr().unwrap();
     let url = format!("http://{addr}/in");
     tokio::spawn(async move { axum::serve(listener, receiver).await.ok() });
-    let json = json!([{"id": "e1", "organization_id": rig.org, "url": url, "secret": "whsec_c2VjcmV0"}]);
-    let hooks = Arc::new(Webhooks::parse(&json.to_string()).unwrap());
-    let app = rig.replica(&rig.stores, Streaming { webhooks: hooks.clone(), ..Streaming::default() });
+    let store = endpoint(&rig, &url).await;
+    let app = rig.replica(&rig.stores, Streaming::default());
     let (_, vault) = common::send_to(
         &app,
         common::request("POST", "/v1/vaults", Auth::Key(KEY), Some(json!({"display_name": "v"}))),
@@ -175,7 +198,8 @@ async fn a_pending_delivery_is_sent_by_a_sender_started_after_it_was_written() {
 
     let marks = store_postgres::PgDeliveryMarks::new(rig.pg.clone());
     let guard = shared::net::Guard::allowing(vec![addr]);
-    let sender = webhooks::WebhookSender::new(hooks, marks, guard, std::time::Duration::from_millis(10));
+    let cache = webhooks::EndpointCache::new(store);
+    let sender = webhooks::WebhookSender::new(cache, marks, guard, std::time::Duration::from_millis(10));
     let change = Change {
         table: "webhook_deliveries".into(),
         op: ChangeOp::Insert,
@@ -184,7 +208,9 @@ async fn a_pending_delivery_is_sent_by_a_sender_started_after_it_was_written() {
         after: Some(rows[0].row.clone()),
     };
     sender.handle(&change).await.unwrap();
-    assert_eq!(*got.lock(), 1);
+    let signatures = got.lock().clone();
+    assert_eq!(signatures.len(), 1);
+    assert!(signatures[0].starts_with("v1,"), "signed with the endpoint's secret: {signatures:?}");
     let rows: Vec<Pending> = diesel_async::RunQueryDsl::load(
         diesel::sql_query(
             "SELECT to_jsonb(d) AS row FROM webhook_deliveries d WHERE body::jsonb->'data'->>'id' = $1",

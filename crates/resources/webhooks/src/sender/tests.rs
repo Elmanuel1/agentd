@@ -8,7 +8,8 @@ use parking_lot::Mutex;
 use serde_json::json;
 
 use super::*;
-use crate::sign::SigningSecret;
+use crate::endpoints::fakes::Memory;
+use crate::sign::{SigningSecret, sign};
 
 #[derive(Default)]
 struct Marks(Mutex<Vec<(String, i64)>>);
@@ -64,7 +65,6 @@ async fn ended(marks: &Marks) {
     }
 }
 
-/// A body about org_1, the organization `hooks` configures.
 const BODY: &str = r#"{"type":"event","id":"whe_1","data":{"organization_id":"org_1"}}"#;
 
 fn change(url: &str) -> Change {
@@ -77,9 +77,9 @@ fn change(url: &str) -> Change {
     }
 }
 
-fn hooks(url: &str) -> Arc<Webhooks> {
-    let json = json!([{"id": "a", "organization_id": "org_1", "url": url, "secret": "whsec_c2VjcmV0"}]);
-    Arc::new(Webhooks::parse(&json.to_string()).unwrap())
+/// Endpoint `a` of org_1 at `url`, signed with `whsec_c2VjcmV0`, before any load.
+fn hooks(url: &str) -> Arc<EndpointCache> {
+    EndpointCache::new(Arc::new(Memory::with("a", "org_1", url, &["whsec_c2VjcmV0"])))
 }
 
 #[tokio::test]
@@ -110,7 +110,7 @@ async fn a_refused_delivery_gets_three_attempts_with_one_id_then_drops() {
 }
 
 #[tokio::test]
-async fn a_delivery_goes_to_the_configured_url_not_the_row_s_copy() {
+async fn a_delivery_goes_to_the_endpoint_s_url_not_the_row_s_copy() {
     let (url, guard, _, n) = receiver(StatusCode::OK).await;
     let (elsewhere, _, _, other) = receiver(StatusCode::OK).await;
     let marks = Arc::new(Marks::default());
@@ -144,13 +144,42 @@ async fn a_redirect_is_not_followed() {
 }
 
 #[tokio::test]
-async fn an_endpoint_now_configured_for_another_organization_gets_nothing() {
+async fn each_secret_of_the_endpoint_signs_the_delivery() {
+    let (url, guard, got, _) = receiver(StatusCode::OK).await;
+    let marks = Arc::new(Marks::default());
+    let store =
+        Memory::with("a", "org_1", &url, &["whsec_c2VjcmV0", "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"]);
+    let sender = WebhookSender::new(
+        EndpointCache::new(Arc::new(store)),
+        marks.clone(),
+        guard,
+        Duration::from_millis(10),
+    );
+    sender.handle(&change(&url)).await.unwrap();
+    let h = got.lock()[0].clone();
+    let ts: i64 = h["webhook-timestamp"].to_str().unwrap().parse().unwrap();
+    let signed: Vec<String> = ["whsec_c2VjcmV0", "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"]
+        .iter()
+        .map(|s| sign(&SigningSecret::parse(s).unwrap(), "whe_1", ts, BODY))
+        .collect();
+    assert_eq!(h["webhook-signature"].to_str().unwrap(), signed.join(" "));
+}
+
+#[tokio::test]
+async fn a_disabled_or_deleted_endpoint_gets_nothing_and_is_read_once() {
     let (url, guard, _, n) = receiver(StatusCode::OK).await;
     let marks = Arc::new(Marks::default());
-    let json = json!([{"id": "a", "organization_id": "org_2", "url": url, "secret": "whsec_c2VjcmV0"}]);
-    let moved = Arc::new(Webhooks::parse(&json.to_string()).unwrap());
-    let sender = WebhookSender::new(moved, marks.clone(), guard, Duration::from_millis(10));
+    let store = Arc::new(Memory::with("a", "org_1", &url, &["whsec_c2VjcmV0"]));
+    store.endpoints.lock()[0].enabled = false;
+    let sender = WebhookSender::new(
+        EndpointCache::new(store.clone()),
+        marks.clone(),
+        guard,
+        Duration::from_millis(10),
+    );
+    sender.handle(&change(&url)).await.unwrap();
     sender.handle(&change(&url)).await.unwrap();
     assert_eq!(n.load(Ordering::SeqCst), 0);
-    assert_eq!(marks.0.lock().as_slice(), [("dropped whe_1".to_owned(), 0)]);
+    assert_eq!(marks.0.lock().as_slice(), [("dropped whe_1".to_owned(), 0), ("dropped whe_1".to_owned(), 0)]);
+    assert_eq!(*store.fetched.lock(), 1, "a gone endpoint is held as gone until the next reload");
 }

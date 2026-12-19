@@ -35,6 +35,8 @@ reconciles per organization. It needs three things the schema lacks:
 
 Departures:
 
+- No foreign key cascades. The organization delete removes every row it owns by name, in one transaction
+  (decisions D5), so a stray `DELETE FROM organizations` fails instead of silently taking a tenant's data.
 - The workspace-scoped tables carry no `org_id` and get no foreign key; the organization delete removes their rows
   explicitly in its transaction (decisions D5). Adding `org_id` and a foreign key to about 20 tables, and requiring
   a `workspaces` row before a workspace key, is a larger change the controller does not need.
@@ -45,10 +47,10 @@ Departures:
 
 1. A table `organizations` (`org_id`, `created_at`, `updated_at`, `version`, `actor`, `request_id`). `agentd organization
    create [--id <org_id>]` is the one way to make one.
-2. A foreign key from each org-scoped table to `organizations`, `on delete cascade`. Key creation for an unknown
-   organization fails.
+2. A foreign key from each org-scoped table to `organizations`, with no cascade. Key creation for an unknown
+   organization fails, and so does deleting an organization any row still names.
 3. `agentd organization delete <org_id>` deletes the organization and everything it owns in one transaction:
-   workspace-scoped rows explicitly, org-scoped rows by cascade, and a schedule delete in the outbox for each removed
+   every org-scoped and workspace-scoped row by name, then the organization, and a schedule delete in the outbox for each removed
    deployment not yet archived. Secrets, file blobs, skill bundles and memory contents go after the commit;
    an hourly sweep removes any secret or blob no row names, so an interrupted delete leaves none.
 4. `version` and `updated_at` on `vaults`, `credentials`, `workspaces`, `environments` and `organizations`, kept by

@@ -69,8 +69,7 @@ pub async fn spawn(
         )),
         files: Arc::new(FilesService::new(stores.files.clone())),
         skills: Arc::new(skills::SkillsService::new(stores.skills.clone(), stores.skill_versions.clone())),
-        mcp: mcp(stores, shared::net::Guard::default(), &config.webhooks),
-        webhooks: config.webhooks.clone(),
+        mcp: mcp(stores, shared::net::Guard::default()),
     };
     let settings = Settings {
         owner: format!("loop-{}", uuid::Uuid::new_v4()),

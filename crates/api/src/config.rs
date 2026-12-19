@@ -31,8 +31,8 @@ pub struct Config {
     pub streams: StreamsConfig,
     /// What this replica runs, and the loop's settings.
     pub agent_loop: LoopConfig,
-    /// Each organization's webhook endpoints.
-    pub webhooks: std::sync::Arc<::webhooks::Webhooks>,
+    /// The keys webhook endpoint secrets are sealed under, and how often endpoints reload.
+    pub webhooks: WebhooksConfig,
     /// The scheduler sink (`AGENTD_SCHEDULER`).
     pub scheduler: SchedulerConfig,
 }
@@ -181,6 +181,7 @@ mod streams;
 mod telemetry;
 mod work;
 
+pub use hooks::WebhooksConfig;
 pub use kafka::{KafkaAuth, KafkaConfig};
 pub use keys::KeysConfig;
 pub use role::{LoopConfig, Role};

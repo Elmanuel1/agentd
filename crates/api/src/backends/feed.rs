@@ -12,39 +12,47 @@ use shared::ports::SchedulerPort;
 use shared::ports::changes::ChangeHandler;
 use shared::ports::fire::FireRegistry;
 use signals_valkey::{Valkey, ValkeyChanges};
-use store_postgres::{PgBackend, PgDeliveryMarks, ScheduleOutbox};
+use store_postgres::{PgBackend, PgDeliveryMarks, PgWebhookEndpointsStore, ScheduleOutbox};
 use tokio::task::JoinHandle;
-use webhooks::{WebhookSender, Webhooks};
+use webhooks::{EndpointCache, WebhookSender};
 
 use super::BootError;
-use crate::config::{KafkaAuth, StreamsConfig};
+use crate::config::{KafkaAuth, StreamsConfig, WebhooksConfig};
 use crate::telemetry;
 
 /// The spacing of a webhook's attempts: live retries about 31 s apart (H-3).
 const WEBHOOK_RETRY: std::time::Duration = std::time::Duration::from_secs(31);
 
 /// Start the feed `streams` selects, its handlers the schedule outbox (applying to
-/// `schedules`), the webhook sender for `hooks` and the appends to `live`, with its
-/// slot's lag measured on `meter`.
+/// `schedules`), the webhook sender when `hooks` has keys to open endpoint secrets
+/// with, and the appends to `live`, with its slot's lag measured on `meter`.
 pub(crate) async fn start(
     streams: &StreamsConfig,
     valkey: &Valkey,
     pg: &PgBackend,
     schedules: Arc<dyn SchedulerPort>,
-    hooks: Arc<Webhooks>,
+    hooks: &WebhooksConfig,
     live: Arc<dyn LiveStreams>,
     meter: &Meter,
 ) -> Result<ChangeFeed, BootError> {
     let feed = ChangeFeed::from_config(streams, valkey).await;
-    let marks = PgDeliveryMarks::new(pg.clone());
-    let sender = WebhookSender::new(hooks, marks, shared::net::Guard::default(), WEBHOOK_RETRY);
     drop(telemetry::feed::watch(meter, pg.diesel.clone(), &streams.changes_slot));
-    let handlers: Vec<Arc<dyn ChangeHandler>> = vec![
+    let mut handlers: Vec<Arc<dyn ChangeHandler>> = vec![
         Arc::new(ScheduleOutbox::new(schedules)),
-        Arc::new(sender),
         Arc::new(LiveEvents(live.clone())),
         Arc::new(LiveEnds(live)),
     ];
+    match &hooks.keys {
+        Some(keys) => {
+            let endpoints =
+                EndpointCache::new(Arc::new(PgWebhookEndpointsStore::new(pg.clone(), keys.clone())));
+            drop(endpoints.spawn(hooks.reload));
+            let marks = PgDeliveryMarks::new(pg.clone());
+            let guard = shared::net::Guard::default();
+            handlers.push(Arc::new(WebhookSender::new(endpoints, marks, guard, WEBHOOK_RETRY)));
+        }
+        None => tracing::info!("webhooks: AGENTD_SECRET_KEYS is unset, so no webhook is sent"),
+    }
     drop(feed.spawn(handlers));
     feed.trim_unread(&store_postgres::tracked_tables(pg).await?);
     Ok(feed)

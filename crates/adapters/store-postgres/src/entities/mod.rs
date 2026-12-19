@@ -25,5 +25,6 @@ pub mod vault_credentials;
 pub mod vault_secrets;
 pub mod vaults;
 pub mod webhook_deliveries;
+pub mod webhook_endpoints;
 pub mod work_items;
 pub mod workspaces;

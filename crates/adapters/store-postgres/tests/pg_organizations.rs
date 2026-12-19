@@ -85,6 +85,7 @@ async fn every_org_scoped_write_needs_an_existing_organization() {
          VALUES ($2, $1, 'wrkspc_x', 'env_x', 'k', decode(md5($2) || md5($2), 'hex'), 'h', now())",
         "INSERT INTO work_items (workspace_id, session_id, org_id, environment_id, queue, state, metadata, created_at)
          VALUES ('wrkspc_x', $2, $1, 'env_x', 'q', 'queued', '{}', now())",
+        "INSERT INTO webhook_endpoints (endpoint_id, org_id, url) VALUES ($2, $1, 'https://h.example.com')",
     ];
     for (n, sql) in writes.iter().enumerate() {
         let err = exec(&pg, sql, &org, &format!("id_{n}_{}", tag())).await.unwrap_err();
@@ -107,6 +108,21 @@ async fn a_key_for_an_unknown_organization_fails_naming_it() {
     assert_eq!(admin.create(&org, "ci").await.unwrap_err().to_string(), expected);
     let env = EnvironmentKeysService::new(Arc::new(PgEnvironmentKeysStore::new(pg.clone())), peppers);
     assert_eq!(env.create(&org, "wrkspc_x", "env_x", "ci").await.unwrap_err().to_string(), expected);
+}
+
+#[tokio::test]
+async fn no_row_goes_with_its_organization_unless_deleted_by_name() {
+    if !enabled() {
+        return;
+    }
+    let pg = backend().await;
+    let (org, ws, _) = seeded(&pg).await;
+    let err = exec(&pg, "DELETE FROM organizations WHERE org_id = $1 AND $2 <> ''", org.as_str(), "x")
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("foreign key"), "{err}");
+    let sql = "SELECT count(*) AS n FROM workspaces WHERE workspace_id = $1";
+    assert_eq!(count(&pg, sql, &ws).await, 1, "nothing cascaded");
 }
 
 #[tokio::test]
@@ -133,6 +149,16 @@ async fn seeded(pg: &PgBackend) -> (OrgId, String, String) {
          VALUES ('apikey_' || $2, $1, $2, 'k', decode(md5($2) || md5($2), 'hex'), 'h', now())",
     ];
     exec(pg, rows[0], &org, &ws).await.unwrap();
+    let hooks = [
+        "INSERT INTO webhook_endpoints (endpoint_id, org_id, url) VALUES ('whep_' || $2, $1, 'https://h.example.com')",
+        "INSERT INTO webhook_endpoint_secrets (secret_id, endpoint_id, key_id, salt, sealed_value)
+         VALUES ('whsk_' || $2, 'whep_' || $2, 'k1', decode(md5($1) || md5($1), 'hex'), decode(md5($2) || md5($2), 'hex'))",
+        "INSERT INTO webhook_deliveries (webhook_id, endpoint_key, endpoint_url, body, next_attempt_at)
+         VALUES ('whe_' || $2, 'whep_' || $2, 'https://h.example.com', json_build_object('org', $1::text)::text, now())",
+    ];
+    for sql in hooks {
+        exec(pg, sql, &org, &ws).await.unwrap();
+    }
     exec(pg, rows[1], &org, &keyed).await.unwrap();
     let in_workspace = [
         "INSERT INTO credentials (workspace_id, vault_id, credential_id, display_name, has_secret, created_at, doc)
@@ -200,7 +226,12 @@ async fn a_delete_removes_the_organization_and_everything_it_owns() {
             ("files", 1),
             ("skill_versions", 1),
             ("memory_versions", 2),
-            ("agents", 1)
+            ("agents", 1),
+            ("webhook_deliveries", 1),
+            ("webhook_endpoint_secrets", 1),
+            ("webhook_endpoints", 1),
+            ("api_keys", 1),
+            ("workspaces", 1)
         ]
     );
 
@@ -210,7 +241,7 @@ async fn a_delete_removes_the_organization_and_everything_it_owns() {
         let sql = format!("SELECT count(*) AS n FROM {table} WHERE workspace_id IN ($1, '{keyed}')");
         assert_eq!(count(&pg, &sql, &ws).await, 0, "{table}");
     }
-    for table in ["organizations", "workspaces", "api_keys"] {
+    for table in ["organizations", "workspaces", "api_keys", "webhook_endpoints"] {
         let sql = format!("SELECT count(*) AS n FROM {table} WHERE org_id = $1");
         assert_eq!(count(&pg, &sql, org.as_str()).await, 0, "{table}");
     }

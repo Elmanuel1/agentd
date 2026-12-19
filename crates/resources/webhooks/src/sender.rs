@@ -6,10 +6,11 @@
 //! least once; a replica that stops during the retries leaves the row with
 //! neither `delivered_at` nor `dropped_at`.
 //!
-//! Each attempt goes to the endpoint's configured URL, never the copy on the
-//! row, through the same [`Guard`] as MCP calls: an endpoint that resolves to
-//! an internal address is refused before any byte is sent, and a redirect is
-//! never followed.
+//! Each attempt goes to the endpoint's URL as the [`EndpointCache`] holds it,
+//! never the copy on the row, signed once with each of its secrets, through
+//! the same [`Guard`] as MCP calls: an endpoint that resolves to an internal
+//! address is refused before any byte is sent, and a redirect is never
+//! followed.
 
 use shared::ports::BoxFuture;
 use std::future::Future;
@@ -21,9 +22,8 @@ use shared::net::{Caller, Guard, Path};
 use shared::ports::changes::{Change, ChangeOp, NativeChangeHandler, Source};
 use shared::{BackendError, Timestamp};
 
-use super::endpoints::{Endpoint, Webhooks};
-use super::event::organization_of;
-use super::sign::sign;
+use super::endpoints::{Endpoint, EndpointCache};
+use super::sign::signatures;
 
 /// The attempts a delivery gets.
 const ATTEMPTS: i64 = 3;
@@ -91,7 +91,7 @@ impl<T: NativeDeliveryMarks> DeliveryMarks for T {
 #[derive(Clone)]
 pub struct WebhookSender {
     guard: Guard,
-    webhooks: Arc<Webhooks>,
+    endpoints: Arc<EndpointCache>,
     marks: Arc<dyn DeliveryMarks>,
     spacing: Duration,
     retrying: Arc<tokio::sync::Semaphore>,
@@ -104,15 +104,15 @@ impl std::fmt::Debug for WebhookSender {
 }
 
 impl WebhookSender {
-    /// A sender to `webhooks`' endpoints through `guard`, recording each end
-    /// in `marks`, attempts `spacing` apart (live: about 31 s).
+    /// A sender to `endpoints` through `guard`, recording each end in
+    /// `marks`, attempts `spacing` apart (live: about 31 s).
     pub fn new(
-        webhooks: Arc<Webhooks>,
+        endpoints: Arc<EndpointCache>,
         marks: Arc<dyn DeliveryMarks>,
         guard: Guard,
         spacing: Duration,
     ) -> Self {
-        Self { guard, webhooks, marks, spacing, retrying: Arc::new(tokio::sync::Semaphore::new(RETRYING)) }
+        Self { guard, endpoints, marks, spacing, retrying: Arc::new(tokio::sync::Semaphore::new(RETRYING)) }
     }
 
     /// One attempt to `endpoint`, its lookup and its request within one
@@ -152,7 +152,7 @@ impl WebhookSender {
             .header("content-type", "application/json")
             .header("webhook-id", id)
             .header("webhook-timestamp", ts.to_string())
-            .header("webhook-signature", sign(&endpoint.secret, id, ts, body))
+            .header("webhook-signature", signatures(&endpoint.secrets, id, ts, body))
             .body(body.to_owned())
             .send()
             .await;
@@ -166,21 +166,21 @@ impl NativeChangeHandler for WebhookSender {
     }
 
     /// A new row is sent; its own marks (updates) are not changes to send.
-    /// An endpoint no longer configured, or now configured for another
-    /// organization than the event's, drops the delivery.
+    /// An endpoint deleted or disabled since drops the delivery. An endpoint
+    /// never changes organization, so the row's endpoint is still the event's
+    /// organization's. A store that does not answer leaves the row to the
+    /// feed's retry.
     async fn handle(&self, change: &Change) -> Result<(), BackendError> {
         let Some(row) = change.after.as_ref().filter(|_| change.op == ChangeOp::Insert) else {
             return Ok(());
         };
         let field = |k: &str| row.get(k).and_then(Value::as_str).unwrap_or_default();
         let (id, key, body) = (field("webhook_id"), field("endpoint_key"), field("body"));
-        let Some(endpoint) = self.webhooks.endpoint(key).cloned() else {
+        let found = self.endpoints.endpoint(key).await.map_err(BackendError::new)?;
+        let Some(endpoint) = found else {
+            tracing::info!(webhook_id = %id, endpoint = %key, "webhooks: the endpoint is gone or disabled; dropped");
             return self.marks.dropped(id, key, 0).await;
         };
-        if organization_of(body) != Some(endpoint.organization_id.as_str()) {
-            tracing::warn!(webhook_id = %id, endpoint = %key, "webhooks: the endpoint now belongs to another organization; dropped");
-            return self.marks.dropped(id, key, 0).await;
-        }
         if self.attempt(id, &endpoint, body).await {
             return self.marks.delivered(id, key, 1).await;
         }
