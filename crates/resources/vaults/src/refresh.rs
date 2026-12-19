@@ -7,7 +7,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use shared::Timestamp;
-use shared::net::Guard;
+use shared::net::{Caller, Guard};
 
 use crate::types::{OauthRefreshInput, SecretString, TokenEndpointAuthInput};
 
@@ -79,9 +79,9 @@ struct TokenBody {
 /// Ask `refresh`'s token endpoint for a new access token, as live does: the
 /// refresh token and client id in a form body, the client secret as the
 /// stored method sends it, and no scope.
-pub async fn request_token(guard: &Guard, refresh: &OauthRefreshInput) -> Refreshed {
+pub async fn request_token(guard: &Guard, refresh: &OauthRefreshInput, caller: &Caller) -> Refreshed {
     let Ok(url) = refresh.token_endpoint.parse::<reqwest::Url>() else { return Refreshed::Failed(None) };
-    let Ok(client) = guard.client(&url, TOKEN_TIMEOUT).await else { return Refreshed::Failed(None) };
+    let Ok(client) = guard.client(&url, TOKEN_TIMEOUT, caller).await else { return Refreshed::Failed(None) };
     let mut form = vec![("grant_type", "refresh_token"), ("refresh_token", refresh.refresh_token.expose())];
     if let Some(id) = &refresh.client_id {
         form.push(("client_id", id));

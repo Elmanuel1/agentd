@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
-use shared::net::Guard;
+use shared::net::{Caller, Guard, Path};
 use shared::ports::changes::{Change, ChangeOp, NativeChangeHandler, Source};
 use shared::{BackendError, Timestamp};
 
@@ -121,7 +121,14 @@ impl WebhookSender {
             tracing::warn!(webhook_id = %id, endpoint = %endpoint.key, "webhooks: the endpoint URL does not parse");
             return false;
         };
-        let http = match self.guard.client(&url, TIMEOUT).await {
+        let caller = Caller {
+            path: Path::Webhook,
+            organization: endpoint.organization_id.clone(),
+            workspace: String::new(),
+            resource: format!("webhook endpoint {}", endpoint.key),
+            api_key: None,
+        };
+        let http = match self.guard.client(&url, TIMEOUT, &caller).await {
             Ok(http) => http,
             Err(e) => {
                 tracing::warn!(webhook_id = %id, endpoint = %endpoint.key, error = %e, "webhooks: the endpoint was refused");

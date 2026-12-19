@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::json;
-use shared::net::Guard;
+use shared::net::{Caller, Guard};
 use vaults::refresh::HttpResponse;
 use vaults::validate::{McpProbe, Probed};
 
@@ -27,9 +27,11 @@ impl Probe {
 
 #[async_trait]
 impl McpProbe for Probe {
-    async fn initialize(&self, url: &str, bearer: &str) -> Probed {
+    async fn initialize(&self, url: &str, bearer: &str, caller: &Caller) -> Probed {
         let Ok(url) = url.parse::<reqwest::Url>() else { return Probed::Failed(None) };
-        let Ok(client) = self.guard.client(&url, self.timeout).await else { return Probed::Failed(None) };
+        let Ok(client) = self.guard.client(&url, self.timeout, caller).await else {
+            return Probed::Failed(None);
+        };
         let body =
             json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": initialize_params("mcp")});
         let sent = client

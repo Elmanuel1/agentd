@@ -50,6 +50,8 @@ pub enum CallOutcome {
 struct Server {
     name: String,
     url: String,
+    /// Who a connection to it is for, named if the guard refuses it.
+    caller: shared::net::Caller,
     allowed: bool,
     credential: Option<Credential>,
     stored: Option<McpConnection>,

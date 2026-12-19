@@ -3848,6 +3848,7 @@ dependencies = [
  "futures",
  "hex",
  "hmac",
+ "opentelemetry",
  "rand 0.10.4",
  "reqwest",
  "secrecy",
@@ -3858,6 +3859,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "tracing-subscriber",
  "zeroize",
 ]
 
