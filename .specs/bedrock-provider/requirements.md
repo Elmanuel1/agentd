@@ -79,7 +79,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 |---|---|
 | BR-30 | The Bedrock client shall send an Anthropic model the Anthropic provider's request body, built for the id's Anthropic part, without `model` and `metadata`, with `anthropic_version: "bedrock-2023-05-31"`. |
 | BR-31 | When a call to an Anthropic model compacts or carries a compaction block, the Bedrock client shall send `anthropic_beta: ["compact-2026-09-04"]` in the body. |
-| BR-32 | When a thread on a Bedrock Anthropic model that supports compaction on Bedrock (Fable 5.1, Fable 5, Mythos 5.1, Mythos 5, Opus 5.5, Opus 5, Opus 4.8, Opus 4.7, Sonnet 5.5, Sonnet 5 and Haiku 5.5) compacts, the loop shall use the provider compaction. |
+| BR-32 | When a thread on a Bedrock Anthropic model other than Opus 4.5, Sonnet 4.5 and Haiku 4.5 compacts, the loop shall use the provider compaction. |
 | BR-33 | When a thread on any other Bedrock model compacts, the loop shall use the handoff prompt. |
 | BR-34 | The Bedrock client shall read an InvokeModel response as the Anthropic provider reads one: content blocks, stop reason and usage, cache tokens included. |
 

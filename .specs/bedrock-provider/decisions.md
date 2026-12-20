@@ -61,7 +61,7 @@ names who decided and when.
 | # | Decision | Source |
 |---|---|---|
 | D23 | Bedrock statuses map through `ModelError::from_status` unchanged: 408, 409, 429 and 5xx retry with backoff (honouring `retry-after`); 400, 403, 404 and 424 fail at once. A credential lookup failure is retryable. Both APIs share one error set. | Design, 2026-12-20 (dependencies A15, A16, F13) |
-| D24 | The provider's name is `bedrock` in the account-wide budget (`AGENTD_MODEL_RPM`, `AGENTD_MODEL_ITPM`) and the `provider` metric label. `Provider::of` reads it from the id. The one call site that changes is `engine/src/worker/compact.rs:114`, which uses the provider compaction for the Anthropic API or a Bedrock Anthropic model that supports it on Bedrock (Fable 5.1, Fable 5, Mythos 5.1, Mythos 5, Opus 5.5, Opus 5, Opus 4.8, Opus 4.7, Sonnet 5.5, Sonnet 5 and Haiku 5.5), and the handoff prompt for every other Bedrock model (Fable 5.2, Opus 4.6, Sonnet 4.6 and the 4.5 models among Anthropic's). Bedrock has no models API to ask, so the list is built in. | Design, 2026-12-20 (dependencies A17, A18, A3b); CodeRabbit review on PR 138 |
+| D24 | The provider's name is `bedrock` in the account-wide budget (`AGENTD_MODEL_RPM`, `AGENTD_MODEL_ITPM`) and the `provider` metric label. `Provider::of` reads it from the id. The one call site that changes is `engine/src/worker/compact.rs:114`, which uses the provider compaction for the Anthropic API or a Bedrock Anthropic model other than Opus 4.5, Sonnet 4.5 and Haiku 4.5, which have no compaction, and the handoff prompt for those three and every other vendor's model. Bedrock has no models API to ask, so the three are built in. | Design, 2026-12-20 (dependencies A17, A18, A3b); CodeRabbit review on PR 138 |
 
 ## Deployment
 
