@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use ::organizations::registry::OrganizationsStore;
-use diesel::sql_types::{BigInt, Text};
+use diesel::sql_types::{BigInt, Integer, Text};
 use diesel_async::{AsyncConnection, AsyncPgConnection, RunQueryDsl};
 use shared::{OrgId, Timestamp};
 use store_postgres::{PgBackend, PgOrganizationsStore};
@@ -18,6 +18,12 @@ fn url() -> Option<String> {
 
 async fn run(conn: &mut AsyncPgConnection, sql: &str, a: &str) -> Result<usize, diesel::result::Error> {
     diesel::sql_query(sql).bind::<Text, _>(a).execute(conn).await
+}
+
+#[derive(diesel::QueryableByName)]
+struct Pid {
+    #[diesel(sql_type = Integer)]
+    pid: i32,
 }
 
 #[derive(diesel::QueryableByName)]
@@ -53,11 +59,28 @@ async fn a_credential_write_adding_a_delivery_does_not_deadlock_with_its_organiz
     )
     .await
     .unwrap();
+    let archive_pid: Pid =
+        diesel::sql_query("SELECT pg_backend_pid() AS pid").get_result(&mut archive).await.unwrap();
     let store = PgOrganizationsStore::new(pg.clone());
     let id = OrgId::new(&org);
     let delete = tokio::spawn(async move { store.delete(&id).await });
-    // Let the delete reach the credential the archive holds.
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // The delete reaches the credential the archive holds and waits on it.
+    let mut blocked = 0;
+    for _ in 0..200 {
+        let waiting: Count = diesel::sql_query(
+            "SELECT count(*) AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+        )
+        .bind::<Integer, _>(archive_pid.pid)
+        .get_result(&mut setup)
+        .await
+        .unwrap();
+        blocked = waiting.n;
+        if blocked > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(blocked, 1, "the organization's delete waits on the archive's credential");
     let delivered = run(
         &mut archive,
         "INSERT INTO webhook_deliveries (webhook_id, endpoint_key, endpoint_url, body, next_attempt_at)
