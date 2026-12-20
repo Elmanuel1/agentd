@@ -234,8 +234,6 @@ struct Tune {
     guard: shared::net::Guard,
     /// Its compaction settings.
     compaction: engine::turn::compact::Compaction,
-    /// The webhooks its commits and vault writes send.
-    hooks: Option<Arc<webhooks::Webhooks>>,
     /// How long its MCP requests may take, when not the loop's.
     mcp_timeout: Option<Duration>,
     /// Its claims' lease.
@@ -256,7 +254,6 @@ impl Default for Tune {
             sessions: None,
             guard: shared::net::Guard::default(),
             compaction: engine::turn::compact::Compaction::default(),
-            hooks: None,
             mcp_timeout: None,
             lease: Duration::from_secs(60),
             queue: None,
@@ -317,7 +314,6 @@ async fn worker(rig: &Rig, model: Arc<Scripted>, tune: Tune) -> (Router, Worker)
         sessions,
         guard,
         compaction,
-        hooks,
         mcp_timeout,
         lease,
         queue,
@@ -333,8 +329,7 @@ async fn worker(rig: &Rig, model: Arc<Scripted>, tune: Tune) -> (Router, Worker)
     }
     let signals: Arc<dyn Signals> = Arc::new(LocalSignals::default());
     let app = rig.replica(&rig.stores, Streaming { signals: signals.clone(), ..Streaming::default() });
-    let hooks = hooks.unwrap_or_default();
-    let mut mcp = api::agent_loop::mcp(&rig.stores, guard, &hooks);
+    let mut mcp = api::agent_loop::mcp(&rig.stores, guard);
     mcp.timeout = mcp_timeout.unwrap_or(mcp.timeout);
     let stores = LoopStores {
         steps: queue.unwrap_or_else(|| rig.stores.steps.clone()),
@@ -347,7 +342,6 @@ async fn worker(rig: &Rig, model: Arc<Scripted>, tune: Tune) -> (Router, Worker)
             rig.stores.skill_versions.clone(),
         )),
         mcp,
-        webhooks: hooks,
     };
     let retry = Retry { attempts: 3, first: Duration::from_millis(10), deadline: Duration::from_secs(20) };
     let models = Models {
@@ -906,10 +900,16 @@ async fn a_file_rubric_reaches_the_grader_and_a_grader_with_no_verdict_fails_the
     assert!(rubric(&asked[1]), "the grader reads the rubric");
 }
 
-/// One endpoint for the rig's organization.
-fn hooks(rig: &Rig) -> Arc<webhooks::Webhooks> {
-    let json = json!([{"id": "e1", "organization_id": rig.org, "url": "https://hooks.agentd.test/in", "secret": "whsec_c2VjcmV0"}]);
-    Arc::new(webhooks::Webhooks::parse(&json.to_string()).unwrap())
+/// One enabled endpoint for the rig's organization, so its commits and vault writes queue deliveries.
+async fn hooks(rig: &Rig) {
+    let pg = db().await;
+    let mut conn = pg.diesel.get().await.unwrap();
+    let q = diesel::sql_query(
+        "INSERT INTO webhook_endpoints (endpoint_id, org_id, url) VALUES ('whep_' || $1, $1, 'https://hooks.agentd.test/in') \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind::<diesel::sql_types::Text, _>(&rig.org);
+    diesel_async::RunQueryDsl::execute(q, &mut *conn).await.unwrap();
 }
 
 /// The `data.type` of each delivery about `id`, oldest first.
@@ -935,7 +935,8 @@ async fn each_status_change_of_a_turn_sends_its_webhook_in_its_commit() {
     // H-1: running, then idle; an interrupt of an idle session sends none.
     let Some(rig) = Rig::new().await else { return };
     let model = Scripted::new(vec![Say::Text("hi")]);
-    let (app, _worker) = worker(&rig, model, Tune { hooks: Some(hooks(&rig)), ..Tune::default() }).await;
+    hooks(&rig).await;
+    let (app, _worker) = worker(&rig, model, Tune::default()).await;
     let env = rig.environment("cloud").await;
     let s = session(&app, &env, json!([])).await;
     send(&app, &s, message("hello")).await;

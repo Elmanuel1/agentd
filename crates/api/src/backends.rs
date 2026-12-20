@@ -64,8 +64,6 @@ pub struct Backends {
     pub role: Role,
     /// Where agentd itself may connect for a tenant: MCP servers, token endpoints.
     pub guard: shared::net::Guard,
-    /// Each organization's webhook endpoints.
-    pub webhooks: Arc<webhooks::Webhooks>,
 }
 
 /// The deployment's own keys, from its configuration.
@@ -145,7 +143,6 @@ impl Backends {
         let (stores, load, keys, fires, sources) = match &config.store {
             store @ StoreConfig::Postgres { .. } => {
                 let retention = config.streams.retention.filter(|_| role.serves_api());
-                let hooks = config.webhooks.clone();
                 let outside = postgres::Outside { blobs, secrets };
                 let pg = postgres::connect(store, retention, &metrics, outside).await?;
                 let queue = PgFireClaims::new(pg.backend.clone());
@@ -155,9 +152,16 @@ impl Backends {
                 let registry = FireRegistry::new(Arc::new(queue.clone()));
                 let fires = Arc::new(registry.counting_enqueued(move |n| delivered.enqueued(n)));
                 let sink = scheduler::Sink::connect(&config.scheduler, &pg.backend).await?;
-                let feed =
-                    feed::start(streams, &valkey, &pg.backend, sink.port(), hooks, live.clone(), &meter)
-                        .await?;
+                let feed = feed::start(
+                    streams,
+                    &valkey,
+                    &pg.backend,
+                    sink.port(),
+                    &config.webhooks,
+                    live.clone(),
+                    &meter,
+                )
+                .await?;
                 let keys = ApiKeysService::new(pg.stores.api_keys.clone(), peppers.clone());
                 let keys: Arc<dyn KeySource> = Arc::new(Observed::new(Arc::new(keys), metrics.clone()));
                 (pg.stores, pg.load, keys, fires, FireSources::new(sink, feed, queue, scheduling))
@@ -190,7 +194,6 @@ impl Backends {
             load,
             role,
             guard: shared::net::Guard::default(),
-            webhooks: config.webhooks.clone(),
         })
     }
 }

@@ -11,7 +11,8 @@ use super::{Say, Scripted, Tune, events_until, hooks, types, webhooks_about, wor
 async fn a_session_created_with_events_is_running_and_its_first_turn_starts_the_run() {
     let Some(rig) = Rig::new().await else { return };
     let model = Scripted::new(vec![Say::Text("ok")]);
-    let (app, _worker) = worker(&rig, model, Tune { hooks: Some(hooks(&rig)), ..Tune::default() }).await;
+    hooks(&rig).await;
+    let (app, _worker) = worker(&rig, model, Tune::default()).await;
     let env = rig.environment("cloud").await;
     let agent = json!({"name": format!("created-{}", stamp()), "model": "claude-haiku-4-5"});
     let (st, agent) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(agent))).await;

@@ -1,6 +1,11 @@
 //! Where agentd itself may connect on a tenant's behalf (an MCP server, an
 //! OAuth token endpoint): public addresses only, pinned at lookup so a second
 //! resolution cannot swap in an internal one, with redirects never followed.
+//! A refusal sends the signal [`refused`] describes.
+
+mod refused;
+
+pub use refused::{Caller, Path};
 
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
@@ -56,9 +61,21 @@ impl Guard {
 
     /// A client for `url` alone: its host pinned to the addresses just
     /// checked, no redirects, `timeout` per request, sending live's
-    /// `user-agent: Claude-User`.
-    pub async fn client(&self, url: &reqwest::Url, timeout: Duration) -> Result<reqwest::Client, NetError> {
-        let (host, addrs) = self.resolve(url).await?;
+    /// `user-agent: Claude-User`. An internal address is refused and
+    /// signalled, naming `caller`.
+    pub async fn client(
+        &self,
+        url: &reqwest::Url,
+        timeout: Duration,
+        caller: &Caller,
+    ) -> Result<reqwest::Client, NetError> {
+        let (host, addrs) = match self.resolve(url).await {
+            Err(NetError::Internal(ip)) => {
+                refused::record(caller, url.host_str().unwrap_or_default(), &ip);
+                return Err(NetError::Internal(ip));
+            }
+            resolved => resolved?,
+        };
         reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .resolve_to_addrs(&host, &addrs)
@@ -178,5 +195,47 @@ mod tests {
         assert!(allowed.resolve(&other).await.is_err());
         let metadata: reqwest::Url = "http://169.254.169.254/latest".parse().unwrap();
         assert!(matches!(allowed.resolve(&metadata).await, Err(NetError::Internal(_))));
+    }
+
+    #[tokio::test]
+    async fn a_refused_client_names_its_caller_in_a_warning() {
+        use std::sync::{Arc, Mutex};
+        #[derive(Clone, Default)]
+        struct Lines(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Lines {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let lines = Lines::default();
+        let writer = lines.clone();
+        let subscriber =
+            tracing_subscriber::fmt().with_writer(move || writer.clone()).with_ansi(false).finish();
+        let _on = tracing::subscriber::set_default(subscriber);
+        let caller = Caller {
+            path: Path::McpValidate,
+            organization: "org_1".into(),
+            workspace: "wrkspc_1".into(),
+            resource: "credential vcrd_1 in vault vlt_1".into(),
+            api_key: Some("apikey_1".into()),
+        };
+        let url: reqwest::Url = "http://127.0.0.1:9/mcp".parse().unwrap();
+        let refused = Guard::default().client(&url, Duration::from_secs(1), &caller).await;
+        assert_eq!(refused.err(), Some(NetError::Internal("127.0.0.1".into())));
+        let logged = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
+        for part in [
+            "WARN",
+            "net: refused an internal address",
+            "path=\"mcp_validate\"",
+            "organization=org_1",
+            "api_key=\"apikey_1\"",
+            "ip=\"127.0.0.1\"",
+        ] {
+            assert!(logged.contains(part), "{part} in {logged}");
+        }
     }
 }

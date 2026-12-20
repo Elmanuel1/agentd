@@ -69,8 +69,9 @@ impl PgBackend {
     ) -> Result<Self, PgError> {
         let target = Arc::new(Target::parse(database_url, password)?);
         let mut config = manager_config();
+        let pooled = target.clone();
         config.custom_setup = Box::new(move |_| {
-            let target = target.clone();
+            let target = pooled.clone();
             let observe = observe.clone();
             Box::pin(async move {
                 let mut conn = target.establish().await.inspect_err(|e| {
@@ -84,12 +85,13 @@ impl PgBackend {
                 Ok(conn)
             })
         });
-        Self::pool(AsyncDieselConnectionManager::new_with_config(database_url, config), settings)
+        Self::pool(AsyncDieselConnectionManager::new_with_config(database_url, config), settings, target)
     }
 
     fn pool(
         manager: AsyncDieselConnectionManager<AsyncPgConnection>,
         settings: PoolSettings,
+        target: Arc<Target>,
     ) -> Result<Self, PgError> {
         let inner = DieselPool::builder(manager)
             .max_size(settings.max_size)
@@ -101,7 +103,7 @@ impl PgBackend {
             .runtime(deadpool::Runtime::Tokio1)
             .build()
             .map_err(|e| PgError::Connect(e.to_string()))?;
-        Ok(Self { diesel: DieselPgPool::new(inner, settings.wait) })
+        Ok(Self { diesel: DieselPgPool::new(inner, settings.wait), target })
     }
 }
 

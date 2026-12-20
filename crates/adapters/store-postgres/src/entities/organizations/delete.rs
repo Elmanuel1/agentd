@@ -1,6 +1,7 @@
-//! An organization delete, in one transaction: its workspace-scoped rows explicitly, a schedule
-//! delete in the outbox for each deployment not archived, then the organization row, whose foreign
-//! keys cascade to its org-scoped rows.
+//! An organization delete, in one transaction: its workspace-scoped rows, a schedule delete in the
+//! outbox for each deployment not archived, its org-scoped rows, then the organization row. No
+//! foreign key cascades, so each table is emptied by a statement here, every row before the rows it
+//! names.
 
 use ::organizations::registry::{Removed, StoreError};
 use diesel::QueryableByName;
@@ -83,7 +84,16 @@ pub(super) async fn organization(conn: &mut AsyncPgConnection, org: &OrgId) -> R
         .into_iter()
         .map(|r| r.a)
         .collect();
-        let removed = rows(c, workspaces).await?;
+        let mut removed = rows(c, workspaces).await?;
+        // The endpoints' row locks hold off a secret or delivery written for one of them (each locks or
+        // key-shares its endpoint) until the delete commits, as an endpoint's own delete does. They are taken
+        // after the workspace rows: a credential's archive locks its row and then key-shares the endpoint for
+        // its delivery, so locking the endpoints first would deadlock with it.
+        diesel::sql_query("SELECT endpoint_id FROM webhook_endpoints WHERE org_id = $1 FOR UPDATE")
+            .bind::<Text, _>(org.as_str())
+            .execute(c)
+            .await?;
+        removed.rows.extend(org_scoped(c, org).await?);
         diesel::sql_query("DELETE FROM organizations WHERE org_id = $1")
             .bind::<Text, _>(org.as_str())
             .execute(c)
@@ -175,6 +185,40 @@ async fn rows(c: &mut AsyncPgConnection, workspaces: Vec<String>) -> Result<Remo
         .map(|r| FireTarget::new(dreams::fire::KIND, r.a))
         .collect();
     Ok(Removed { workspaces, rows: counts, secrets, blobs, dreams })
+}
+
+/// The org-scoped tables, each emptied of the organization's rows before the table its rows name.
+const ORG_SCOPED: [(&str, &str); 9] = [
+    (
+        "webhook_deliveries",
+        "DELETE FROM webhook_deliveries WHERE endpoint_key IN
+         (SELECT endpoint_id FROM webhook_endpoints WHERE org_id = $1)",
+    ),
+    (
+        "webhook_endpoint_secrets",
+        "DELETE FROM webhook_endpoint_secrets WHERE endpoint_id IN
+         (SELECT endpoint_id FROM webhook_endpoints WHERE org_id = $1)",
+    ),
+    ("webhook_endpoints", "DELETE FROM webhook_endpoints WHERE org_id = $1"),
+    ("work_items", "DELETE FROM work_items WHERE org_id = $1"),
+    ("environment_keys", "DELETE FROM environment_keys WHERE org_id = $1"),
+    ("api_keys", "DELETE FROM api_keys WHERE org_id = $1"),
+    ("admin_keys", "DELETE FROM admin_keys WHERE org_id = $1"),
+    ("environments", "DELETE FROM environments WHERE org_id = $1"),
+    ("workspaces", "DELETE FROM workspaces WHERE org_id = $1"),
+];
+
+/// Delete `org`'s org-scoped rows.
+async fn org_scoped(
+    c: &mut AsyncPgConnection,
+    org: &OrgId,
+) -> Result<Vec<(&'static str, u64)>, diesel::result::Error> {
+    let mut counts = Vec::with_capacity(ORG_SCOPED.len());
+    for (table, sql) in ORG_SCOPED {
+        let n = diesel::sql_query(sql).bind::<Text, _>(org.as_str()).execute(c).await?;
+        counts.push((table, u64::try_from(n).unwrap_or(u64::MAX)));
+    }
+    Ok(counts)
 }
 
 async fn in_workspaces<T: QueryableByName<diesel::pg::Pg> + Send + 'static>(

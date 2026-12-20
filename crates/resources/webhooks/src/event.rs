@@ -71,17 +71,22 @@ impl EventKind {
     }
 }
 
-/// One delivery: an event to one endpoint.
+/// An event to deliver: written in the commit of the change it reports, as one `webhook_deliveries` row for each
+/// enabled endpoint its organization has then.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Delivery {
     /// The event's `whe_` id, sent as `webhook-id` on every attempt.
     pub webhook_id: String,
-    /// The endpoint's key.
-    pub endpoint_key: String,
-    /// Where it goes.
-    pub endpoint_url: String,
+    /// The organization whose endpoints receive it.
+    pub organization_id: String,
     /// The exact bytes every attempt signs and sends.
     pub body: String,
+}
+
+/// The event of `kind` about `id` in `org`'s `workspace`.
+pub fn event(org: &str, workspace: &str, kind: EventKind, id: &str) -> Delivery {
+    let (webhook_id, body) = body(org, workspace, &kind, id);
+    Delivery { webhook_id, organization_id: org.to_owned(), body }
 }
 
 #[derive(Serialize)]
@@ -105,7 +110,7 @@ struct Data<'a> {
 }
 
 /// A new event's id and body.
-pub(super) fn body(org: &str, workspace: &str, kind: &EventKind, id: &str) -> (String, String) {
+fn body(org: &str, workspace: &str, kind: &EventKind, id: &str) -> (String, String) {
     let mut raw = [0u8; 16];
     rand::rng().fill_bytes(&mut raw);
     let webhook_id = format!("whe_{}", hex::encode(raw));
@@ -146,5 +151,7 @@ mod tests {
             serde_json::json!({"type": "vault_credential.archived", "id": "vcrd_1", "organization_id": "org_1",
                 "workspace_id": "wrkspc_1", "vault_id": "vlt_1"})
         );
+        let event = event("org_1", "wrkspc_1", EventKind::SessionIdled, "sesn_1");
+        assert_eq!(event.organization_id, "org_1");
     }
 }

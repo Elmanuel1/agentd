@@ -79,18 +79,15 @@ impl Loop {
         how: Landing,
         wake: &[ThreadId],
     ) -> Result<bool, BackendError> {
-        let hooks = &self.stores.webhooks;
         let (ws, id) = (claim.workspace.clone(), claim.session.clone());
-        let deliveries: Option<Box<StatusDeliveries<'_>>> = (!hooks.is_empty()).then(|| {
-            Box::new(move |org: &str, status: SessionStatus| {
-                let kind = match status {
-                    SessionStatus::Running => EventKind::SessionRunStarted,
-                    SessionStatus::Idle => EventKind::SessionIdled,
-                    SessionStatus::Terminated => EventKind::SessionTerminated,
-                    SessionStatus::Rescheduling => return Vec::new(),
-                };
-                hooks.deliveries(org, ws.as_str(), kind, id.as_str())
-            }) as Box<StatusDeliveries<'_>>
+        let deliveries: Box<StatusDeliveries<'_>> = Box::new(move |org: &str, status: SessionStatus| {
+            let kind = match status {
+                SessionStatus::Running => EventKind::SessionRunStarted,
+                SessionStatus::Idle => EventKind::SessionIdled,
+                SessionStatus::Terminated => EventKind::SessionTerminated,
+                SessionStatus::Rescheduling => return Vec::new(),
+            };
+            vec![webhooks::event(org, ws.as_str(), kind, id.as_str())]
         });
         let w = StepWrite {
             read: &b.read,
@@ -98,7 +95,7 @@ impl Loop {
             events: &b.events,
             engine: &b.engine,
             session: change,
-            deliveries: deliveries.as_deref(),
+            deliveries: Some(&*deliveries),
             wake,
         };
         crate::metrics::appended(&b.events);

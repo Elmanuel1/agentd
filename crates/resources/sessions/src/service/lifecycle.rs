@@ -174,8 +174,7 @@ impl SessionsService {
             s.status = SessionStatus::Terminated;
             s.updated_at = Timestamp::now();
             let kind = webhooks::EventKind::SessionTerminated;
-            let deliveries =
-                self.webhooks.deliveries(ctx.org.as_str(), ctx.workspace.as_str(), kind, s.id.as_str());
+            let deliveries = [webhooks::event(ctx.org.as_str(), ctx.workspace.as_str(), kind, s.id.as_str())];
             self.store.replace(&ctx.workspace, &read, s.clone(), &deliveries).await.map_err(map_store)?;
         }
         Ok(s)

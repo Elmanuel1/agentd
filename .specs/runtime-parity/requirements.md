@@ -247,7 +247,7 @@ Decision D29; evidence B15 to B17, B23.
 | H-2 | The API shall sign deliveries with Standard Webhooks and send `user-agent: Claude-Platform`. |
 | H-3 | If a delivery is not answered 2xx, then the API shall retry it twice about 31 s apart, re-signed, then drop it. |
 | H-4 | The API shall keep each delivery in Postgres from the commit of the change it reports, and the change feed shall hand each new delivery row to a sender, including a sender started after the row was written. |
-| H-7 | The API shall read each organization's webhook endpoints, their signing secrets included, from `AGENTD_WEBHOOK_ENDPOINTS` (D49). |
+| H-7 | The API shall read each organization's webhook endpoints and their signing secrets from Postgres, where only `agentd webhook-endpoints` writes them, and shall sign each delivery with every secret of its endpoint (D49). |
 
 ## 10. Environment-variable credentials and conformance
 
@@ -337,7 +337,7 @@ The Fargate launcher's fleet (D33):
 | Envelope encryption for per-tenant secrets at scale | AWS KMS data keys (Q2) | The scale-up path behind `SecretStore`, with its trigger (D30). |
 | A transactional outbox read from the WAL | Debezium's outbox pattern; Standard Webhooks, Svix and Stripe for deliveries | Followed for schedule changes and webhook deliveries (D50 to D52). Retries depart from Svix's exponential backoff: two retries about 31 s apart, because live does that (H-3). |
 | Durable timers with a misfire policy, and an idempotent fire inbox | Quartz JDBC JobStore; Kubernetes CronJob `startingDeadlineSeconds` | Followed: `schedules` rows are the timer, a fire more than a minute late is skipped, and `fire_claims` runs each fire once (D50). |
-| Configuration and keys from the environment | Twelve-Factor III | Followed for agentd's keys and the webhook endpoints (D49, D59). |
+| Configuration and keys from the environment | Twelve-Factor III | Followed for agentd's keys (D59). Webhook endpoints are data, not configuration: they live in Postgres (D49). |
 | The app exports metrics; alarms belong to the infrastructure | OpenTelemetry vendor-neutral export | Followed (D54). |
 
 Departures from live: one.
@@ -789,8 +789,9 @@ Every table and index of the plan ships here, production-safe, except V12's two 
   passed over"; `pg_fires` "one of many concurrent claims runs the fire and the rest wait", "a claim whose owner
   stopped is taken over until its attempts run out"; `change_feed` "a deployment write leaves the outbox empty", "a
   deployment's schedule changes reach the scheduler through the WAL".
-- **H1.** `crates/resources/webhooks`: endpoints read from `AGENTD_WEBHOOK_ENDPOINTS` (H-7, D49); one multi-row INSERT
-  of deliveries per status change, a session's archive among them (F-6), in its commit; the change feed hands each new `webhook_deliveries` row to the sender, which signs,
+- **H1.** `crates/resources/webhooks`: endpoints and their sealed secrets in Postgres, read by each replica on first use and
+  held 5 minutes, at most 10,000, and let go when a change commits (H-7, D49); one INSERT of deliveries per status change, one row per enabled endpoint of
+  the organization, a session's archive among them (F-6), in its commit; the change feed hands each new `webhook_deliveries` row to the sender, which signs,
   POSTs with a 10 s timeout, runs the row's two retries on a task of its own, and marks the row with 1 `UPDATE
   webhook_deliveries SET delivered_at` or `dropped_at`, `attempt` (H-4). Tests: signature verified with the SDK's
   `client.beta.webhooks.unwrap()`; a 401 receiver sees three attempts with one `webhook-id`; a pending delivery is
@@ -855,8 +856,8 @@ The removals are in PR 7 (D44).
   `driver.py` against agentd built from its branch (role `all`, the official worker polling); the load test runs by
   hand once for a PR that changes the loop, with its numbers on the PR (D55).
 - Every session runs on the loop from its create; no session depends on a harness (D44).
-- Per deployment environment, the settings (`AGENTD_ROLE`, model limits, the keys, `AGENTD_WEBHOOK_ENDPOINTS`, the
-  change feed's brokers) live in its configuration.
+- Per deployment environment, the settings (`AGENTD_ROLE`, model limits, the keys, the change feed's brokers) live
+  in its configuration; its webhook endpoints are made with `agentd webhook-endpoints` as a job.
 - `agentd-worker`'s Cloudflare launcher serves a runtime queue only after Cloudflare has raised the account's vCPU
   capacity (G1) above the expected peak.
 

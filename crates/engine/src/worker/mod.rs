@@ -58,8 +58,6 @@ pub struct Stores {
     pub skills: Arc<skills::SkillsService>,
     /// The agents' MCP servers.
     pub mcp: crate::mcp::Mcp,
-    /// The endpoints a session's status changes are sent to.
-    pub webhooks: Arc<webhooks::Webhooks>,
 }
 
 /// The model a step calls.
