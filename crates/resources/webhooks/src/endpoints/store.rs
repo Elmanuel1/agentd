@@ -11,7 +11,7 @@ use super::types::{Endpoint, WebhookEndpoint};
 /// Store-level errors of endpoints and their secrets.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum StoreError {
-    /// A row with this id exists already.
+    /// A row with this id, or an endpoint of the organization posting to this URL, exists already.
     #[error("{0} already exists")]
     Exists(String),
     /// No row has this id (in this organization).

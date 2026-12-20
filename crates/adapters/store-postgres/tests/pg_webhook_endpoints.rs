@@ -156,6 +156,32 @@ async fn a_delete_removes_the_endpoint_its_secrets_and_its_deliveries_by_name() 
 }
 
 #[tokio::test]
+async fn an_organization_has_one_endpoint_per_url_until_it_is_deleted() {
+    if !enabled() {
+        return;
+    }
+    let pg = backend().await;
+    let store = PgWebhookEndpointsStore::new(pg.clone(), SecretKeys::parse(K1).unwrap());
+    let (endpoint, _) = made(&pg, &store).await;
+    let second = WebhookEndpoint { id: format!("{}_2", endpoint.id), ..endpoint.clone() };
+    let refused = store.create(&second, &NewSecret::generate()).await;
+    assert!(
+        matches!(&refused, Err(StoreError::Exists(named)) if named.contains(&endpoint.id)),
+        "the second endpoint for the URL names the first: {refused:?}"
+    );
+    let ours = "SELECT count(*) AS n FROM webhook_endpoints WHERE org_id = $1";
+    assert_eq!(count(&pg, ours, &endpoint.organization_id).await, 1, "the refused endpoint left no row");
+
+    store.delete(&endpoint.organization_id, &endpoint.id).await.unwrap();
+    store.create(&second, &NewSecret::generate()).await.unwrap();
+    assert_eq!(
+        count(&pg, ours, &endpoint.organization_id).await,
+        1,
+        "after a delete the URL can be added again"
+    );
+}
+
+#[tokio::test]
 async fn a_reseal_moves_every_secret_to_the_first_key_and_names_any_that_does_not_open() {
     if !enabled() {
         return;

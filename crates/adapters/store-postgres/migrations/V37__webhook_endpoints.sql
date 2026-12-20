@@ -16,7 +16,9 @@ create table if not exists webhook_endpoints (
     request_id  text
 );
 alter table webhook_endpoints replica identity full;
-create index if not exists webhook_endpoints_org_idx on webhook_endpoints (org_id);
+-- One endpoint per URL in an organization, so no URL is sent each event twice. It also serves the lookups by
+-- organization.
+create unique index if not exists webhook_endpoints_org_url_idx on webhook_endpoints (org_id, url);
 
 -- Each delivery to an endpoint carries one signature per secret. Each value is AES-256-GCM under a single-use key
 -- derived from a master key (`AGENTD_SECRET_KEYS`) and the row's salt, bound to its endpoint and secret ids, as

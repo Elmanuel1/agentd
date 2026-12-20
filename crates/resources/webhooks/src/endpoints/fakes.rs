@@ -65,8 +65,17 @@ impl Memory {
 
 impl NativeWebhookEndpointsStore for Memory {
     async fn create(&self, endpoint: &WebhookEndpoint, secret: &NewSecret) -> Result<(), StoreError> {
-        if self.endpoints.lock().iter().any(|e| e.id == endpoint.id) {
-            return Err(StoreError::Exists(endpoint.id.clone()));
+        let held = self
+            .endpoints
+            .lock()
+            .iter()
+            .find(|e| {
+                e.id == endpoint.id
+                    || (e.organization_id == endpoint.organization_id && e.url == endpoint.url)
+            })
+            .map(|e| e.id.clone());
+        if let Some(id) = held {
+            return Err(StoreError::Exists(id));
         }
         self.endpoints.lock().push(endpoint.clone());
         self.push(&endpoint.id, secret);

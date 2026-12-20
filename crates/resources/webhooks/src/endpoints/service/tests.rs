@@ -26,6 +26,10 @@ async fn a_created_endpoint_has_a_generated_id_and_one_whsec_secret() {
     assert_eq!(named.id, "hook_1");
     let again = endpoints.create("org_1", "https://hooks.example.com/y", Some("hook_1")).await;
     assert!(matches!(again, Err(EndpointError::Store(StoreError::Exists(_)))));
+    let same_url = endpoints.create("org_1", "https://hooks.example.com/y", None).await;
+    assert!(matches!(same_url, Err(EndpointError::Store(StoreError::Exists(id))) if id == "hook_1"));
+    let other_org = endpoints.create("org_2", "https://hooks.example.com/y", None).await;
+    assert!(other_org.is_ok(), "another organization may post to the same URL");
     let bad = endpoints.create("org_1", "https://hooks.example.com/y", Some("a/b")).await;
     assert!(matches!(bad, Err(EndpointError::InvalidId(_))));
 }

@@ -63,6 +63,12 @@ pub(super) fn backend(why: String) -> StoreError {
 }
 
 #[derive(QueryableByName)]
+struct Id {
+    #[diesel(sql_type = Text)]
+    endpoint_id: String,
+}
+
+#[derive(QueryableByName)]
 struct Row {
     #[diesel(sql_type = Text)]
     endpoint_id: String,
@@ -159,7 +165,7 @@ impl NativeWebhookEndpointsStore for PgWebhookEndpointsStore {
         conn.transaction::<_, diesel::result::Error, _>(async move |c| {
             let inserted = diesel::sql_query(
                 "INSERT INTO webhook_endpoints (endpoint_id, org_id, url, enabled, created_at)
-                 VALUES ($1, $2, $3, $4, $5) ON CONFLICT (endpoint_id) DO NOTHING",
+                 VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
             )
             .bind::<Text, _>(&endpoint.id)
             .bind::<Text, _>(&endpoint.organization_id)
@@ -169,7 +175,18 @@ impl NativeWebhookEndpointsStore for PgWebhookEndpointsStore {
             .execute(c)
             .await?;
             if inserted == 0 {
-                return Ok(Err(StoreError::Exists(format!("webhook endpoint {}", endpoint.id))));
+                // The id is taken, or the organization has an endpoint posting to this URL: name the one that is.
+                let held: Vec<Id> = diesel::sql_query(
+                    "SELECT endpoint_id FROM webhook_endpoints WHERE endpoint_id = $1 OR (org_id = $2 AND url = $3)
+                     ORDER BY endpoint_id = $1 DESC LIMIT 1",
+                )
+                .bind::<Text, _>(&endpoint.id)
+                .bind::<Text, _>(&endpoint.organization_id)
+                .bind::<Text, _>(&endpoint.url)
+                .load(c)
+                .await?;
+                let id = held.into_iter().next().map_or_else(|| endpoint.id.clone(), |h| h.endpoint_id);
+                return Ok(Err(StoreError::Exists(format!("webhook endpoint {id}"))));
             }
             secrets::insert(c, &endpoint.id, &secret.id, &sealed).await?;
             Ok(Ok(()))
