@@ -1,4 +1,4 @@
-//! What the sender reads: an endpoint fetched once, held until it lapses, and at most so many held.
+//! What the sender reads: an endpoint fetched once, held until it lapses or changes, and at most so many held.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -67,6 +67,55 @@ async fn past_its_capacity_the_cache_lets_endpoints_go() {
     }
     cache.held.run_pending_tasks().await;
     assert!(cache.held.entry_count() <= 5, "{} held", cache.held.entry_count());
+}
+
+#[tokio::test]
+async fn a_forgotten_endpoint_is_read_again_on_its_next_use() {
+    let store = Arc::new(Memory::with("a", "org_1", "https://a.example.com/1", &["whsec_c2VjcmV0"]));
+    store.add("b", "org_1", "https://b.example.com/1", &["whsec_c2VjcmV0"]);
+    let cache = EndpointCache::new(store.clone(), HELD);
+    cache.endpoint("a").await.unwrap();
+    cache.endpoint("b").await.unwrap();
+    store.endpoints.lock()[0].url = "https://a.example.com/2".into();
+    store.endpoints.lock()[1].url = "https://b.example.com/2".into();
+
+    cache.forget("a").await;
+    assert_eq!(cache.endpoint("a").await.unwrap().unwrap().url, "https://a.example.com/2");
+    assert_eq!(
+        cache.endpoint("b").await.unwrap().unwrap().url,
+        "https://b.example.com/1",
+        "only a is let go"
+    );
+
+    cache.forget_all();
+    assert_eq!(cache.endpoint("b").await.unwrap().unwrap().url, "https://b.example.com/2");
+    assert_eq!(*store.fetched.lock(), 4);
+}
+
+#[tokio::test]
+async fn a_change_while_the_endpoint_is_read_is_not_lost() {
+    let store = Arc::new(Memory::with("a", "org_1", "https://a.example.com/1", &["whsec_c2VjcmV0"]));
+    let go = Arc::new(tokio::sync::Notify::new());
+    *store.paused.lock() = Some(go.clone());
+    let cache = EndpointCache::new(store.clone(), HELD);
+    let reading = tokio::spawn({
+        let cache = cache.clone();
+        async move { cache.endpoint("a").await }
+    });
+    while *store.fetched.lock() == 0 {
+        tokio::task::yield_now().await;
+    }
+    // The read has the old row; the change commits and is heard before the read answers.
+    store.endpoints.lock()[0].url = "https://a.example.com/2".into();
+    cache.forget("a").await;
+    go.notify_one();
+    assert_eq!(reading.await.unwrap().unwrap().unwrap().url, "https://a.example.com/2");
+    assert_eq!(
+        cache.endpoint("a").await.unwrap().unwrap().url,
+        "https://a.example.com/2",
+        "the new row is held"
+    );
+    assert_eq!(*store.fetched.lock(), 2);
 }
 
 #[test]

@@ -18,6 +18,8 @@ pub(crate) struct Memory {
     pub(crate) fetched: Mutex<usize>,
     /// When set, `sending_one` fails as a store that does not answer.
     pub(crate) down: Mutex<bool>,
+    /// When set, the next `sending_one` reads the endpoint, then waits for this before it answers.
+    pub(crate) paused: Mutex<Option<std::sync::Arc<tokio::sync::Notify>>>,
 }
 
 fn missing(what: &str) -> StoreError {
@@ -115,7 +117,12 @@ impl NativeWebhookEndpointsStore for Memory {
             return Err(StoreError::Backend(shared::BackendError::new(std::io::Error::other("down"))));
         }
         let endpoints = self.endpoints.lock().clone();
-        Ok(endpoints.iter().find(|e| e.id == id && e.enabled).map(|e| self.opened(e)))
+        let found = endpoints.iter().find(|e| e.id == id && e.enabled).map(|e| self.opened(e));
+        let paused = self.paused.lock().take();
+        if let Some(go) = paused {
+            go.notified().await;
+        }
+        Ok(found)
     }
 }
 

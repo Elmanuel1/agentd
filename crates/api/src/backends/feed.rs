@@ -46,6 +46,7 @@ pub(crate) async fn start(
         Some(keys) => {
             let store = Arc::new(PgWebhookEndpointsStore::new(pg.clone(), keys.clone()));
             let endpoints = EndpointCache::new(store, hooks.cache_ttl);
+            drop(store_postgres::listen_for_endpoint_changes(pg, endpoints.clone()));
             let marks = PgDeliveryMarks::new(pg.clone());
             let guard = shared::net::Guard::default();
             handlers.push(Arc::new(WebhookSender::new(endpoints, marks, guard, WEBHOOK_RETRY)));

@@ -59,7 +59,9 @@ pub use entities::skills::PgSkillsStore;
 pub use entities::vault_secrets::{PgSecretStore, Resealed};
 pub use entities::vaults::PgVaultsStore;
 pub use entities::webhook_deliveries::PgDeliveryMarks;
-pub use entities::webhook_endpoints::{PgEndpointSecretsStore, PgWebhookEndpointsStore};
+pub use entities::webhook_endpoints::{
+    PgEndpointSecretsStore, PgWebhookEndpointsStore, listen_for_endpoint_changes,
+};
 pub use entities::work_items::PgWorkStore;
 pub use entities::workspaces::PgWorkspacesStore;
 
@@ -69,6 +71,8 @@ pub use entities::workspaces::PgWorkspacesStore;
 pub struct PgBackend {
     /// The diesel-async pool.
     pub diesel: DieselPgPool,
+    /// Where the pool connects, for a connection of its own.
+    pub(crate) target: std::sync::Arc<target::Target>,
 }
 
 impl std::fmt::Debug for PgBackend {

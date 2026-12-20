@@ -45,6 +45,18 @@ create or replace trigger webhook_endpoint_secrets_history_stamp before insert o
 create or replace trigger webhook_endpoint_secrets_history_deleted before delete on webhook_endpoint_secrets
     for each row execute function history_deleted();
 
+-- A change to an endpoint or its secrets names the endpoint on `agentd_webhook_endpoints` when it commits, so each
+-- replica lets its copy go at once.
+create or replace function webhook_endpoint_changed() returns trigger language plpgsql as $$
+begin
+    perform pg_notify('agentd_webhook_endpoints', coalesce(new.endpoint_id, old.endpoint_id));
+    return null;
+end $$;
+create or replace trigger webhook_endpoints_changed after insert or update or delete on webhook_endpoints
+    for each row execute function webhook_endpoint_changed();
+create or replace trigger webhook_endpoint_secrets_changed after insert or update or delete on webhook_endpoint_secrets
+    for each row execute function webhook_endpoint_changed();
+
 -- Each delivery names an endpoint that exists. `not valid`: rows written before this migration,
 -- under `AGENTD_WEBHOOK_ENDPOINTS`, are not checked; every write after it is.
 alter table webhook_deliveries drop constraint if exists webhook_deliveries_endpoint_fk;

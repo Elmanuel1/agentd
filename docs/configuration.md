@@ -853,15 +853,19 @@ agentd webhook-endpoints create --org org_01abc --url https://hooks.example.com/
 Give the receiver the secret; it verifies each post with Standard Webhooks. A replica reads an endpoint and opens its
 secrets the first time a delivery needs it, then holds it for `AGENTD_WEBHOOK_ENDPOINT_CACHE_SECONDS` (5 minutes by
 default) and reads it again after that. A replica holds at most 10,000 endpoints; past that the least used go first.
-A change below reaches a replica once its copy of the endpoint lapses.
+A change below lets every replica's copy of the endpoint go when it commits: each replica listens on the Postgres
+channel `agentd_webhook_endpoints`, which triggers on the endpoint tables notify. A notification sent while a
+replica's listening connection is down is lost; that replica lets every endpoint go once it is back, and until then
+the time an endpoint is held bounds the change. A connection pooler in transaction mode does not pass `LISTEN`
+on; there, changes take that long.
 
 | Command | What it does |
 |---|---|
 | `create --org <org> --url <https url> [--id <id>]` | Makes an endpoint with a generated `whep_…` id, or the id given, and its first secret. Prints the id, then the secret |
 | `list --org <org>` | One line per endpoint: id, URL, `enabled` or `disabled`, when it was made |
-| `disable --org <org> <id>`, `enable --org <org> <id>` | A disabled endpoint gets no new event. Deliveries already queued for it, retries included, are dropped unsent once each replica's copy has lapsed |
-| `delete --org <org> <id>` | Deletes the endpoint, its secrets and its deliveries, in one transaction. A replica that still holds it stops once its copy lapses |
-| `secrets create --org <org> <id>` | Adds a secret, up to 5 (two creates at once cannot pass 5). Prints it this once. Posts carry its signature once each replica's copy has lapsed |
+| `disable --org <org> <id>`, `enable --org <org> <id>` | A disabled endpoint gets no new event. Deliveries already queued for it, retries included, are dropped unsent |
+| `delete --org <org> <id>` | Deletes the endpoint, its secrets and its deliveries, in one transaction. No replica sends to it after the commit |
+| `secrets create --org <org> <id>` | Adds a secret, up to 5 (two creates at once cannot pass 5). Prints it this once. Posts carry its signature from the commit on |
 | `secrets list --org <org> <id>` | One line per secret: its `whsk_…` id and when it was made. Never the value |
 | `secrets delete --org <org> <id> <secret>` | Deletes a secret. The last one is refused, even when two deletes run at once: delete the endpoint instead |
 

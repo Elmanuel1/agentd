@@ -3,8 +3,10 @@
 //! associated data. Every write goes through a write checkout, so the tables' triggers stamp its writer. No foreign
 //! key cascades: an endpoint's delete removes its deliveries and secrets by name, in its transaction.
 
+mod changes;
 mod secrets;
 
+pub use changes::listen_for_endpoint_changes;
 pub use secrets::PgEndpointSecretsStore;
 
 use chrono::{DateTime, Utc};
