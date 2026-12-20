@@ -28,22 +28,18 @@ pub enum StoreError {
     /// No organization has this id.
     #[error("no organization {0}")]
     NotFound(String),
-    /// The organization still owns rows, counted by table; nothing was deleted.
-    #[error("organization {0} still owns {list}: nothing was deleted", list = owned(.1))]
-    NotEmpty(String, Vec<(&'static str, i64)>),
+    /// The organization still owns rows, in this table among others; nothing was deleted.
+    #[error("organization {0} still owns rows in {1}: nothing was deleted")]
+    NotEmpty(String, String),
     /// The backing store failed (infrastructure error).
     #[error("store backend: {0}")]
     Backend(#[source] shared::BackendError),
 }
 
-fn owned(left: &[(&'static str, i64)]) -> String {
-    left.iter().map(|(table, n)| format!("{n} {table}")).collect::<Vec<_>>().join(", ")
-}
-
 /// Persistence port for organizations.
 pub trait OrganizationsStore: Send + Sync {
     fn create<'a>(&'a self, org: &'a OrgId) -> BoxFuture<'a, Result<(), StoreError>>;
-    /// Delete `org` when it owns no row; otherwise delete nothing and name what it owns.
+    /// Delete `org` when it owns no row; otherwise delete nothing and name a table that still names it.
     fn delete<'a>(&'a self, org: &'a OrgId) -> BoxFuture<'a, Result<(), StoreError>>;
 }
 

@@ -492,8 +492,8 @@ cached, so a revoke holds from the next request.
   `agentd organization delete` removes an organization that owns nothing: no
   workspace, environment, key (revoked ones included), work item or webhook
   endpoint names it.
-  Otherwise it deletes nothing, names what the organization still owns, and
-  exits with failure. Keys are revoked, never deleted, and workspaces are
+  Otherwise it deletes nothing, names a table that still names the
+  organization, and exits with failure. Keys are revoked, never deleted, and workspaces are
   archived, so an organization that has had a key or a workspace stays.
 - **Workspace keys** (`sk-ant-api03-…`, `apikey_…`) act for one org and one
   workspace. Each is a row in the Postgres `api_keys` table: its digest under

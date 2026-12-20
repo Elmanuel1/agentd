@@ -1,5 +1,6 @@
 //! `agentd organization create|delete`: the one way to make an organization, and to remove one that owns
-//! nothing. A delete of an organization that still owns rows deletes nothing and names them. A created
+//! nothing. A delete of an organization that still owns rows deletes nothing and names a table
+//! that still names it. A created
 //! organization's id is printed alone on stdout; everything else goes to stderr.
 
 use std::process::ExitCode;

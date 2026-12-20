@@ -55,7 +55,7 @@ async fn a_credential_write_adding_a_delivery_commits_and_its_organization_s_del
     .unwrap();
     let store = PgOrganizationsStore::new(pg.clone());
     let id = OrgId::new(&org);
-    // The delete counts the organization's rows without waiting on the credential the archive holds.
+    // The delete is refused by the organization's foreign keys without waiting on the credential the archive holds.
     let refused = tokio::time::timeout(Duration::from_secs(10), store.delete(&id)).await;
     assert!(
         matches!(refused, Ok(Err(StoreError::NotEmpty(..)))),

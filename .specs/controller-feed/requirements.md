@@ -31,7 +31,7 @@ and environment keys (D5).
 | CF-5 | If a `workspaces`, `environments`, `admin_keys`, `api_keys`, `environment_keys` or `work_items` row names an `org_id` with no `organizations` row, then the store shall refuse the write. |
 | CF-6 | If `agentd keys`, `admin-keys` or `environment-keys create` names an organization with no row, then agentd shall exit with failure naming the organization, and create no key. |
 | CF-7 | When `agentd organization delete <org_id>` runs for an organization no `workspaces`, `environments`, `admin_keys`, `api_keys`, `environment_keys`, `work_items` or `webhook_endpoints` row names, agentd shall delete its `organizations` row. |
-| CF-8 | If `agentd organization delete` names an organization that a row of those tables names, then agentd shall delete nothing, exit with failure, and name each such table with its count of rows. |
+| CF-8 | If `agentd organization delete` names an organization that a row of those tables names, then agentd shall delete nothing, exit with failure, and name a table with such a row. |
 | CF-13 | If `agentd organization delete` names an organization with no row, then agentd shall exit with failure naming it, and delete nothing. |
 | CF-18 | agentd shall, once an hour on one replica, the first an hour after it starts, remove from the secret store every secret no `credentials` row names, and from the blob store every blob no `files`, `skill_versions` or `memory_versions` row names, leaving any written less than 24 hours ago and any whose key is not in the form agentd writes (typed vault, credential, file, skill, memory store and version ids). |
 
