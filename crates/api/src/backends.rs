@@ -171,7 +171,7 @@ impl Backends {
             .with_runtime_keys(&config.keys.runtime);
         let system = SystemKeys::from(&config.work);
         if role.runs_loop() {
-            drop(crate::agent_loop::spawn(config, &stores, signals.clone(), &system).await?);
+            drop(crate::agent_loop::spawn(config, &stores, &valkey, signals.clone(), &system).await?);
         }
         let extra_models = config.extra_models.clone();
         let environment_keys: Arc<dyn EnvironmentKeySource> = Arc::new(environment_keys);
