@@ -2,10 +2,12 @@
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+use std::time::{Duration, Instant};
+
 use redis::AsyncCommands;
 use redis::streams::{StreamId, StreamRangeReply, StreamReadOptions, StreamReadReply};
 
-use super::{Keep, parse, trim};
+use super::{Keep, bounded, parse, trim};
 use crate::test_valkeys;
 use crate::valkey::{Conn, Valkey};
 
@@ -20,6 +22,15 @@ async fn stream_of(conn: &mut Conn, entries: usize) -> String {
         let _: String = conn.xadd(&stream, "*", &[("n", i)]).await.unwrap();
     }
     stream
+}
+
+#[tokio::test]
+async fn a_trim_no_node_answers_is_given_up_at_its_limit() {
+    let unreachable = Valkey::open("redis://127.0.0.1:1", true).unwrap();
+    let started = Instant::now();
+    let given_up = bounded(&unreachable, "agentd-trim-test", Keep::Needed, Duration::from_millis(200)).await;
+    assert!(given_up.unwrap_err().to_string().contains("timed out"));
+    assert!(started.elapsed() < Duration::from_secs(2), "given up at the limit, not later");
 }
 
 #[test]
