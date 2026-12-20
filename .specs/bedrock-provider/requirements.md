@@ -31,9 +31,18 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-1 | When a model call names an id that starts with `bedrock/`, the loop shall send it to Amazon Bedrock with the Bedrock id unchanged. |
 | BR-2 | When a model call names an id with no `/`, the loop shall send it to the Anthropic API. |
 | BR-3 | When a model call names an id that has a `/` and does not start with `bedrock/`, the loop shall send it to the OpenAI-compatible provider. |
-| BR-4 | While `AGENTD_MODELS` lists no `bedrock/` id, agentd shall build no Bedrock client. |
-| BR-5 | If `AGENTD_MODELS` lists a `bedrock/` id and `AGENTD_MODEL_PRICES_URL` is empty, then agentd shall refuse to start with an error that names both variables. |
+| BR-4 | While `AGENTD_BEDROCK_REGION` is unset, agentd shall build no Bedrock client. |
+| BR-5 | If `AGENTD_BEDROCK_REGION` is set and `AGENTD_MODEL_PRICES_URL` is empty, then agentd shall refuse to start with an error that names both variables. |
 | BR-6 | The loop shall count a Bedrock call in the account-wide budget and the `provider` metric label as `bedrock`. |
+
+## Model catalog (D2, D4, D4a)
+
+| ID | Requirement |
+|---|---|
+| BR-43 | When an agent or session names a model id, agentd shall accept it only if it is a built-in Anthropic id, an id in the OpenAI-compatible provider's `/models` list while `AGENTD_OPENROUTER_API_KEY` is set, or a `bedrock/` id whose Bedrock id is a `bedrock*` chat entry in LiteLLM's list while `AGENTD_BEDROCK_REGION` is set. |
+| BR-44 | If a named model id is not accepted, then agentd shall answer 400 with `` `model.id`: model "<id>": model is not supported ``. |
+| BR-45 | While `AGENTD_OPENROUTER_API_KEY` is set, every replica shall read the OpenAI-compatible provider's `/models` list at start and once a day, keeping the last list read when a read fails. |
+| BR-46 | While a provider's list has not yet been read, agentd shall accept that provider's ids. |
 
 ## Which API (D6 to D8, D13)
 
@@ -49,7 +58,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 |---|---|
 | BR-10 | The Bedrock client shall sign each request with SigV4 for service `bedrock` in its headers, with credentials from the default chain. |
 | BR-11 | While `AGENTD_BEDROCK_ROLE_ARN` is set, the Bedrock client shall sign as that role, assumed with the default chain's credentials. |
-| BR-12 | The Bedrock client shall call the region `AGENTD_BEDROCK_REGION` names, else the region `sdk_config` resolves (`AWS_REGION`, `AWS_DEFAULT_REGION`, the profile's, `us-east-1`). |
+| BR-12 | The Bedrock client shall call the region `AGENTD_BEDROCK_REGION` names. |
 | BR-13 | While `AGENTD_BEDROCK_ENDPOINT` is set, the Bedrock client shall call that base URL instead of `https://bedrock-runtime.<region>.amazonaws.com`. |
 | BR-14 | If `AGENTD_BEDROCK_ENDPOINT` fails `aws_common::endpoint_problem`, or is `http://` to a host other than a loopback address or `localhost`, then agentd shall refuse to start with an error that names the variable and the problem. |
 | BR-15 | If the default chain yields no credentials for a call, then the Bedrock client shall return a retryable model error. |

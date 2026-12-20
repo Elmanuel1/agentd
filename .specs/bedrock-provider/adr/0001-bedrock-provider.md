@@ -22,7 +22,7 @@ served with tool calls through Converse, and only some through Chat Completions 
 
 1. An agent names a Bedrock model as `bedrock/<Bedrock id>`, as LiteLLM does; the id after the prefix is sent
    unchanged, so the operator picks the profile (`global.`, `us.`) in the id. The provider is on when
-   `AGENTD_MODELS` lists such an id.
+   `AGENTD_BEDROCK_REGION` is set.
 2. Ids whose model is Anthropic's go to InvokeModel with agentd's existing Anthropic body; every other id goes to
    Converse with a new body mapping.
 3. Requests are signed with SigV4 for `bedrock` with credentials from `aws_common::sdk_config`, the AWS default
@@ -50,8 +50,9 @@ served with tool calls through Converse, and only some through Chat Completions 
 
 ## Consequences
 
-- Any Bedrock chat model with tool calls runs an agent once listed in `AGENTD_MODELS`, with limits, cost and
-  session budgets. Anthropic models keep signed thinking, and those Bedrock serves compaction for keep the provider
+- Any Bedrock chat model with tool calls that LiteLLM's list has runs an agent, with limits, cost and session
+  budgets. Operators keep no model list: `AGENTD_MODELS` is removed, and the catalog is Anthropic's ids plus the
+  OpenAI-compatible provider's `/models` list and LiteLLM's Bedrock entries. Anthropic models keep signed thinking, and those Bedrock serves compaction for keep the provider
   compaction; the rest compact with the handoff prompt.
 - Limits and prices depend on a community-maintained list: a new model can be missing until the list adds it (its
   step fails, naming the model), and a wrong rate under- or over-counts a budget. Operators can point

@@ -112,6 +112,7 @@ https://docs.aws.amazon.com/bedrock/latest/userguide/tool-use-client-side.html.
 | # | Fact | Status | Evidence |
 |---|---|---|---|
 | R1 | Model ids are checked against the catalog of `claude-*` ids plus `AGENTD_MODELS`; no id rewriting at create. | VERIFIED | `shared/src/limits/models.rs:7,30`; `resources/agents/src/types/validate.rs:133` |
+| R1b | Every replica, whatever its role, starts the price feed (`api/src/main.rs:61`), which installs the list in a process-wide `RwLock` (`shared/src/prices.rs:16`), so the replicas that validate agents hold LiteLLM's list. HTTPS egress is open to every role (`deploy/helm/agentd/values.yaml:105`). | VERIFIED | code at origin/main |
 | R2 | The account-wide budget is keyed by provider name, not by a key; there is no `agentd model-key` command (the comment at `router.rs:28` is stale). | VERIFIED | `signals-valkey/src/budget.rs:51`; `api/src/main.rs:27` |
 | R3 | Model calls are unstreamed, capped at 16,000 output tokens unless set, with a 600-second HTTP timeout. | VERIFIED | `engine/src/model/mod.rs:169`; `router.rs:78` |
 | R4 | An adapter crate may implement an engine port: `signals-valkey` depends on `engine` for `ValkeyBudget`. | VERIFIED | `crates/adapters/signals-valkey/Cargo.toml:11` |
