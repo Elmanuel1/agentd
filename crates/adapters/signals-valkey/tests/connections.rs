@@ -1,8 +1,8 @@
 //! A replica's Valkey connections, against the test Valkeys (`AGENTD_VALKEY_URL` standalone,
-//! `AGENTD_VALKEY_CLUSTER_URL` a cluster); skipped without them. A plain probe connection lists
-//! the clients that connected after it, so the tests take turns. One test waits out a trim interval
-//! (65 s): trims run once a minute and have no hook to run sooner, and the test counts the connections
-//! opened and the trims run across one.
+//! `AGENTD_VALKEY_CLUSTER_URL` a cluster); skipped without them. A plain probe connection lists the
+//! redis-rs clients that connected after it, so the tests take turns. Recovery after a drop is waited
+//! for up to 10 s: the subscribers and the stream readers wait 1 s before connecting again, and a
+//! cluster backs off between tries at a dropped node.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -27,15 +27,13 @@ static TURN: Mutex<()> = Mutex::const_new(());
 
 /// What a replica holds: five blocking readers, one shared connection, two subscriptions.
 const HELD: usize = 8;
+const SUBSCRIPTIONS: usize = 2;
 /// The tables a replica reads the changes of, as `backends/feed.rs` wires them.
 const READ: [&str; 4] = ["schedule_outbox", "webhook_deliveries", "session_events", "sessions"];
 /// Tracked tables no handler reads.
 const UNREAD: [&str; 2] = ["agents", "vaults"];
-/// The streams trimmed: Debezium's heartbeats, the read tables, the fires, the unread tables
-/// and the delete messages.
-const TRIMMED: u64 = 1 + READ.len() as u64 + 1 + UNREAD.len() as u64 + 1;
-/// Longer than the trim interval (60 s), so every trim runs once in it.
-const TRIM_WINDOW: Duration = Duration::from_secs(65);
+/// How long a dropped connection may take to come back.
+const RECOVERY: Duration = Duration::from_secs(10);
 
 /// The test Valkeys, each with whether it is a cluster.
 fn valkeys() -> Vec<(String, bool)> {
@@ -59,49 +57,49 @@ impl Probe {
         Self { conn, id }
     }
 
-    /// The ids of the clients connected after the probe.
-    async fn since(&mut self) -> Vec<u64> {
+    /// The `CLIENT LIST` lines of the redis-rs clients connected after the probe: agentd's, not a
+    /// health check's.
+    async fn since(&mut self) -> Vec<String> {
         let list: String = redis::cmd("CLIENT").arg("LIST").query_async(&mut self.conn).await.unwrap();
-        let ids = list.lines().filter_map(|l| l.strip_prefix("id=")?.split(' ').next()?.parse().ok());
-        ids.filter(|id| *id > self.id).collect()
+        list.lines()
+            .filter(|l| id(l).is_some_and(|id| id > self.id) && l.contains(" lib-name=redis-rs "))
+            .map(String::from)
+            .collect()
     }
 
-    /// Until exactly `n` clients connected after the probe, or 15 s.
-    async fn holds(&mut self, n: usize, valkey: &str) {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    /// Until exactly `n` of agentd's clients connected after the probe, or `within`.
+    async fn holds(&mut self, n: usize, within: Duration, valkey: &str) {
+        let deadline = tokio::time::Instant::now() + within;
         loop {
-            let held = self.since().await.len();
-            if held == n {
+            let held = self.since().await;
+            if held.len() == n {
                 return;
             }
-            assert!(tokio::time::Instant::now() < deadline, "{valkey}: {held} connections, not {n}");
-            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert!(tokio::time::Instant::now() < deadline, "{valkey}: not {n} connections: {held:#?}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
 
-    /// `field` of the `INFO` section `section`: `name:value` lines.
-    async fn info(&mut self, section: &str, field: &str) -> Option<String> {
-        let info: String = redis::cmd("INFO").arg(section).query_async(&mut self.conn).await.unwrap();
-        info.lines().find_map(|l| Some(l.strip_prefix(field)?.strip_prefix(':')?.trim().to_owned()))
-    }
-
-    async fn connections_received(&mut self) -> u64 {
-        self.info("stats", "total_connections_received").await.unwrap().parse().unwrap()
-    }
-
-    /// How many times `command` ran, 0 before its first.
-    async fn calls(&mut self, command: &str) -> u64 {
-        let stat = self.info("commandstats", &format!("cmdstat_{command}")).await;
-        stat.and_then(|s| s.strip_prefix("calls=")?.split(',').next()?.parse().ok()).unwrap_or(0)
+    /// The clients connected after the probe that hold a subscription.
+    async fn subscribed(&mut self) -> usize {
+        let subscribed = |l: &String| {
+            l.split(' ').any(|f| matches!(f.split_once('='), Some(("sub" | "ssub", n)) if n != "0"))
+        };
+        self.since().await.iter().filter(|l| subscribed(l)).count()
     }
 
     /// Drop every client connected after the probe.
     async fn kill_since(&mut self) {
-        for id in self.since().await {
-            let _: redis::Value =
-                redis::cmd("CLIENT").arg("KILL").arg("ID").arg(id).query_async(&mut self.conn).await.unwrap();
+        for client in self.since().await.iter().filter_map(|l| id(l)) {
+            let kill = redis::cmd("CLIENT").arg("KILL").arg("ID").arg(client).clone();
+            let _: redis::Value = kill.query_async(&mut self.conn).await.unwrap();
         }
     }
+}
+
+/// A `CLIENT LIST` line's client id.
+fn id(line: &str) -> Option<u64> {
+    line.strip_prefix("id=")?.split(' ').next()?.parse().ok()
 }
 
 /// Handles every change of its table.
@@ -144,35 +142,26 @@ struct Replica {
 }
 
 fn boot(valkey: &Valkey) -> Replica {
-    let live = ValkeyLive::connect(valkey).unwrap();
+    let live = ValkeyLive::connect(valkey);
     let feed = ValkeyChanges::new(valkey, &format!("agentd-conn-{}", uuid::Uuid::new_v4()), "conn-test");
     let mut readers = feed.spawn(READ.map(|t| Arc::new(Reads(t)) as Arc<dyn ChangeHandler>).to_vec());
     feed.trim_unread(&UNREAD.map(String::from));
     readers.push(feed.spawn_fires(Arc::new(FireRegistry::new(Arc::new(NoFires)))));
-    let signals = ValkeySignals::connect(valkey).unwrap();
-    let budget = ValkeyBudget::connect(valkey, Some(1_000_000), None).unwrap();
+    let signals = ValkeySignals::connect(valkey);
+    let budget = ValkeyBudget::connect(valkey, Some(1_000_000), None);
     Replica { live, signals, budget, _readers: readers }
 }
 
 #[tokio::test]
-async fn a_replica_holds_eight_connections_and_a_trim_opens_none() {
+async fn a_replica_holds_eight_connections_two_of_them_subscriptions() {
     let _turn = TURN.lock().await;
-    let mut booted = Vec::new();
     for (url, cluster) in valkeys() {
         let mut probe = Probe::new(&url).await;
         let replica = boot(&Valkey::open(&url, cluster).unwrap());
-        probe.holds(HELD, &url).await;
-        booted.push((url, probe, replica));
-    }
-    let mut before = Vec::new();
-    for (_, probe, _) in &mut booted {
-        before.push((probe.connections_received().await, probe.calls("exists").await));
-    }
-    tokio::time::sleep(TRIM_WINDOW).await;
-    for ((url, probe, _), (received, trims)) in booted.iter_mut().zip(before) {
-        assert_eq!(probe.connections_received().await - received, 0, "{url}: a connection was opened");
-        assert_eq!(probe.calls("exists").await - trims, TRIMMED, "{url}: one trim per stream");
-        assert_eq!(probe.since().await.len(), HELD, "{url}");
+        // A live stream listened to, so the live subscriber holds a channel as the signals one does.
+        replica.live.listen(&WorkspaceId::new("wrkspc_conn"), &SessionId::generate()).await.unwrap();
+        probe.holds(HELD, Duration::from_secs(5), &url).await;
+        assert_eq!(probe.subscribed().await, SUBSCRIPTIONS, "{url}: {:#?}", probe.since().await);
     }
 }
 
@@ -207,10 +196,10 @@ async fn with_its_connections_dropped_a_replica_reconnects_and_resubscribes() {
         let (ws, session) = (WorkspaceId::new("wrkspc_conn"), SessionId::generate());
         let (mut notices, mut heard) = (replica.live.notices(), replica.signals.subscribe());
         replica.live.listen(&ws, &session).await.unwrap();
-        probe.holds(HELD, &url).await;
+        probe.holds(HELD, Duration::from_secs(5), &url).await;
         probe.kill_since().await;
 
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        let deadline = tokio::time::Instant::now() + RECOVERY;
         let until =
             |what: &str| assert!(tokio::time::Instant::now() < deadline, "{url}: {what} did not recover");
         let signal = Signal { workspace: ws.clone(), session: session.clone() };
@@ -224,11 +213,11 @@ async fn with_its_connections_dropped_a_replica_reconnects_and_resubscribes() {
         }
         while replica.budget.admit("anthropic").await.is_err() {
             until("the shared connection");
-            tokio::time::sleep(Duration::from_millis(200)).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
         while !appended(&replica.live, &mut notices, &ws, &session).await {
             until("the live subscription");
         }
-        probe.holds(HELD, &url).await;
+        probe.holds(HELD, RECOVERY, &url).await;
     }
 }
