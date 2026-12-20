@@ -1,0 +1,105 @@
+# Requirements: Bedrock provider
+
+**Date:** 2026-12-20
+**Format:** EARS (Easy Approach to Requirements Syntax). Each requirement uses one pattern:
+
+| Pattern | Template |
+|---|---|
+| Ubiquitous | The `<system>` shall `<response>`. |
+| Event-driven | When `<trigger>`, the `<system>` shall `<response>`. |
+| State-driven | While `<state>`, the `<system>` shall `<response>`. |
+| Unwanted behaviour | If `<condition>`, then the `<system>` shall `<response>`. |
+
+**Systems:** *agentd* (the binary at start-up and its configuration), *the loop* (agentd's loop workers on a `loop`
+or `all` replica), *the Bedrock client* (the new `model-bedrock` adapter), *the model list* (the LiteLLM list as
+agentd holds it).
+
+**Terms:**
+- **Bedrock id:** the part of a `bedrock/` model id after the prefix (`global.anthropic.claude-opus-5-5`).
+- **Anthropic model:** a Bedrock id where `anthropic.` starts it or follows its first `.`.
+- **Default chain:** the AWS SDK for Rust's default credentials chain, as `aws_common::sdk_config` loads it.
+
+**Build order:** this spec PR, then one agentd code PR of ordered commits.
+
+## Routing (D1 to D4, D24)
+
+| ID | Requirement |
+|---|---|
+| BR-1 | When a model call names an id that starts with `bedrock/`, the loop shall send it to Amazon Bedrock with the Bedrock id unchanged. |
+| BR-2 | The loop shall route every model id that does not start with `bedrock/` exactly as it does today. |
+| BR-3 | While `AGENTD_MODELS` lists no `bedrock/` id, agentd shall build no Bedrock client. |
+| BR-4 | The loop shall count a Bedrock call in the account-wide budget and the `provider` metric label as `bedrock`. |
+
+## Which API (D6 to D8)
+
+| ID | Requirement |
+|---|---|
+| BR-5 | When a call names an Anthropic model, the Bedrock client shall call InvokeModel (`POST /model/{id}/invoke`). |
+| BR-6 | When a call names any other Bedrock id, the Bedrock client shall call Converse (`POST /model/{id}/converse`). |
+| BR-7 | The Bedrock client shall put the Bedrock id in the path percent-encoded, keeping `:`. |
+
+## Credentials and connection (D9 to D14)
+
+| ID | Requirement |
+|---|---|
+| BR-8 | The Bedrock client shall sign each request with SigV4 for service `bedrock` in its headers, with credentials from the default chain. |
+| BR-9 | While `AGENTD_BEDROCK_ROLE_ARN` is set, the Bedrock client shall sign as that role, assumed with the default chain's credentials. |
+| BR-10 | The Bedrock client shall call the region `AGENTD_BEDROCK_REGION` names, else the region `sdk_config` resolves (`AWS_REGION`, `AWS_DEFAULT_REGION`, the profile's, `us-east-1`). |
+| BR-11 | While `AGENTD_BEDROCK_ENDPOINT` is set, the Bedrock client shall call that base URL instead of `https://bedrock-runtime.<region>.amazonaws.com`. |
+| BR-12 | If `AGENTD_BEDROCK_ENDPOINT` fails `aws_common::endpoint_problem`, then agentd shall refuse to start with an error that names the variable and the problem. |
+| BR-13 | If the default chain yields no credentials for a call, then the Bedrock client shall return a retryable model error. |
+| BR-14 | The Bedrock client shall keep TCP keepalive on its connections and allow each call the loop's 600-second deadline. |
+
+## Model list, limits, cost (D15 to D19)
+
+| ID | Requirement |
+|---|---|
+| BR-15 | agentd shall read the model list from `AGENTD_MODEL_PRICES_URL` (unset: LiteLLM's `model_prices_and_context_window.json` on GitHub) at start and once a day, unless the setting is empty. |
+| BR-16 | The model list shall hold the entries whose `litellm_provider` is `anthropic`, and the entries whose `litellm_provider` starts with `bedrock` and whose `mode` is `chat`, keyed by their id. |
+| BR-17 | If a read of the model list fails, is over 16 MiB or prices no Anthropic model, then agentd shall keep the list last read, or the built-in Anthropic prices before any, and log one `WARN` naming the URL. |
+| BR-35 | The model list shall price an Anthropic API call at its `anthropic` entry's rates, and at its `_above_<N>k_tokens` rates when the prompt is over N thousand tokens. |
+| BR-36 | The loop shall keep reading the Anthropic API's limits from `GET /v1/models/{id}` and OpenRouter's from its `/models` list. |
+| BR-18 | The Bedrock client shall report a model's context window and output maximum as the list's `max_input_tokens` and `max_output_tokens` for its Bedrock id. |
+| BR-19 | If the list has no context window for a Bedrock id, then the Bedrock client shall return a fatal model error naming the model, without calling Bedrock. |
+| BR-20 | If no model list has been read yet, then the Bedrock client shall return a retryable model error for a limits request. |
+| BR-21 | The Bedrock client shall price each call at the list's per-token rates for its Bedrock id, counting a missing cache rate at the input rate. |
+| BR-22 | If a budgeted session's agent names a `bedrock/` id the list does not price, then agentd shall refuse the session as it refuses an unpriced Anthropic model. |
+
+## InvokeModel body (D20)
+
+| ID | Requirement |
+|---|---|
+| BR-23 | The Bedrock client shall send an Anthropic model the Anthropic provider's request body, built for the id's Anthropic part, without `model` and `metadata`, with `anthropic_version: "bedrock-2023-05-31"`. |
+| BR-24 | When a call to an Anthropic model compacts or carries a compaction block, the Bedrock client shall send `anthropic_beta: ["compact-2026-09-04"]` in the body. |
+| BR-25 | The loop shall compact a thread on an Anthropic model on Bedrock with the provider compaction, and a thread on any other Bedrock model with the handoff prompt. |
+| BR-26 | The Bedrock client shall read an InvokeModel response as the Anthropic provider reads one: content blocks, stop reason and usage, cache tokens included. |
+
+## Converse body (D21, D22)
+
+| ID | Requirement |
+|---|---|
+| BR-27 | The Bedrock client shall send Converse the system prompt as one `text` block, each message's text, tool calls and tool results as `text`, `toolUse` and `toolResult` blocks, and a failed tool's result with `status: "error"`. |
+| BR-28 | The Bedrock client shall send Converse each tool as `toolConfig.tools[].toolSpec` with its name, description and `inputSchema.json`, and always set `inferenceConfig.maxTokens`. |
+| BR-29 | When a call to a Converse model compacts, the Bedrock client shall append the handoff prompt as a user message. |
+| BR-30 | The Bedrock client shall read a Converse reply's `text` and `toolUse` blocks as content and its `reasoningContent` text as the reply's reasoning. |
+| BR-31 | The Bedrock client shall map Converse's `stopReason` `end_turn`, `tool_use` and `max_tokens` to their stop kinds, and any other value to the end of the turn. |
+| BR-32 | The Bedrock client shall read Converse usage from `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheWriteInputTokens`. |
+
+## Errors (D23)
+
+| ID | Requirement |
+|---|---|
+| BR-33 | If Bedrock answers 408, 409, 429 or a 5xx status, then the Bedrock client shall return a retryable model error, honouring a `retry-after` header when present. |
+| BR-34 | If Bedrock answers any other non-2xx status, then the Bedrock client shall return a fatal model error that carries the status and Bedrock's message. |
+
+## Deployment (D25 to D27)
+
+The chart already serves per-role service account annotations (`serviceaccounts.yaml:12`) and `extraEgress`, so the
+code PR changes no chart file. The IRSA and Pod Identity setup, the Pod Identity egress rule and the IAM policy are
+documentation, listed under the code PR's `## Docs to reconcile`.
+
+## Out of scope
+
+- Bedrock API keys, bedrock-mantle, Chat Completions and Responses on Bedrock, and Claude Platform on AWS.
+- Application inference profile ARNs as ids.
+- Streaming, and embedding, image, video and speech models.

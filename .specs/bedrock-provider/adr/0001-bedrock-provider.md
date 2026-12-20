@@ -1,0 +1,56 @@
+# ADR 0001: Amazon Bedrock as a model provider
+
+**Status:** Accepted (user, 2026-12-20)
+**Date:** 2026-12-20
+
+## Context
+
+Operators running agentd on AWS want agents to call models through Amazon Bedrock: AWS billing, workload identity
+instead of an API key, and Bedrock's other vendors' models. agentd today has two providers, picked by the model id:
+the Anthropic Messages API for ids without a `/`, and an OpenAI-compatible API (OpenRouter) for `vendor/model` ids
+(`engine/src/model/router.rs:21`). Each provider reports a model's limits from its own models API and prices come
+from a public list.
+
+Bedrock differs in three ways that shape the design. It has no models API and returns no cost (dependencies F7).
+Anthropic models need InvokeModel for compaction, which Converse does not support (F5). Other vendors' models are
+served with tool calls through Converse, and only some through Chat Completions (F1, F3).
+
+## Decision
+
+1. An agent names a Bedrock model as `bedrock/<Bedrock id>`, as LiteLLM does; the id after the prefix is sent
+   unchanged, so the operator picks the profile (`global.`, `us.`) in the id. The provider is on when
+   `AGENTD_MODELS` lists such an id.
+2. Ids whose model is Anthropic's go to InvokeModel with agentd's existing Anthropic body; every other id goes to
+   Converse with a new body mapping.
+3. Requests are signed with SigV4 for `bedrock` with credentials from `aws_common::sdk_config`, the AWS default
+   chain, so static keys, IRSA and EKS Pod Identity need no code per option. An optional role is assumed on top.
+4. Limits and per-token prices come from LiteLLM's public model list, read at start and once a day, keyed by the
+   exact Bedrock id. The same list is the Anthropic API's price list, so agentd reads one list; Anthropic and OpenRouter limits stay on their own APIs.
+5. The client lives in a new adapter crate, `model-bedrock`, that implements the engine's model port, so the engine
+   gains no AWS dependency.
+
+## Alternatives considered
+
+- **One deployment-wide switch** (`CLAUDE_CODE_USE_BEDROCK` style): agents keep Anthropic ids and every Anthropic
+  model goes to Bedrock. Rejected by the user: Bedrock and the Anthropic API cannot run side by side, and other
+  vendors' models are left out.
+- **Converse for every model, Anthropic's included:** one body. Rejected: no compaction (F5), and agentd's thread
+  compaction depends on it.
+- **bedrock-mantle's OpenAI-compatible API, reusing the OpenRouter client:** rejected; no cross-region profiles
+  (F2), Anthropic models only through Messages there, and AWS calls it a compatibility option.
+- **`aws-sdk-bedrockruntime`:** typed Converse, but a large generated crate and its own document type for tool
+  input. The request is one signed POST of JSON; `aws-sigv4` is already locked.
+- **Limits from operator config or a built-in table:** exact but manual or stale, and no prices, so budgets would
+  refuse every Bedrock model. The user chose the LiteLLM list.
+- **Bedrock API keys:** AWS ranks long-term bearer keys last; least privilege keeps role credentials only.
+
+## Consequences
+
+- Any Bedrock chat model with tool calls runs an agent once listed in `AGENTD_MODELS`, with limits, cost and
+  session budgets, and Anthropic models keep compaction and signed thinking.
+- Limits and prices depend on a community-maintained list: a new model can be missing until the list adds it (its
+  step fails, naming the model), and a wrong rate under- or over-counts a budget. Operators can point
+  `AGENTD_MODEL_PRICES_URL` at their own copy.
+- Converse models get no prompt caching and no effort setting, and compact with the handoff prompt.
+- Models Bedrock serves only on mantle fail with Bedrock's error.
+- The `loop` service account needs a Bedrock role; Pod Identity with the network policy on needs one egress rule.
