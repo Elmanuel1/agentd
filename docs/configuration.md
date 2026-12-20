@@ -779,15 +779,15 @@ In production:
   the signals are delivered at most once and the budget's counters expire
   after two minutes. A standalone Valkey serves, or a cluster's configuration
   endpoint with `AGENTD_VALKEY_CLUSTER=true`; `rediss://` for TLS.
-- **Valkey's connections** are a fixed set per agentd process, all opened at boot: one for each change stream
-  it reads, which also carries that stream's claims, acknowledgements and lease (five on the Valkey Streams feed:
+- **Valkey's connections** are a fixed set per agentd process, all opened at boot: one for each change stream it
+  reads, which also carries that stream's claims, acknowledgements and lease (five on the Valkey Streams feed:
   the schedule outbox, the webhook deliveries, the session events, the sessions and the fires; four without
   `AGENTD_SECRET_KEYS`, which sends no webhook; none on Kafka), one that the short commands share (the signals
   it publishes, the live streams, the model budget and the stream trims), and two subscriptions (the signals
   channel and the live streams' channels). That is 8 connections per process on the Valkey Streams feed (7
-  without `AGENTD_SECRET_KEYS`) and 3 on Kafka; on a cluster each of them reaches every primary. A trim opens no connection. A dropped connection is made again,
-  with its subscriptions, without a restart. Size `maxclients` and any connection alarm from this count times
-  the processes of every role.
+  without `AGENTD_SECRET_KEYS`) and 3 on Kafka; on a cluster each of them reaches every primary. A trim opens no
+  connection. A dropped connection is made again, with its subscriptions, without a restart. Size `maxclients`
+  and any connection alarm from this count times the processes of every role.
 
 The signals to alarm on, with their thresholds:
 
