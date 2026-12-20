@@ -9,17 +9,17 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use futures::stream::BoxStream;
-use redis::aio::{ConnectionLike, ConnectionManager, ConnectionManagerConfig, MultiplexedConnection};
+use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use redis::cluster::{ClusterClientBuilder, ClusterConfig};
-use redis::cluster_async::ClusterConnection;
 use redis::{
-    AsyncConnectionConfig, Client, Cmd, Pipeline, ProtocolVersion, PushKind, RedisError, RedisFuture,
-    RedisResult, TlsCertificates, Value,
+    AsyncConnectionConfig, Client, ProtocolVersion, PushKind, RedisError, RedisResult, TlsCertificates,
 };
 
 mod cluster;
+mod conn;
 mod pubsub;
 use cluster::Cluster;
+pub(crate) use conn::{Conn, Shared};
 pub(crate) use pubsub::{Heard, Listener};
 
 /// How long a blocking read's connection waits for an answer: longer than any
@@ -132,67 +132,3 @@ fn cluster_builder(url: &str, root_cert: &Option<Vec<u8>>) -> ClusterClientBuild
         None => builder,
     }
 }
-
-/// A connection the commands run on.
-pub(crate) enum Conn {
-    Single(MultiplexedConnection),
-    Cluster(ClusterConnection),
-}
-
-/// The connection short commands share.
-#[derive(Clone)]
-pub(crate) enum Shared {
-    Single(ConnectionManager),
-    Cluster(Arc<Cluster>),
-}
-
-impl Shared {
-    /// The connection, made in the background from the first use on.
-    pub(crate) async fn get(&self) -> RedisResult<SharedConn> {
-        match self {
-            Self::Single(manager) => Ok(SharedConn::Single(manager.clone())),
-            Self::Cluster(cluster) => cluster.shared().await.map(SharedConn::Cluster),
-        }
-    }
-}
-
-/// A clone of the shared connection.
-pub(crate) enum SharedConn {
-    Single(ConnectionManager),
-    Cluster(ClusterConnection),
-}
-
-macro_rules! delegate {
-    ($ty:ident, $a:ident, $b:ident) => {
-        impl ConnectionLike for $ty {
-            fn req_packed_command<'a>(&'a mut self, cmd: &'a Cmd) -> RedisFuture<'a, Value> {
-                match self {
-                    Self::$a(c) => c.req_packed_command(cmd),
-                    Self::$b(c) => c.req_packed_command(cmd),
-                }
-            }
-
-            fn req_packed_commands<'a>(
-                &'a mut self,
-                pipeline: &'a Pipeline,
-                offset: usize,
-                count: usize,
-            ) -> RedisFuture<'a, Vec<Value>> {
-                match self {
-                    Self::$a(c) => c.req_packed_commands(pipeline, offset, count),
-                    Self::$b(c) => c.req_packed_commands(pipeline, offset, count),
-                }
-            }
-
-            fn get_db(&self) -> i64 {
-                match self {
-                    Self::$a(c) => c.get_db(),
-                    Self::$b(c) => c.get_db(),
-                }
-            }
-        }
-    };
-}
-
-delegate!(Conn, Single, Cluster);
-delegate!(SharedConn, Single, Cluster);
