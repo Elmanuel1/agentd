@@ -44,6 +44,14 @@ fn valkeys() -> Vec<(String, bool)> {
         .collect()
 }
 
+/// How many of the `CLIENT LIST` `lines` hold a subscription.
+fn subscribed(lines: &[String]) -> usize {
+    let subscribed = |l: &&String| {
+        l.split(' ').any(|f| matches!(f.split_once('='), Some(("sub" | "ssub", n)) if n != "0"))
+    };
+    lines.iter().filter(subscribed).count()
+}
+
 /// A plain connection to the Valkey at `url` that sees its clients: on a cluster, its seed node,
 /// which holds every client on a one-node cluster as CI runs.
 struct Probe {
@@ -74,21 +82,16 @@ impl Probe {
         let deadline = tokio::time::Instant::now() + within;
         loop {
             let held = self.since().await;
-            if held.len() == HELD && self.subscribed().await == SUBSCRIPTIONS {
+            if held.len() == HELD && subscribed(&held) == SUBSCRIPTIONS {
                 return;
             }
-            let wanted = format!("{HELD} connections, {SUBSCRIPTIONS} subscribed");
-            assert!(tokio::time::Instant::now() < deadline, "{valkey}: not {wanted}: {held:#?}");
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "{valkey}: not {HELD} connections, {SUBSCRIPTIONS} subscribed: {} subscribed of {held:#?}",
+                subscribed(&held)
+            );
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-    }
-
-    /// The clients connected after the probe that hold a subscription.
-    async fn subscribed(&mut self) -> usize {
-        let subscribed = |l: &String| {
-            l.split(' ').any(|f| matches!(f.split_once('='), Some(("sub" | "ssub", n)) if n != "0"))
-        };
-        self.since().await.iter().filter(|l| subscribed(l)).count()
     }
 
     /// Drop every client connected after the probe.
