@@ -76,21 +76,32 @@ write, such as an archive or a token refresh, replaces it there. agentd keeps no
 feed, in the topic `agentd.public.<table>`, as an event with `op` `c` and the row's `actor`.
 For `webhook` there is no key: the actor is `operator` (below).
 
-- `mcp_call`, `resource` `session <sesn> agent <agent> v<version> server <name>`: an agent version's servers never
-  change after it is created, but a new version copies the servers it does not change, so its creator may not be
-  the key that set the URL. Find the first version whose server of that name has the refused URL:
+- `mcp_call`, `resource` `session <sesn> agent <agent> v<version> server <name>`: the session's own copy of the
+  agent (`doc->'agent'->'mcp_servers'` of its row) is what the loop connects to, and a session's create or update can
+  replace those servers. First compare that copy with the agent version's servers. If the session's server of that
+  name has a URL the version does not, a session write set it: read the session's insert and updates in
+  `agentd.public.sessions` and take the first event whose row `doc` has the refused URL under `agent.mcp_servers`; its
+  `actor` is the key.
+
+  Otherwise the version set it. An agent version's servers never change after it is created, but a new version
+  copies the servers it does not change, so its creator may not be the key that set the URL. Find the version that
+  started the current run of versions whose server of that name has the refused URL:
 
   ```sql
-  SELECT version, actor, archived_at FROM agents a
-  WHERE workspace_id = '<workspace>' AND agent_id = '<agent>' AND version <= <version>
-    AND EXISTS (SELECT 1 FROM jsonb_array_elements(a.doc->'mcp_servers') s
-                WHERE s->>'name' = '<name>' AND s->>'url' = '<url>')
+  WITH v AS (
+    SELECT version, actor, archived_at,
+           EXISTS (SELECT 1 FROM jsonb_array_elements(a.doc->'mcp_servers') s
+                   WHERE s->>'name' = '<name>' AND s->>'url' = '<url>') AS has
+    FROM agents a
+    WHERE workspace_id = '<workspace>' AND agent_id = '<agent>' AND version <= <version>)
+  SELECT version, actor, archived_at FROM v
+  WHERE has AND version > COALESCE((SELECT max(version) FROM v WHERE NOT has), 0)
   ORDER BY version LIMIT 1;
   ```
 
   Its `actor` set the URL, unless `archived_at` is set: then `actor` is the archiver, so read that version's insert
-  from `agentd.public.agents`. Without the URL at hand, list the versions' `doc->'mcp_servers'` and find where it
-  first appears.
+  from `agentd.public.agents`. Without the URL at hand, list the versions' `doc->'mcp_servers'` and find where its
+  current value starts.
 - `token_refresh`, `resource` `credential <vcrd> in vault <vlt>`: `token_endpoint` cannot change after the credential
   is created (VA-4), and every refresh claim stamps the live row, so read the credential's insert from
   `agentd.public.credentials`.
@@ -99,4 +110,5 @@ For `webhook` there is no key: the actor is `operator` (below).
 - `webhook`: `resource` names the endpoint. Endpoints are made only by `agentd webhook-endpoints`, whose writes carry
   the actor `operator`, not an API key: find who ran it in the audit records of the job or host that runs the
   command (`enable`, `disable` and secret changes also write `operator`, so the live row says nothing more). A URL cannot
-  change after the endpoint is made, so a URL that passed then and is refused now means its host's DNS changed.
+  change after the endpoint is made, and making it checks the URL's text, not what its host resolves to. So a
+  refused endpoint's host resolves to an internal address now: it may have from the start, or its DNS changed since.

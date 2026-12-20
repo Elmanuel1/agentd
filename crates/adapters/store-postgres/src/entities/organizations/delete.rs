@@ -73,12 +73,6 @@ pub(super) async fn organization(conn: &mut AsyncPgConnection, org: &OrgId) -> R
         if locked.is_empty() {
             return Ok(Err(StoreError::NotFound(org.as_str().to_owned())));
         }
-        // The endpoints' row locks hold off a secret or delivery written for one of them (each locks or
-        // key-shares its endpoint) until the delete commits, as an endpoint's own delete does.
-        diesel::sql_query("SELECT endpoint_id FROM webhook_endpoints WHERE org_id = $1 FOR UPDATE")
-            .bind::<Text, _>(org.as_str())
-            .execute(c)
-            .await?;
         let workspaces: Vec<String> = diesel::sql_query(
             "SELECT workspace_id AS a FROM workspaces WHERE org_id = $1
              UNION SELECT workspace_id FROM api_keys WHERE org_id = $1
@@ -91,6 +85,14 @@ pub(super) async fn organization(conn: &mut AsyncPgConnection, org: &OrgId) -> R
         .map(|r| r.a)
         .collect();
         let mut removed = rows(c, workspaces).await?;
+        // The endpoints' row locks hold off a secret or delivery written for one of them (each locks or
+        // key-shares its endpoint) until the delete commits, as an endpoint's own delete does. They are taken
+        // after the workspace rows: a credential's archive locks its row and then key-shares the endpoint for
+        // its delivery, so locking the endpoints first would deadlock with it.
+        diesel::sql_query("SELECT endpoint_id FROM webhook_endpoints WHERE org_id = $1 FOR UPDATE")
+            .bind::<Text, _>(org.as_str())
+            .execute(c)
+            .await?;
         removed.rows.extend(org_scoped(c, org).await?);
         diesel::sql_query("DELETE FROM organizations WHERE org_id = $1")
             .bind::<Text, _>(org.as_str())

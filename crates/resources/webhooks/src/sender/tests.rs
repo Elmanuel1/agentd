@@ -210,3 +210,21 @@ async fn a_retry_reads_the_endpoint_again_and_stops_once_it_is_disabled() {
     assert_eq!(n.load(Ordering::SeqCst), 1);
     assert_eq!(marks.0.lock().as_slice(), [("dropped whe_1".to_owned(), 1)]);
 }
+
+#[tokio::test]
+async fn a_retry_whose_endpoint_cannot_be_read_counts_the_attempt_as_failed_and_still_ends_with_a_mark() {
+    let (url, guard, _, n) = receiver(StatusCode::UNAUTHORIZED).await;
+    let marks = Arc::new(Marks::default());
+    let store = Arc::new(Memory::with("a", "org_1", &url, &["whsec_c2VjcmV0"]));
+    let cache = EndpointCache::new(store.clone());
+    let sender = WebhookSender::new(cache.clone(), marks.clone(), guard, Duration::from_millis(50));
+    sender.handle(&change(&url)).await.unwrap();
+    // A reload while it is disabled leaves the key cold, so each retry asks the store, which is down.
+    store.endpoints.lock()[0].enabled = false;
+    cache.reload().await.unwrap();
+    store.endpoints.lock()[0].enabled = true;
+    *store.down.lock() = true;
+    ended(&marks).await;
+    assert_eq!(n.load(Ordering::SeqCst), 1);
+    assert_eq!(marks.0.lock().as_slice(), [("dropped whe_1".to_owned(), 3)]);
+}

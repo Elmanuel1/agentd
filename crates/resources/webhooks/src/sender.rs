@@ -217,12 +217,20 @@ impl WebhookSender {
     }
 
     /// The attempts after the first, `spacing` apart, each to the endpoint as
-    /// it is then, then the delivery's end.
+    /// it is then, then the delivery's end. The feed has already moved past
+    /// the row, so an endpoint that cannot be read counts as a failed attempt
+    /// rather than ending the retries with no mark.
     async fn retry(&self, id: &str, key: &str, body: &str) -> Result<(), BackendError> {
         for attempt in 2..=ATTEMPTS {
             tokio::time::sleep(self.spacing).await;
-            let Some(endpoint) = self.current(id, key, body).await? else {
-                return self.marks.dropped(id, key, attempt - 1).await;
+            let endpoint = match self.current(id, key, body).await {
+                Ok(Some(endpoint)) => endpoint,
+                Ok(None) => return self.marks.dropped(id, key, attempt - 1).await,
+                Err(e) => {
+                    tracing::warn!(webhook_id = %id, endpoint = %key, attempt, error = %e,
+                        "webhooks: the endpoint could not be read; the attempt counts as failed");
+                    continue;
+                }
             };
             if self.attempt(id, &endpoint, body).await {
                 return self.marks.delivered(id, key, attempt).await;

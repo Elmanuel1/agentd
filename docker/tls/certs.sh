@@ -6,8 +6,10 @@ set -eu
 dir=$1
 mkdir -p "$dir"
 valid() { [ -f "$1" ] && openssl x509 -checkend 3600 -noout -in "$1" >/dev/null 2>&1; }
-valid "$dir/ca.pem" && valid "$dir/server.pem" && exit 0
-openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=agentd-test-ca \
+covers() { openssl x509 -noout -ext subjectAltName -in "$1" 2>/dev/null | grep -q 'DNS:webhook-receiver.test'; }
+valid "$dir/ca.pem" && valid "$dir/server.pem" && covers "$dir/server.pem" && exit 0
+# A valid CA is kept, so the servers already trusting it keep working; only the certificate is made again.
+valid "$dir/ca.pem" || openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=agentd-test-ca \
   -keyout "$dir/ca.key" -out "$dir/ca.pem" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj /CN=localhost -keyout "$dir/server.key" -out "$dir/server.csr" 2>/dev/null
 printf 'subjectAltName=DNS:localhost,DNS:webhook-receiver.test\n' > "$dir/server.ext"

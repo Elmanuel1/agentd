@@ -16,6 +16,8 @@ pub(crate) struct Memory {
     pub(crate) secrets: Mutex<Vec<(String, EndpointSecret, String)>>,
     /// Calls to `sending_one`.
     pub(crate) fetched: Mutex<usize>,
+    /// When set, `sending_one` fails as a store that does not answer.
+    pub(crate) down: Mutex<bool>,
 }
 
 fn missing(what: &str) -> StoreError {
@@ -104,6 +106,9 @@ impl NativeWebhookEndpointsStore for Memory {
     }
     async fn sending_one(&self, id: &str) -> Result<Option<Endpoint>, StoreError> {
         *self.fetched.lock() += 1;
+        if *self.down.lock() {
+            return Err(StoreError::Backend(shared::BackendError::new(std::io::Error::other("down"))));
+        }
         let endpoints = self.endpoints.lock().clone();
         Ok(endpoints.iter().find(|e| e.id == id && e.enabled).map(|e| self.opened(e)))
     }

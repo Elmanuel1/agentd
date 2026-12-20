@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use diesel::OptionalExtension;
 use diesel::sql_types::{BigInt, Bool, Text};
 use diesel_async::RunQueryDsl;
 use serde_json::{Value, json};
@@ -159,7 +160,8 @@ impl Rig {
             .bind::<Text, _>(id)
             .get_result(&mut *conn)
             .await
-            .ok();
+            .optional()
+            .unwrap();
             drop(conn);
             match row {
                 None => return End::Gone,
