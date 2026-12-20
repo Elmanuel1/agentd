@@ -19,7 +19,7 @@ mod cluster;
 mod conn;
 mod pubsub;
 use cluster::Cluster;
-pub(crate) use conn::{Conn, Shared};
+pub(crate) use conn::{Conn, Shared, SharedConn};
 pub(crate) use pubsub::{Heard, Listener};
 
 /// How long a blocking read's connection waits for an answer: longer than any
