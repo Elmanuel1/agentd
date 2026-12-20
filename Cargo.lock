@@ -4050,6 +4050,7 @@ dependencies = [
  "tokio-postgres-rustls",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "vaults",
  "webhooks",
  "work",
