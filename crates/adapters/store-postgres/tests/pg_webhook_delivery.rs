@@ -62,7 +62,6 @@ struct Rig {
     pg: PgBackend,
     endpoints: WebhookEndpoints,
     secrets: EndpointSecrets,
-    cache: Arc<EndpointCache>,
     sender: WebhookSender,
     org: String,
     tag: String,
@@ -72,12 +71,13 @@ async fn rig(dir: String) -> Rig {
     let pg = PgBackend::connect(&std::env::var("DATABASE_URL").unwrap()).await.unwrap();
     let keys = SecretKeys::parse(KEYS).unwrap();
     let store = Arc::new(PgWebhookEndpointsStore::new(pg.clone(), keys.clone()));
-    let cache = EndpointCache::new(store.clone());
+    // Held for less than the first retry waits, so a retry reads the endpoint as it is then.
+    let cache = EndpointCache::new(store.clone(), Duration::from_millis(100));
     // The receiver is on loopback, which the guard refuses: its socket is let through, and 9445, where nothing
     // listens. 9444 stays refused.
     let guard = Guard::allowing(vec!["127.0.0.1:9443".parse().unwrap(), "127.0.0.1:9445".parse().unwrap()]);
     let marks = PgDeliveryMarks::new(pg.clone());
-    let sender = WebhookSender::new(cache.clone(), marks, guard, Duration::from_secs(1));
+    let sender = WebhookSender::new(cache, marks, guard, Duration::from_secs(1));
     let tag = tag();
     let org = format!("org_wd{tag}");
     let mut conn = pg.diesel.write().await.unwrap();
@@ -88,7 +88,7 @@ async fn rig(dir: String) -> Rig {
         .unwrap();
     drop(conn);
     let secrets = EndpointSecrets::new(Arc::new(PgEndpointSecretsStore::new(pg.clone(), keys)));
-    Rig { dir, endpoints: WebhookEndpoints::new(store), secrets, cache, sender, org, tag, pg }
+    Rig { dir, endpoints: WebhookEndpoints::new(store), secrets, sender, org, tag, pg }
 }
 
 impl Rig {
@@ -253,7 +253,6 @@ async fn every_secret_signs_so_a_receiver_holding_only_the_newest_accepts() {
     let r = rig(dir).await;
     let (endpoint, _) = r.endpoint(&r.url(9443, "hook")).await;
     let newest = r.secrets.create(&r.org, &endpoint).await.unwrap();
-    r.cache.reload().await.unwrap();
     r.trust(&[&newest]);
     let id = r.deliver(&endpoint, &r.org).await;
     assert_eq!(r.ended(&id).await, End::Delivered(1));
@@ -268,7 +267,6 @@ async fn a_deleted_secret_no_longer_signs() {
     let (endpoint, first) = r.endpoint(&r.url(9443, "hook")).await;
     r.secrets.create(&r.org, &endpoint).await.unwrap();
     r.secrets.delete(&r.org, &endpoint, &first.id).await.unwrap();
-    r.cache.reload().await.unwrap();
     r.trust(&[&first]);
     let id = r.deliver(&endpoint, &r.org).await;
     assert_eq!(r.ended(&id).await, End::Dropped(3));
@@ -393,7 +391,6 @@ async fn disabling_the_endpoint_between_attempts_stops_its_retries() {
     let (endpoint, _) = r.endpoint(&r.url(9443, "hook")).await;
     let id = r.deliver(&endpoint, &r.org).await;
     r.endpoints.set_enabled(&r.org, &endpoint, false).await.unwrap();
-    r.cache.reload().await.unwrap();
     assert_eq!(r.ended(&id).await, End::Dropped(1));
     let seen = r.seen();
     assert!(seen.len() == 1 && seen[0].starts_with("FAIL"), "{seen:?}");

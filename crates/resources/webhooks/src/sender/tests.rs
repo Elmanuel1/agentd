@@ -77,9 +77,12 @@ fn change(url: &str) -> Change {
     }
 }
 
-/// Endpoint `a` of org_1 at `url`, signed with `whsec_c2VjcmV0`, before any load.
+/// How long the tests' caches hold an endpoint: longer than any test, unless a test needs it to lapse.
+const HELD: Duration = Duration::from_secs(300);
+
+/// Endpoint `a` of org_1 at `url`, signed with `whsec_c2VjcmV0`, not yet fetched.
 fn hooks(url: &str) -> Arc<EndpointCache> {
-    EndpointCache::new(Arc::new(Memory::with("a", "org_1", url, &["whsec_c2VjcmV0"])))
+    EndpointCache::new(Arc::new(Memory::with("a", "org_1", url, &["whsec_c2VjcmV0"])), HELD)
 }
 
 #[tokio::test]
@@ -150,7 +153,7 @@ async fn each_secret_of_the_endpoint_signs_the_delivery() {
     let store =
         Memory::with("a", "org_1", &url, &["whsec_c2VjcmV0", "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"]);
     let sender = WebhookSender::new(
-        EndpointCache::new(Arc::new(store)),
+        EndpointCache::new(Arc::new(store), HELD),
         marks.clone(),
         guard,
         Duration::from_millis(10),
@@ -172,7 +175,7 @@ async fn a_disabled_or_deleted_endpoint_gets_nothing_and_is_read_once() {
     let store = Arc::new(Memory::with("a", "org_1", &url, &["whsec_c2VjcmV0"]));
     store.endpoints.lock()[0].enabled = false;
     let sender = WebhookSender::new(
-        EndpointCache::new(store.clone()),
+        EndpointCache::new(store.clone(), HELD),
         marks.clone(),
         guard,
         Duration::from_millis(10),
@@ -181,7 +184,7 @@ async fn a_disabled_or_deleted_endpoint_gets_nothing_and_is_read_once() {
     sender.handle(&change(&url)).await.unwrap();
     assert_eq!(n.load(Ordering::SeqCst), 0);
     assert_eq!(marks.0.lock().as_slice(), [("dropped whe_1".to_owned(), 0), ("dropped whe_1".to_owned(), 0)]);
-    assert_eq!(*store.fetched.lock(), 1, "a gone endpoint is held as gone until the next reload");
+    assert_eq!(*store.fetched.lock(), 1, "a gone endpoint is held as gone until it lapses");
 }
 
 #[tokio::test]
@@ -190,7 +193,7 @@ async fn an_endpoint_of_another_organization_than_the_event_is_never_called() {
     let marks = Arc::new(Marks::default());
     let store = Arc::new(Memory::with("a", "org_2", &url, &["whsec_c2VjcmV0"]));
     let sender =
-        WebhookSender::new(EndpointCache::new(store), marks.clone(), guard, Duration::from_millis(10));
+        WebhookSender::new(EndpointCache::new(store, HELD), marks.clone(), guard, Duration::from_millis(10));
     sender.handle(&change(&url)).await.unwrap();
     assert_eq!(n.load(Ordering::SeqCst), 0);
     assert_eq!(marks.0.lock().as_slice(), [("dropped whe_1".to_owned(), 0)]);
@@ -201,11 +204,11 @@ async fn a_retry_reads_the_endpoint_again_and_stops_once_it_is_disabled() {
     let (url, guard, _, n) = receiver(StatusCode::UNAUTHORIZED).await;
     let marks = Arc::new(Marks::default());
     let store = Arc::new(Memory::with("a", "org_1", &url, &["whsec_c2VjcmV0"]));
-    let cache = EndpointCache::new(store.clone());
-    let sender = WebhookSender::new(cache.clone(), marks.clone(), guard, Duration::from_millis(50));
+    // Held for less than the first retry waits, so the retry reads the endpoint again.
+    let cache = EndpointCache::new(store.clone(), Duration::from_millis(10));
+    let sender = WebhookSender::new(cache, marks.clone(), guard, Duration::from_millis(50));
     sender.handle(&change(&url)).await.unwrap();
     store.endpoints.lock()[0].enabled = false;
-    cache.reload().await.unwrap();
     ended(&marks).await;
     assert_eq!(n.load(Ordering::SeqCst), 1);
     assert_eq!(marks.0.lock().as_slice(), [("dropped whe_1".to_owned(), 1)]);
@@ -216,13 +219,10 @@ async fn a_retry_whose_endpoint_cannot_be_read_counts_the_attempt_as_failed_and_
     let (url, guard, _, n) = receiver(StatusCode::UNAUTHORIZED).await;
     let marks = Arc::new(Marks::default());
     let store = Arc::new(Memory::with("a", "org_1", &url, &["whsec_c2VjcmV0"]));
-    let cache = EndpointCache::new(store.clone());
-    let sender = WebhookSender::new(cache.clone(), marks.clone(), guard, Duration::from_millis(50));
+    // Held for less than the first retry waits, so each retry asks the store, which is down.
+    let cache = EndpointCache::new(store.clone(), Duration::from_millis(10));
+    let sender = WebhookSender::new(cache, marks.clone(), guard, Duration::from_millis(50));
     sender.handle(&change(&url)).await.unwrap();
-    // A reload while it is disabled leaves the key cold, so each retry asks the store, which is down.
-    store.endpoints.lock()[0].enabled = false;
-    cache.reload().await.unwrap();
-    store.endpoints.lock()[0].enabled = true;
     *store.down.lock() = true;
     ended(&marks).await;
     assert_eq!(n.load(Ordering::SeqCst), 1);

@@ -80,7 +80,8 @@ impl WebhookEndpoints {
         Ok(self.store.get(org, id).await?)
     }
 
-    /// Stop or restart events to `org`'s endpoint `id`; once each replica reloads, its queued deliveries are dropped.
+    /// Stop or restart events to `org`'s endpoint `id`; once each replica's copy lapses, its queued deliveries are
+    /// dropped.
     pub async fn set_enabled(&self, org: &str, id: &str, enabled: bool) -> Result<(), EndpointError> {
         self.store.set_enabled(org, id, enabled).await?;
         tracing::info!(endpoint = %id, organization = %org, enabled, "webhooks: endpoint changed");

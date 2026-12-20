@@ -198,7 +198,7 @@ async fn a_pending_delivery_is_sent_by_a_sender_started_after_it_was_written() {
 
     let marks = store_postgres::PgDeliveryMarks::new(rig.pg.clone());
     let guard = shared::net::Guard::allowing(vec![addr]);
-    let cache = webhooks::EndpointCache::new(store);
+    let cache = webhooks::EndpointCache::new(store, std::time::Duration::from_secs(300));
     let sender = webhooks::WebhookSender::new(cache, marks, guard, std::time::Duration::from_millis(10));
     let change = Change {
         table: "webhook_deliveries".into(),

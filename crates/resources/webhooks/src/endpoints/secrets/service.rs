@@ -21,7 +21,7 @@ impl EndpointSecrets {
     }
 
     /// A new secret for `org`'s endpoint `endpoint`: the only time its value is returned. Deliveries carry its
-    /// signature beside the others' once each replica's endpoint cache reloads.
+    /// signature beside the others' once each replica's copy of the endpoint lapses.
     pub async fn create(&self, org: &str, endpoint: &str) -> Result<NewSecret, EndpointError> {
         let secret = NewSecret::generate();
         if !self.secrets.create(org, endpoint, &secret, MAX_SECRETS).await? {

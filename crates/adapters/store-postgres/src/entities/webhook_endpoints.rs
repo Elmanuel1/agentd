@@ -265,16 +265,6 @@ impl NativeWebhookEndpointsStore for PgWebhookEndpointsStore {
         .map_err(diesel_be)?
     }
 
-    async fn sending(&self) -> Result<Vec<Endpoint>, StoreError> {
-        let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
-        let rows: Vec<Sending> =
-            diesel::sql_query(format!("{SENDING} ORDER BY e.endpoint_id, s.created_at, s.secret_id"))
-                .load(&mut conn)
-                .await
-                .map_err(diesel_be)?;
-        Ok(self.opened(rows))
-    }
-
     async fn sending_one(&self, id: &str) -> Result<Option<Endpoint>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let rows: Vec<Sending> =

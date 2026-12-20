@@ -40,8 +40,6 @@ pub trait WebhookEndpointsStore: Send + Sync {
         enabled: bool,
     ) -> BoxFuture<'a, Result<(), StoreError>>;
     fn delete<'a>(&'a self, org: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), StoreError>>;
-    /// Every enabled endpoint with its secrets opened.
-    fn sending(&self) -> BoxFuture<'_, Result<Vec<Endpoint>, StoreError>>;
     /// The endpoint `id` with its secrets opened, when it exists and is enabled.
     fn sending_one<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Endpoint>, StoreError>>;
 }
@@ -62,7 +60,6 @@ pub trait NativeWebhookEndpointsStore: Send + Sync {
         enabled: bool,
     ) -> impl Future<Output = Result<(), StoreError>> + Send;
     fn delete(&self, org: &str, id: &str) -> impl Future<Output = Result<(), StoreError>> + Send;
-    fn sending(&self) -> impl Future<Output = Result<Vec<Endpoint>, StoreError>> + Send;
     fn sending_one(&self, id: &str) -> impl Future<Output = Result<Option<Endpoint>, StoreError>> + Send;
 }
 
@@ -90,9 +87,6 @@ impl<T: NativeWebhookEndpointsStore> WebhookEndpointsStore for T {
     }
     fn delete<'a>(&'a self, org: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
         Box::pin(NativeWebhookEndpointsStore::delete(self, org, id))
-    }
-    fn sending(&self) -> BoxFuture<'_, Result<Vec<Endpoint>, StoreError>> {
-        Box::pin(NativeWebhookEndpointsStore::sending(self))
     }
     fn sending_one<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Endpoint>, StoreError>> {
         Box::pin(NativeWebhookEndpointsStore::sending_one(self, id))

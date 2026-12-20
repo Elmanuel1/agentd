@@ -109,10 +109,6 @@ impl NativeWebhookEndpointsStore for Memory {
             false => Err(missing(id)),
         }
     }
-    async fn sending(&self) -> Result<Vec<Endpoint>, StoreError> {
-        let endpoints = self.endpoints.lock().clone();
-        Ok(endpoints.iter().filter(|e| e.enabled).map(|e| self.opened(e)).collect())
-    }
     async fn sending_one(&self, id: &str) -> Result<Option<Endpoint>, StoreError> {
         *self.fetched.lock() += 1;
         if *self.down.lock() {

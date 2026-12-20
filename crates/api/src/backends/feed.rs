@@ -44,9 +44,8 @@ pub(crate) async fn start(
     ];
     match &hooks.keys {
         Some(keys) => {
-            let endpoints =
-                EndpointCache::new(Arc::new(PgWebhookEndpointsStore::new(pg.clone(), keys.clone())));
-            drop(endpoints.spawn(hooks.reload));
+            let store = Arc::new(PgWebhookEndpointsStore::new(pg.clone(), keys.clone()));
+            let endpoints = EndpointCache::new(store, hooks.cache_ttl);
             let marks = PgDeliveryMarks::new(pg.clone());
             let guard = shared::net::Guard::default();
             handlers.push(Arc::new(WebhookSender::new(endpoints, marks, guard, WEBHOOK_RETRY)));

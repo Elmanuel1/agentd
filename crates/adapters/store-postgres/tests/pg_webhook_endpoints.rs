@@ -108,7 +108,6 @@ async fn each_secret_is_sealed_and_opened_for_the_sender_and_only_its_organizati
         (org, "https://hooks.example.com/in")
     );
     assert_eq!(sending.secrets, vec![signing(&first), signing(&second)]);
-    assert!(store.sending().await.unwrap().iter().any(|e| e.key == id));
     assert_eq!(
         secrets.list(org, id).await.unwrap().iter().map(|s| s.id.clone()).collect::<Vec<_>>(),
         [first.id.clone(), second.id.clone()]

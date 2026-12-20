@@ -31,7 +31,7 @@ pub struct Config {
     pub streams: StreamsConfig,
     /// What this replica runs, and the loop's settings.
     pub agent_loop: LoopConfig,
-    /// The keys webhook endpoint secrets are sealed under, and how often endpoints reload.
+    /// The keys webhook endpoint secrets are sealed under, and how long a replica holds an endpoint.
     pub webhooks: WebhooksConfig,
     /// The scheduler sink (`AGENTD_SCHEDULER`).
     pub scheduler: SchedulerConfig,

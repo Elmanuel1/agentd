@@ -129,7 +129,7 @@ async fn run(config: &Config, command: WebhookCommand) -> Result<(Vec<String>, E
             println!("{}", secret.value.expose_secret());
             done(format!(
                 "created secret {} of webhook endpoint {endpoint} (printed once, above); deliveries carry its \
-                 signature once each replica reloads its endpoints",
+                 signature once each replica's copy of the endpoint lapses",
                 secret.id
             ))
         }

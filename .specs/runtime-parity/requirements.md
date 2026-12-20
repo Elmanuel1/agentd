@@ -789,8 +789,8 @@ Every table and index of the plan ships here, production-safe, except V12's two 
   passed over"; `pg_fires` "one of many concurrent claims runs the fire and the rest wait", "a claim whose owner
   stopped is taken over until its attempts run out"; `change_feed` "a deployment write leaves the outbox empty", "a
   deployment's schedule changes reach the scheduler through the WAL".
-- **H1.** `crates/resources/webhooks`: endpoints and their sealed secrets in Postgres, held by each replica and
-  reloaded every 5 minutes (H-7, D49); one INSERT of deliveries per status change, one row per enabled endpoint of
+- **H1.** `crates/resources/webhooks`: endpoints and their sealed secrets in Postgres, read by each replica on first use and
+  held 5 minutes, at most 10,000 (H-7, D49); one INSERT of deliveries per status change, one row per enabled endpoint of
   the organization, a session's archive among them (F-6), in its commit; the change feed hands each new `webhook_deliveries` row to the sender, which signs,
   POSTs with a 10 s timeout, runs the row's two retries on a task of its own, and marks the row with 1 `UPDATE
   webhook_deliveries SET delivered_at` or `dropped_at`, `attempt` (H-4). Tests: signature verified with the SDK's

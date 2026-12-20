@@ -1,29 +1,23 @@
-//! The endpoints the sender posts to, held in memory and reloaded whole on a fixed interval, so a send reads
-//! neither Postgres nor a secret. An endpoint missing from the last load (made since) is fetched on its first
-//! delivery and kept until the next reload; one that is gone or disabled is kept as gone, so a backlog of its
-//! deliveries reads it once. A fetch that a reload overtakes is not kept: the reload's view is newer.
+//! The endpoints the sender posts to, kept in memory so a send reads neither Postgres nor a secret. An endpoint is
+//! fetched, its secrets opened, the first time a delivery needs it, then held for a fixed time; one that is gone or
+//! disabled is held as gone for that time too, so a backlog of its deliveries reads it once. At most
+//! [`CAPACITY`] endpoints are held; past that the least used go first.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::RwLock;
-use tokio::task::JoinHandle;
+use moka::future::Cache;
 
 use super::store::{StoreError, WebhookEndpointsStore};
 use super::types::Endpoint;
 
-/// Every replica's copy of the enabled endpoints.
+/// The most endpoints a replica holds.
+pub const CAPACITY: u64 = 10_000;
+
+/// Each replica's copy of the endpoints it has sent to lately.
 pub struct EndpointCache {
     store: Arc<dyn WebhookEndpointsStore>,
-    held: RwLock<Held>,
-}
-
-/// What is held, and how many reloads have replaced it.
-#[derive(Default)]
-struct Held {
-    reloads: u64,
-    endpoints: HashMap<String, Option<Arc<Endpoint>>>,
+    held: Cache<String, Option<Arc<Endpoint>>>,
 }
 
 impl std::fmt::Debug for EndpointCache {
@@ -33,53 +27,22 @@ impl std::fmt::Debug for EndpointCache {
 }
 
 impl EndpointCache {
-    /// Empty, over `store`: [`Self::reload`] or [`Self::spawn`] fills it.
-    pub fn new(store: Arc<dyn WebhookEndpointsStore>) -> Arc<Self> {
-        Arc::new(Self { store, held: RwLock::new(Held::default()) })
+    /// Empty, over `store`, holding each endpoint for `ttl` after it is fetched.
+    pub fn new(store: Arc<dyn WebhookEndpointsStore>, ttl: Duration) -> Arc<Self> {
+        Self::with_capacity(store, ttl, CAPACITY)
     }
 
-    /// Reload now, then every `every`. A failed load keeps the endpoints last loaded.
-    pub fn spawn(self: &Arc<Self>, every: Duration) -> JoinHandle<()> {
-        let me = self.clone();
-        tokio::spawn(async move {
-            let mut tick = tokio::time::interval(every);
-            loop {
-                tick.tick().await;
-                if let Err(e) = me.reload().await {
-                    tracing::warn!(error = %e, "webhooks: the endpoints did not load; the last ones are kept");
-                }
-            }
-        })
+    fn with_capacity(store: Arc<dyn WebhookEndpointsStore>, ttl: Duration, capacity: u64) -> Arc<Self> {
+        Arc::new(Self { store, held: Cache::builder().max_capacity(capacity).time_to_live(ttl).build() })
     }
 
-    /// Replace what is held with every enabled endpoint the store has now.
-    pub async fn reload(&self) -> Result<(), StoreError> {
-        let loaded = self.store.sending().await?;
-        let fresh = loaded.into_iter().map(|e| (e.key.clone(), Some(Arc::new(e)))).collect();
-        let mut held = self.held.write().await;
-        held.reloads += 1;
-        held.endpoints = fresh;
-        Ok(())
-    }
-
-    /// The enabled endpoint `key`: held, or fetched and then held; `None` when it is gone or disabled.
+    /// The enabled endpoint `key`: held, or fetched and then held; `None` when it is gone or disabled. Deliveries
+    /// that miss the same key at once share one fetch; a fetch that fails is not held.
     pub async fn endpoint(&self, key: &str) -> Result<Option<Arc<Endpoint>>, StoreError> {
-        loop {
-            let reloads = {
-                let held = self.held.read().await;
-                if let Some(found) = held.endpoints.get(key) {
-                    return Ok(found.clone());
-                }
-                held.reloads
-            };
-            let fetched = self.store.sending_one(key).await?.map(Arc::new);
-            let mut held = self.held.write().await;
-            // A reload that finished during the fetch is newer: what it holds wins, and a key it lacks is fetched
-            // again against it.
-            if held.reloads == reloads {
-                return Ok(held.endpoints.entry(key.to_owned()).or_insert(fetched).clone());
-            }
-        }
+        self.held
+            .try_get_with_by_ref(key, async { Ok(self.store.sending_one(key).await?.map(Arc::new)) })
+            .await
+            .map_err(|e: Arc<StoreError>| (*e).clone())
     }
 }
 

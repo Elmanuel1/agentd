@@ -52,7 +52,7 @@ fakes in test code, never from configuration ([Security](#security)).
 | `AGENTD_RUNTIME_KEYS` | unset (no runtime key) | agentd's runtime keys, `sk-ant-oat01-…`, comma separated, the current one first |
 | `AGENTD_ANTHROPIC_API_KEY` | unset (no Anthropic models) | The loop's key for the Messages API |
 | `AGENTD_OPENROUTER_API_KEY` | unset (no OpenAI-compatible models) | The loop's key for the API at `AGENTD_MODEL_BASE_URL` |
-| `AGENTD_WEBHOOK_ENDPOINT_RELOAD_SECONDS` | `300` | How often each replica reloads every webhook endpoint and its secrets from Postgres (see [Webhooks](#webhooks)) |
+| `AGENTD_WEBHOOK_ENDPOINT_CACHE_SECONDS` | `300` | How long a replica holds a webhook endpoint and its opened secrets after reading them from Postgres; at most 10,000 are held (see [Webhooks](#webhooks)) |
 | `RUST_LOG` | `info` | Log level |
 
 
@@ -850,17 +850,18 @@ agentd webhook-endpoints create --org org_01abc --url https://hooks.example.com/
 # stdout: the endpoint id (whep_…), then its first secret (whsec_…), shown this once
 ```
 
-Give the receiver the secret; it verifies each post with Standard Webhooks. Within
-`AGENTD_WEBHOOK_ENDPOINT_RELOAD_SECONDS` (5 minutes by default) every replica sends to the new endpoint; a replica
-that meets an endpoint it has not loaded yet reads it at once.
+Give the receiver the secret; it verifies each post with Standard Webhooks. A replica reads an endpoint and opens its
+secrets the first time a delivery needs it, then holds it for `AGENTD_WEBHOOK_ENDPOINT_CACHE_SECONDS` (5 minutes by
+default) and reads it again after that. A replica holds at most 10,000 endpoints; past that the least used go first.
+A change below reaches a replica once its copy of the endpoint lapses.
 
 | Command | What it does |
 |---|---|
 | `create --org <org> --url <https url> [--id <id>]` | Makes an endpoint with a generated `whep_…` id, or the id given, and its first secret. Prints the id, then the secret |
 | `list --org <org>` | One line per endpoint: id, URL, `enabled` or `disabled`, when it was made |
-| `disable --org <org> <id>`, `enable --org <org> <id>` | A disabled endpoint gets no new event. Deliveries already queued for it, retries included, are dropped unsent once each replica has reloaded |
-| `delete --org <org> <id>` | Deletes the endpoint, its secrets and its deliveries, in one transaction. A replica that still holds it stops at its next reload |
-| `secrets create --org <org> <id>` | Adds a secret, up to 5 (two creates at once cannot pass 5). Prints it this once. Posts carry its signature once each replica has reloaded |
+| `disable --org <org> <id>`, `enable --org <org> <id>` | A disabled endpoint gets no new event. Deliveries already queued for it, retries included, are dropped unsent once each replica's copy has lapsed |
+| `delete --org <org> <id>` | Deletes the endpoint, its secrets and its deliveries, in one transaction. A replica that still holds it stops once its copy lapses |
+| `secrets create --org <org> <id>` | Adds a secret, up to 5 (two creates at once cannot pass 5). Prints it this once. Posts carry its signature once each replica's copy has lapsed |
 | `secrets list --org <org> <id>` | One line per secret: its `whsk_…` id and when it was made. Never the value |
 | `secrets delete --org <org> <id> <secret>` | Deletes a secret. The last one is refused, even when two deletes run at once: delete the endpoint instead |
 
