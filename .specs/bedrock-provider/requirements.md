@@ -51,9 +51,9 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-11 | While `AGENTD_BEDROCK_ROLE_ARN` is set, the Bedrock client shall sign as that role, assumed with the default chain's credentials. |
 | BR-12 | The Bedrock client shall call the region `AGENTD_BEDROCK_REGION` names, else the region `sdk_config` resolves (`AWS_REGION`, `AWS_DEFAULT_REGION`, the profile's, `us-east-1`). |
 | BR-13 | While `AGENTD_BEDROCK_ENDPOINT` is set, the Bedrock client shall call that base URL instead of `https://bedrock-runtime.<region>.amazonaws.com`. |
-| BR-14 | If `AGENTD_BEDROCK_ENDPOINT` fails `aws_common::endpoint_problem`, then agentd shall refuse to start with an error that names the variable and the problem. |
+| BR-14 | If `AGENTD_BEDROCK_ENDPOINT` fails `aws_common::endpoint_problem`, or is `http://` to a host other than a loopback address or `localhost`, then agentd shall refuse to start with an error that names the variable and the problem. |
 | BR-15 | If the default chain yields no credentials for a call, then the Bedrock client shall return a retryable model error. |
-| BR-16 | The Bedrock client shall keep TCP keepalive on its connections. |
+| BR-16 | The Bedrock client shall keep TCP keepalive on its connections with an idle time of 60 seconds. |
 | BR-17 | The Bedrock client shall allow each call the loop's 600-second deadline. |
 
 ## Model list, limits, cost (D15 to D19)
@@ -79,7 +79,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 |---|---|
 | BR-30 | The Bedrock client shall send an Anthropic model the Anthropic provider's request body, built for the id's Anthropic part, without `model` and `metadata`, with `anthropic_version: "bedrock-2023-05-31"`. |
 | BR-31 | When a call to an Anthropic model compacts or carries a compaction block, the Bedrock client shall send `anthropic_beta: ["compact-2026-09-04"]` in the body. |
-| BR-32 | When a thread on a Bedrock Anthropic model compacts, the loop shall use the provider compaction. |
+| BR-32 | When a thread on a Bedrock Anthropic model that supports compaction on Bedrock (Fable 5.1, Fable 5, Mythos 5.1, Mythos 5, Opus 5.5, Opus 5, Opus 4.8, Opus 4.7, Sonnet 5.5, Sonnet 5 and Haiku 5.5) compacts, the loop shall use the provider compaction. |
 | BR-33 | When a thread on any other Bedrock model compacts, the loop shall use the handoff prompt. |
 | BR-34 | The Bedrock client shall read an InvokeModel response as the Anthropic provider reads one: content blocks, stop reason and usage, cache tokens included. |
 

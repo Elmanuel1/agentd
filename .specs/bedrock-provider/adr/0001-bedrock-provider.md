@@ -51,10 +51,12 @@ served with tool calls through Converse, and only some through Chat Completions 
 ## Consequences
 
 - Any Bedrock chat model with tool calls runs an agent once listed in `AGENTD_MODELS`, with limits, cost and
-  session budgets, and Anthropic models keep compaction and signed thinking.
+  session budgets. Anthropic models keep signed thinking, and those Bedrock serves compaction for keep the provider
+  compaction; the rest compact with the handoff prompt.
 - Limits and prices depend on a community-maintained list: a new model can be missing until the list adds it (its
   step fails, naming the model), and a wrong rate under- or over-counts a budget. Operators can point
   `AGENTD_MODEL_PRICES_URL` at their own copy.
 - Converse models get no prompt caching and no effort setting, and compact with the handoff prompt.
 - Models Bedrock serves only on mantle fail with Bedrock's error.
-- The `loop` service account needs a Bedrock role; Pod Identity with the network policy on needs one egress rule.
+- Each `loop` or `all` service account needs a Bedrock role; Pod Identity with the network policy on needs one
+  egress rule for those pods.
