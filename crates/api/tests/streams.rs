@@ -74,7 +74,7 @@ impl Sse {
 fn live_on_valkey() -> Option<Arc<dyn LiveStreams>> {
     let url = std::env::var("AGENTD_VALKEY_URL").ok()?;
     let valkey = signals_valkey::Valkey::open(&url, false).unwrap();
-    Some(Arc::new(ValkeyLive::connect(&valkey).unwrap()))
+    Some(Arc::new(ValkeyLive::connect(&valkey)))
 }
 
 fn streaming(live: &Arc<dyn LiveStreams>) -> Streaming {

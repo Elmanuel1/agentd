@@ -48,7 +48,7 @@ struct Pushed {
 impl ValkeyLive {
     /// Live streams on `valkey`'s shared connection, and this replica's subscriber, which
     /// connects in the background, so a replica starts while Valkey is down.
-    pub fn connect(valkey: &valkey::Valkey) -> Result<Self, RedisError> {
+    pub fn connect(valkey: &valkey::Valkey) -> Self {
         let notices = broadcast::channel(NOTICES).0;
         let heard = notices.clone();
         let listener = Listener::start(
@@ -59,7 +59,7 @@ impl ValkeyLive {
                 }
             }),
         );
-        Ok(Self { shared: valkey.shared(), listener, notices })
+        Self { shared: valkey.shared(), listener, notices }
     }
 }
 

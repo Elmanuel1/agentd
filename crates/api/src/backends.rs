@@ -140,8 +140,7 @@ impl Backends {
         let valkey =
             Valkey::open_trusting(&streams.valkey_url, streams.valkey_cluster, streams.valkey_ca.as_deref())
                 .map_err(|e| BootError::Signals(e.to_string()))?;
-        let live: Arc<dyn LiveStreams> =
-            Arc::new(ValkeyLive::connect(&valkey).map_err(|e| BootError::Signals(e.to_string()))?);
+        let live: Arc<dyn LiveStreams> = Arc::new(ValkeyLive::connect(&valkey));
         let (stores, load, keys, fires, sources) = match &config.store {
             store @ StoreConfig::Postgres { .. } => {
                 let retention = config.streams.retention.filter(|_| role.serves_api());
@@ -163,8 +162,7 @@ impl Backends {
                 (pg.stores, pg.load, keys, fires, FireSources::new(sink, feed, queue, scheduling))
             }
         };
-        let signals: Arc<dyn Signals> =
-            Arc::new(ValkeySignals::connect(&valkey).map_err(|e| BootError::Signals(e.to_string()))?);
+        let signals: Arc<dyn Signals> = Arc::new(ValkeySignals::connect(&valkey));
         let admin = Arc::new(AdminKeysService::new(stores.admin_keys.clone(), peppers.clone()));
         let admin_keys: Arc<dyn AdminKeySource> = Arc::new(Observed::new(admin, metrics.clone()));
         let environment_keys = EnvironmentKeysService::new(stores.environment_keys.clone(), peppers)

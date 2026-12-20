@@ -38,9 +38,7 @@ pub async fn spawn(
     };
     let client = ModelRouter::from_config(&providers).map_err(BootError::Loop)?;
     let budget: Arc<dyn ModelBudget> = match c.rpm.or(c.itpm) {
-        Some(_) => Arc::new(
-            ValkeyBudget::connect(valkey, c.rpm, c.itpm).map_err(|e| BootError::Loop(e.to_string()))?,
-        ),
+        Some(_) => Arc::new(ValkeyBudget::connect(valkey, c.rpm, c.itpm)),
         None => Arc::new(Unlimited),
     };
     let models = Models {

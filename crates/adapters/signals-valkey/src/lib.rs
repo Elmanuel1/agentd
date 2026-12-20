@@ -15,7 +15,7 @@ mod valkey;
 use std::time::Duration;
 
 use futures::StreamExt;
-use redis::{AsyncCommands, RedisError};
+use redis::AsyncCommands;
 use sessions::signals::{CAPACITY, NativeSignals, Signal};
 use sessions::types::SessionId;
 use shared::{BackendError, WorkspaceId};
@@ -50,11 +50,11 @@ impl std::fmt::Debug for ValkeySignals {
 impl ValkeySignals {
     /// Signal on `valkey`'s shared connection and start the subscriber, which
     /// connects in the background, so a replica starts while Valkey is down.
-    pub fn connect(valkey: &Valkey) -> Result<Self, RedisError> {
+    pub fn connect(valkey: &Valkey) -> Self {
         let publisher = valkey.shared();
         let received = broadcast::channel(CAPACITY).0;
         tokio::spawn(subscribe(valkey.clone(), received.clone()));
-        Ok(Self { publisher, received })
+        Self { publisher, received }
     }
 }
 
@@ -123,8 +123,7 @@ mod tests {
     #[tokio::test]
     async fn with_valkey_unreachable_a_replica_starts_and_a_publish_fails_fast() {
         for cluster in [false, true] {
-            let signals =
-                ValkeySignals::connect(&Valkey::open("redis://127.0.0.1:1", cluster).unwrap()).unwrap();
+            let signals = ValkeySignals::connect(&Valkey::open("redis://127.0.0.1:1", cluster).unwrap());
             let signal = Signal { workspace: WorkspaceId::new("wrkspc_1"), session: SessionId::generate() };
             let started = tokio::time::Instant::now();
             assert!(signals.publish(&signal).await.is_err());
@@ -158,7 +157,7 @@ mod tests {
     }
 
     async fn heard_across(valkey: &Valkey) {
-        let (a, b) = (ValkeySignals::connect(valkey).unwrap(), ValkeySignals::connect(valkey).unwrap());
+        let (a, b) = (ValkeySignals::connect(valkey), ValkeySignals::connect(valkey));
         let mut heard = b.subscribe();
         let signal = Signal { workspace: WorkspaceId::new("wrkspc_1"), session: SessionId::generate() };
         // The subscriber connects in the background; publish until it hears.
