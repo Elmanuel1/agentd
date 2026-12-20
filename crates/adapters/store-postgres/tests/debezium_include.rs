@@ -10,7 +10,12 @@ fn tracked_tables() -> Vec<String> {
     for entry in std::fs::read_dir(dir).unwrap() {
         let sql = std::fs::read_to_string(entry.unwrap().path()).unwrap();
         for line in sql.lines() {
-            let Some(rest) = line.strip_prefix("create trigger ") else { continue };
+            let Some(rest) = line
+                .strip_prefix("create trigger ")
+                .or_else(|| line.strip_prefix("create or replace trigger "))
+            else {
+                continue;
+            };
             if let Some((_, table)) = rest.split_once("_history_stamp before insert or update on ") {
                 tables.push(table.trim().to_owned());
             }
