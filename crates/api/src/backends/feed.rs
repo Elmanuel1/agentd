@@ -9,7 +9,7 @@ use opentelemetry::metrics::Meter;
 use sessions::live::LiveStreams;
 use sessions::live_feed::{LiveEnds, LiveEvents};
 use shared::ports::SchedulerPort;
-use shared::ports::changes::ChangeHandler;
+use shared::ports::changes::{ChangeHandler, Source};
 use shared::ports::fire::FireRegistry;
 use signals_valkey::{Valkey, ValkeyChanges};
 use store_postgres::{PgBackend, PgDeliveryMarks, ScheduleOutbox};
@@ -45,9 +45,15 @@ pub(crate) async fn start(
         Arc::new(LiveEvents(live.clone())),
         Arc::new(LiveEnds(live)),
     ];
+    let read: Vec<Source> = handlers.iter().map(|h| h.source()).collect();
     drop(feed.spawn(handlers));
-    feed.trim_unread(&store_postgres::tracked_tables(pg).await?);
+    feed.trim_unread(&unread(store_postgres::tracked_tables(pg).await?, &read));
     Ok(feed)
+}
+
+/// The tables of `tracked` no handler reads: a stream a handler reads is trimmed by its reader.
+fn unread(tracked: Vec<String>, read: &[Source]) -> Vec<String> {
+    tracked.into_iter().filter(|t| !read.contains(&Source::Table(t.clone()))).collect()
 }
 
 /// Where the table changes and an external scheduler's fires arrive.
@@ -88,8 +94,8 @@ impl ChangeFeed {
         }
     }
 
-    /// Keep the streams of `tables`, which no agentd handler reads, from growing without bound;
-    /// Kafka's topics keep their own retention.
+    /// Keep the streams of `tables`, which no agentd handler reads, from growing without bound,
+    /// one trim per stream; Kafka's topics keep their own retention.
     pub(crate) fn trim_unread(&self, tables: &[String]) {
         match self {
             Self::Valkey(feed) => feed.trim_unread(tables),
@@ -103,5 +109,18 @@ impl ChangeFeed {
             Self::Valkey(feed) => feed.spawn_fires(fires),
             Self::Kafka(feed) => feed.spawn_fires(fires),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tracked_table_a_handler_reads_is_left_to_its_reader() {
+        let tracked = ["sessions", "session_events", "agents"].map(String::from).to_vec();
+        let read =
+            [Source::Table("sessions".into()), Source::Table("session_events".into()), Source::Messages];
+        assert_eq!(unread(tracked, &read), vec!["agents".to_owned()]);
     }
 }
