@@ -12,7 +12,7 @@ create table if not exists webhook_endpoints (
     url         text        not null,
     enabled     boolean     not null default true,
     created_at  timestamptz not null default now(),
-    actor       text        not null default 'unattributed',
+    actor       text        not null,
     request_id  text
 );
 alter table webhook_endpoints replica identity full;
@@ -28,7 +28,7 @@ create table if not exists webhook_endpoint_secrets (
     salt         bytea       not null check (octet_length(salt) = 32),
     sealed_value bytea       not null check (octet_length(sealed_value) >= 28),
     created_at   timestamptz not null default now(),
-    actor        text        not null default 'unattributed',
+    actor        text        not null,
     request_id   text
 );
 alter table webhook_endpoint_secrets replica identity full;
