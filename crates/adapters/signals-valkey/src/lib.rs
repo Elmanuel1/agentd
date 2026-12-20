@@ -120,6 +120,14 @@ mod tests {
         assert_eq!(parse("wrkspc_1 not-a-session"), None);
     }
 
+    #[test]
+    fn outside_a_tokio_runtime_opening_valkey_is_an_error() {
+        for cluster in [false, true] {
+            let opened = Valkey::open("redis://127.0.0.1:1", cluster);
+            assert!(opened.unwrap_err().to_string().contains("Tokio runtime"), "cluster {cluster}");
+        }
+    }
+
     #[tokio::test]
     async fn with_valkey_unreachable_a_replica_starts_and_a_publish_fails_fast() {
         for cluster in [false, true] {

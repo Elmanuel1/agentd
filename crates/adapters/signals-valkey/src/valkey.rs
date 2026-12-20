@@ -12,7 +12,8 @@ use futures::stream::BoxStream;
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use redis::cluster::{ClusterClientBuilder, ClusterConfig};
 use redis::{
-    AsyncConnectionConfig, Client, ProtocolVersion, PushKind, RedisError, RedisResult, TlsCertificates,
+    AsyncConnectionConfig, Client, ErrorKind, ProtocolVersion, PushKind, RedisError, RedisResult,
+    TlsCertificates,
 };
 
 mod cluster;
@@ -51,7 +52,7 @@ impl std::fmt::Debug for Valkey {
 impl Valkey {
     /// The Valkey at `url`, a cluster's configuration endpoint when `cluster`. The shared
     /// connection opens in the background and nothing waits on it, so a replica starts while
-    /// Valkey is down.
+    /// Valkey is down. Outside a Tokio runtime it is an error.
     pub fn open(url: &str, cluster: bool) -> Result<Self, RedisError> {
         Self::open_trusting(url, cluster, None)
     }
@@ -59,6 +60,9 @@ impl Valkey {
     /// [`Self::open`], a `rediss://` server's certificate chaining to the PEM
     /// file `ca` when one is given, else to the operating system's roots.
     pub fn open_trusting(url: &str, cluster: bool, ca: Option<&str>) -> Result<Self, RedisError> {
+        let runtime = tokio::runtime::Handle::try_current().map_err(|e| {
+            RedisError::from((ErrorKind::Client, "Valkey opens inside a Tokio runtime", e.to_string()))
+        })?;
         let root_cert = ca.map(std::fs::read).transpose()?;
         let node = match (cluster, &root_cert) {
             (true, _) => Node::Cluster(Arc::new(Cluster::new(cluster_builder(url, &root_cert).build()?))),
@@ -75,7 +79,7 @@ impl Valkey {
             )?),
             Node::Cluster(cluster) => Shared::Cluster(cluster.clone()),
         };
-        drop(tokio::spawn(shared.clone().open()));
+        drop(runtime.spawn(shared.clone().open()));
         Ok(Self { url: url.to_owned(), root_cert, node, shared })
     }
 
