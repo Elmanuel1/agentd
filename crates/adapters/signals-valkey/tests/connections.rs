@@ -1,6 +1,8 @@
 //! A replica's Valkey connections, against the test Valkeys (`AGENTD_VALKEY_URL` standalone,
 //! `AGENTD_VALKEY_CLUSTER_URL` a cluster); skipped without them. A plain probe connection lists
-//! the clients that connected after it, so the tests take turns.
+//! the clients that connected after it, so the tests take turns. One test waits out a trim interval
+//! (65 s): trims run once a minute and have no hook to run sooner, and the test counts the connections
+//! opened and the trims run across one.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
