@@ -14,6 +14,8 @@ use crate::valkey::{SharedConn, Valkey};
 
 /// How often a stream is trimmed.
 const EVERY: Duration = Duration::from_secs(60);
+/// The longest one trim may take; a node that does not answer stalls no later trim.
+const LIMIT: Duration = Duration::from_secs(15);
 /// The heartbeat entries kept.
 const HEARTBEATS: usize = 100;
 /// How far back a stream no group reads is kept.
@@ -35,12 +37,16 @@ impl Keep {
     pub(crate) const HEARTBEATS: Self = Self::Last(HEARTBEATS);
 }
 
-/// Trim `stream` every [`EVERY`], for as long as the task runs.
+/// Trim `stream` every [`EVERY`], each trim within [`LIMIT`], for as long as the task runs.
 pub(crate) async fn every(valkey: Valkey, stream: String, keep: Keep) {
     loop {
         tokio::time::sleep(EVERY).await;
-        if let Err(e) = trim(&valkey, &stream, keep).await {
-            tracing::warn!(stream = %stream, error = %e, "changes: a stream trim failed; it runs again");
+        match tokio::time::timeout(LIMIT, trim(&valkey, &stream, keep)).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => {
+                tracing::warn!(stream = %stream, error = %e, "changes: a stream trim failed; it runs again")
+            }
+            Err(_) => tracing::warn!(stream = %stream, "changes: a stream trim timed out; it runs again"),
         }
     }
 }

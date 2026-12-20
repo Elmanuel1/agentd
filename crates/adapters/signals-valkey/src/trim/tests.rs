@@ -96,8 +96,9 @@ async fn a_stream_a_group_reads_keeps_what_the_group_needs_however_old() {
     }
 }
 
-/// The test Valkeys by URL, each with whether it is a cluster, and a plain connection to it (a
-/// cluster's seed node) that sees its clients.
+/// The test Valkeys by URL, each with whether it is a cluster, and a plain connection to it that
+/// sees its clients: on a cluster, its seed node, which holds every client on a one-node cluster as
+/// CI runs.
 async fn probed() -> Vec<(Valkey, redis::aio::MultiplexedConnection)> {
     let mut probed = Vec::new();
     for (var, cluster) in [("AGENTD_VALKEY_URL", false), ("AGENTD_VALKEY_CLUSTER_URL", true)] {

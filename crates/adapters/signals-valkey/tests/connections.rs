@@ -44,7 +44,8 @@ fn valkeys() -> Vec<(String, bool)> {
         .collect()
 }
 
-/// A plain connection to the Valkey at `url`, a cluster's seed node, which sees its clients.
+/// A plain connection to the Valkey at `url` that sees its clients: on a cluster, its seed node,
+/// which holds every client on a one-node cluster as CI runs.
 struct Probe {
     conn: MultiplexedConnection,
     id: u64,
