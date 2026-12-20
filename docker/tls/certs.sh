@@ -9,7 +9,7 @@ valid() { [ -f "$1" ] && openssl x509 -checkend 3600 -noout -in "$1" >/dev/null 
 covers() {
   san=$(openssl x509 -noout -ext subjectAltName -in "$1" 2>/dev/null) || return 1
   for name in localhost webhook-receiver.test; do
-    printf '%s\n' "$san" | tr ', ' '\n\n' | grep -qx "DNS:$name" || return 1
+    printf '%s\n' "$san" | tr ', ' '\n\n' | grep -Fqx "DNS:$name" || return 1
   done
 }
 valid "$dir/ca.pem" && valid "$dir/server.pem" && covers "$dir/server.pem" && exit 0
