@@ -36,7 +36,7 @@ impl ValkeyBudget {
     /// A budget of `requests` and `tokens` per provider and minute, either
     /// unlimited when `None`, on `valkey`.
     pub fn connect(valkey: &Valkey, requests: Option<u64>, tokens: Option<u64>) -> Result<Self, RedisError> {
-        Ok(Self { conn: valkey.shared()?, requests, tokens })
+        Ok(Self { conn: valkey.shared(), requests, tokens })
     }
 }
 

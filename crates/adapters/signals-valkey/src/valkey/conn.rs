@@ -29,6 +29,14 @@ impl Shared {
             Self::Cluster(cluster) => cluster.shared().await.map(SharedConn::Cluster),
         }
     }
+
+    /// Connect now rather than on the first command; while Valkey is down, that command connects.
+    pub(super) async fn open(self) {
+        let pinged = async { redis::cmd("PING").query_async::<()>(&mut self.get().await?).await };
+        if let Err(e) = pinged.await {
+            tracing::debug!(error = %e, "valkey: the shared connection opens on its first command");
+        }
+    }
 }
 
 /// A clone of the shared connection.

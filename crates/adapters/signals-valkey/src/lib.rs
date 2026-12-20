@@ -48,10 +48,10 @@ impl std::fmt::Debug for ValkeySignals {
 }
 
 impl ValkeySignals {
-    /// Signal through `valkey` and start the subscriber. Both connect when
-    /// first used, so a replica starts while Valkey is down.
+    /// Signal on `valkey`'s shared connection and start the subscriber, which
+    /// connects in the background, so a replica starts while Valkey is down.
     pub fn connect(valkey: &Valkey) -> Result<Self, RedisError> {
-        let publisher = valkey.shared()?;
+        let publisher = valkey.shared();
         let received = broadcast::channel(CAPACITY).0;
         tokio::spawn(subscribe(valkey.clone(), received.clone()));
         Ok(Self { publisher, received })

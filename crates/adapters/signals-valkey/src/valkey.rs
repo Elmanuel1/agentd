@@ -26,12 +26,13 @@ pub(crate) use pubsub::{Heard, Listener};
 /// block (a change stream's 5 s), so only a hung Valkey times out, not a quiet stream.
 const READ_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// A standalone Valkey or a cluster.
+/// A standalone Valkey or a cluster; its clones share its one connection for short commands.
 #[derive(Clone)]
 pub struct Valkey {
     url: String,
     root_cert: Option<Vec<u8>>,
     node: Node,
+    shared: Shared,
 }
 
 #[derive(Clone)]
@@ -48,8 +49,9 @@ impl std::fmt::Debug for Valkey {
 }
 
 impl Valkey {
-    /// The Valkey at `url`, a cluster's configuration endpoint when `cluster`.
-    /// Nothing connects until first used, so a replica starts while Valkey is down.
+    /// The Valkey at `url`, a cluster's configuration endpoint when `cluster`. The shared
+    /// connection opens in the background and nothing waits on it, so a replica starts while
+    /// Valkey is down.
     pub fn open(url: &str, cluster: bool) -> Result<Self, RedisError> {
         Self::open_trusting(url, cluster, None)
     }
@@ -66,7 +68,15 @@ impl Valkey {
             }
             (false, None) => Node::Single(Box::new(Client::open(url)?)),
         };
-        Ok(Self { url: url.to_owned(), root_cert, node })
+        let shared = match &node {
+            Node::Single(client) => Shared::Single(ConnectionManager::new_lazy_with_config(
+                client.as_ref().clone(),
+                ConnectionManagerConfig::new(),
+            )?),
+            Node::Cluster(cluster) => Shared::Cluster(cluster.clone()),
+        };
+        drop(tokio::spawn(shared.clone().open()));
+        Ok(Self { url: url.to_owned(), root_cert, node, shared })
     }
 
     /// A connection of its own, for blocking reads.
@@ -83,15 +93,9 @@ impl Valkey {
         }
     }
 
-    /// A connection shared by short commands, which reconnects by itself.
-    pub(crate) fn shared(&self) -> Result<Shared, RedisError> {
-        Ok(match &self.node {
-            Node::Single(client) => Shared::Single(ConnectionManager::new_lazy_with_config(
-                client.as_ref().clone(),
-                ConnectionManagerConfig::new(),
-            )?),
-            Node::Cluster(cluster) => Shared::Cluster(cluster.clone()),
-        })
+    /// The connection short commands share, which reconnects by itself.
+    pub(crate) fn shared(&self) -> Shared {
+        self.shared.clone()
     }
 
     /// The payloads published on `channel`, until the subscription drops.
