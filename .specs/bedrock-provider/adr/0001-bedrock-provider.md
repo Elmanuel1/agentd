@@ -1,12 +1,15 @@
 # ADR 0001: Amazon Bedrock as a model provider
 
-**Status:** Accepted (user, 2026-12-20)
-**Date:** 2026-12-20
+Status: Accepted
+Date: 2026-12-20
+Deciders: the user (Elmanuel1)
+Scope: agentd's model router, a new `model-bedrock` adapter crate, `aws-common` SigV4 signing, the list-price parser
+and `AGENTD_MODEL_PRICES_URL`'s default; the wire does not change
 
 ## Context
 
 Operators running agentd on AWS want agents to call models through Amazon Bedrock: AWS billing, workload identity
-instead of an API key, and Bedrock's other vendors' models. agentd today has two providers, picked by the model id:
+instead of an API key, and Bedrock's other vendors' models. agentd picks a provider by the model id:
 the Anthropic Messages API for ids without a `/`, and an OpenAI-compatible API (OpenRouter) for `vendor/model` ids
 (`engine/src/model/router.rs:21`). Each provider reports a model's limits from its own models API and prices come
 from a public list.
@@ -25,7 +28,8 @@ served with tool calls through Converse, and only some through Chat Completions 
 3. Requests are signed with SigV4 for `bedrock` with credentials from `aws_common::sdk_config`, the AWS default
    chain, so static keys, IRSA and EKS Pod Identity need no code per option. An optional role is assumed on top.
 4. Limits and per-token prices come from LiteLLM's public model list, read at start and once a day, keyed by the
-   exact Bedrock id. The same list is the Anthropic API's price list, so agentd reads one list; Anthropic and OpenRouter limits stay on their own APIs.
+   exact Bedrock id. The same list is the Anthropic API's price list, so agentd reads one list;
+   Anthropic and OpenRouter limits are read from their own APIs.
 5. The client lives in a new adapter crate, `model-bedrock`, that implements the engine's model port, so the engine
    gains no AWS dependency.
 
