@@ -68,15 +68,17 @@ impl Probe {
             .collect()
     }
 
-    /// Until exactly `n` of agentd's clients connected after the probe, or `within`.
-    async fn holds(&mut self, n: usize, within: Duration, valkey: &str) {
+    /// Until agentd's clients connected after the probe are [`HELD`], [`SUBSCRIPTIONS`] of them
+    /// subscribed, or `within`.
+    async fn holds(&mut self, within: Duration, valkey: &str) {
         let deadline = tokio::time::Instant::now() + within;
         loop {
             let held = self.since().await;
-            if held.len() == n {
+            if held.len() == HELD && self.subscribed().await == SUBSCRIPTIONS {
                 return;
             }
-            assert!(tokio::time::Instant::now() < deadline, "{valkey}: not {n} connections: {held:#?}");
+            let wanted = format!("{HELD} connections, {SUBSCRIPTIONS} subscribed");
+            assert!(tokio::time::Instant::now() < deadline, "{valkey}: not {wanted}: {held:#?}");
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
@@ -161,8 +163,7 @@ async fn a_replica_holds_eight_connections_two_of_them_subscriptions() {
         let replica = boot(&Valkey::open(&url, cluster).unwrap());
         // A live stream listened to, so the live subscriber holds a channel as the signals one does.
         replica.live.listen(&WorkspaceId::new("wrkspc_conn"), &SessionId::generate()).await.unwrap();
-        probe.holds(HELD, Duration::from_secs(5), &url).await;
-        assert_eq!(probe.subscribed().await, SUBSCRIPTIONS, "{url}: {:#?}", probe.since().await);
+        probe.holds(Duration::from_secs(5), &url).await;
     }
 }
 
@@ -197,7 +198,7 @@ async fn with_its_connections_dropped_a_replica_reconnects_and_resubscribes() {
         let (ws, session) = (WorkspaceId::new("wrkspc_conn"), SessionId::generate());
         let (mut notices, mut heard) = (replica.live.notices(), replica.signals.subscribe());
         replica.live.listen(&ws, &session).await.unwrap();
-        probe.holds(HELD, Duration::from_secs(5), &url).await;
+        probe.holds(Duration::from_secs(5), &url).await;
         probe.kill_since().await;
 
         let deadline = tokio::time::Instant::now() + RECOVERY;
@@ -219,6 +220,6 @@ async fn with_its_connections_dropped_a_replica_reconnects_and_resubscribes() {
         while !appended(&replica.live, &mut notices, &ws, &session).await {
             until("the live subscription");
         }
-        probe.holds(HELD, RECOVERY, &url).await;
+        probe.holds(RECOVERY, &url).await;
     }
 }
