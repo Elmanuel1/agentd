@@ -489,11 +489,12 @@ cached, so a revoke holds from the next request.
   `agentd organization create`, which prints the id given with `--id` or a
   generated `org_…` one. Every workspace, environment, key and work item names
   an existing organization: a key create for an unknown one fails and names it.
-  `agentd organization delete` removes the organization and everything it owns
-  in one transaction (its workspaces' rows, its environments and keys), writes a
-  schedule delete for each deployment not archived, then removes the secrets,
-  blobs and dream schedules those rows named; it prints each one it could not
-  remove and exits with failure.
+  `agentd organization delete` removes an organization that owns nothing: no
+  workspace, environment, key (revoked ones included), work item or webhook
+  endpoint names it.
+  Otherwise it deletes nothing, names a table that still names the
+  organization, and exits with failure. Keys are revoked, never deleted, and workspaces are
+  archived, so an organization that has had a key or a workspace stays.
 - **Workspace keys** (`sk-ant-api03-…`, `apikey_…`) act for one org and one
   workspace. Each is a row in the Postgres `api_keys` table: its digest under
   a unique index, its id, org, workspace, name, partial key hint, and the time
@@ -519,7 +520,7 @@ cached, so a revoke holds from the next request.
 
 ```bash
 agentd organization create [--id <org_id>]                                    # prints the new org id, on stdout
-agentd organization delete <org_id>                                           # removes the org and everything it owns
+agentd organization delete <org_id>                                           # removes an org that owns nothing
 agentd keys create --org <org_id> --workspace <workspace_id> [--name <name>]   # prints the key once, on stdout
 agentd keys list                                                              # id, org, workspace, status, hint, created, name
 agentd keys revoke <apikey_id>

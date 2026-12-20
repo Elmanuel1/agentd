@@ -135,7 +135,8 @@ async fn deleting_an_unknown_organization_deletes_nothing() {
     assert!(matches!(store.delete(&org).await, Err(StoreError::NotFound(id)) if id == org.as_str()));
 }
 
-/// An organization with a workspace row, a key naming a workspace with no row, and in those two
+/// An organization with a workspace row, a webhook endpoint with a secret and a delivery, a key naming a
+/// workspace with no row, and in those two
 /// workspaces a credential, a file, a skill version, a memory version with a blob and one without,
 /// a live and an archived deployment and dream, and an agent. Deployment and dream ids carry the
 /// workspace id, so no two seeds name the same schedule.
@@ -185,75 +186,48 @@ async fn seeded(pg: &PgBackend) -> (OrgId, String, String) {
 }
 
 #[tokio::test]
-async fn a_delete_removes_the_organization_and_everything_it_owns() {
+async fn a_delete_of_an_organization_that_owns_anything_deletes_nothing_and_names_what_it_owns() {
     if !enabled() {
         return;
     }
     let pg = backend().await;
     let (org, ws, keyed) = seeded(&pg).await;
-    let (other, other_ws, other_keyed) = seeded(&pg).await;
-    let removed = PgOrganizationsStore::new(pg.clone()).delete(&org).await.unwrap();
-
-    let mut workspaces = removed.workspaces.clone();
-    workspaces.sort();
-    let mut expected = vec![ws.clone(), keyed.clone()];
-    expected.sort();
-    assert_eq!(workspaces, expected);
-    let mut secrets: Vec<String> = removed.secrets.iter().map(ToString::to_string).collect();
-    secrets.sort();
-    let mut want = vec![format!("{ws}/vlt_a/vcrd_a"), format!("{keyed}/vlt_a/vcrd_a")];
-    want.sort();
-    assert_eq!(secrets, want);
-    let mut blobs = removed.blobs.clone();
-    blobs.sort();
-    assert_eq!(
-        blobs,
-        [
-            format!("memory/{ws}/memstore_a/memver_a"),
-            format!("skills/{ws}/skill_a/skver_a"),
-            format!("{ws}/file_a")
-        ]
+    let refused = PgOrganizationsStore::new(pg.clone()).delete(&org).await.unwrap_err();
+    assert!(
+        matches!(&refused, StoreError::NotEmpty(id, table) if id == org.as_str()
+            && ["workspaces", "api_keys", "webhook_endpoints"].contains(&table.as_str())),
+        "{refused:?}"
     );
-    let dreams: Vec<String> = removed.dreams.iter().map(|d| d.key()).collect();
-    assert_eq!(dreams, [format!("dream/drm_a{ws}")]);
-    let counted: Vec<(&str, u64)> = removed.rows.iter().copied().filter(|(_, n)| *n > 0).collect();
-    assert_eq!(
-        counted,
-        [
-            ("deployments", 2),
-            ("dreams", 2),
-            ("credentials", 2),
-            ("files", 1),
-            ("skill_versions", 1),
-            ("memory_versions", 2),
-            ("agents", 1),
-            ("webhook_deliveries", 1),
-            ("webhook_endpoint_secrets", 1),
-            ("webhook_endpoints", 1),
-            ("api_keys", 1),
-            ("workspaces", 1)
-        ]
-    );
-
-    for table in
-        ["credentials", "files", "skill_versions", "memory_versions", "deployments", "dreams", "agents"]
-    {
-        let sql = format!("SELECT count(*) AS n FROM {table} WHERE workspace_id IN ($1, '{keyed}')");
-        assert_eq!(count(&pg, &sql, &ws).await, 0, "{table}");
-    }
+    assert!(refused.to_string().ends_with(": nothing was deleted"), "{refused}");
     for table in ["organizations", "workspaces", "api_keys", "webhook_endpoints"] {
         let sql = format!("SELECT count(*) AS n FROM {table} WHERE org_id = $1");
-        assert_eq!(count(&pg, &sql, org.as_str()).await, 0, "{table}");
+        assert_eq!(count(&pg, &sql, org.as_str()).await, 1, "{table}");
+    }
+    let endpoint = format!("whep_{ws}");
+    for table in ["webhook_endpoint_secrets WHERE endpoint_id", "webhook_deliveries WHERE endpoint_key"] {
+        let sql = format!("SELECT count(*) AS n FROM {table} = $1");
+        assert_eq!(count(&pg, &sql, &endpoint).await, 1, "{table}");
     }
     let kept = [("credentials", 2), ("files", 1), ("deployments", 2), ("dreams", 2), ("agents", 1)];
     for (table, n) in kept {
-        let sql = format!("SELECT count(*) AS n FROM {table} WHERE workspace_id IN ($1, '{other_keyed}')");
-        assert_eq!(count(&pg, &sql, &other_ws).await, n, "another organization's {table} stay");
+        let sql = format!("SELECT count(*) AS n FROM {table} WHERE workspace_id IN ($1, '{keyed}')");
+        assert_eq!(count(&pg, &sql, &ws).await, n, "{table}");
     }
-    for table in ["organizations", "workspaces", "api_keys"] {
-        let sql = format!("SELECT count(*) AS n FROM {table} WHERE org_id = $1");
-        assert_eq!(count(&pg, &sql, other.as_str()).await, 1, "another organization's {table} stay");
+}
+
+#[tokio::test]
+async fn an_organization_that_owns_nothing_is_deleted() {
+    if !enabled() {
+        return;
     }
+    let pg = backend().await;
+    let store = PgOrganizationsStore::new(pg.clone());
+    let org = OrgId::new(format!("org_empty{}", tag()));
+    store.create(&org).await.unwrap();
+    store.delete(&org).await.unwrap();
+    let sql = "SELECT count(*) AS n FROM organizations WHERE org_id = $1";
+    assert_eq!(count(&pg, sql, org.as_str()).await, 0);
+    assert!(matches!(store.delete(&org).await, Err(StoreError::NotFound(_))));
 }
 
 /// A temporary logical slot on a connection of its own, so it goes when the connection closes, on
@@ -281,33 +255,21 @@ async fn changes(slot: &mut (diesel_async::AsyncPgConnection, String), filter: &
 }
 
 #[tokio::test]
-async fn a_delete_writes_a_schedule_delete_for_each_deployment_not_archived() {
+async fn an_organization_delete_is_refused_while_an_environment_names_it_and_announced_once_it_is_empty() {
     if !enabled() || std::env::var("AGENTD_CDC_TESTS").as_deref() != Ok("1") {
         return;
     }
     let pg = backend().await;
     let mut slot = slot().await;
-    let (org, ws, _) = seeded(&pg).await;
-    PgOrganizationsStore::new(pg.clone()).delete(&org).await.unwrap();
-    let inserts = "data LIKE 'table public.schedule_outbox: INSERT:%'";
-    let live = changes(&mut slot, &format!("{inserts} AND data LIKE '%deployment/depl_a{ws}%'")).await;
-    let archived = changes(&mut slot, &format!("{inserts} AND data LIKE '%deployment/depl_b{ws}%'")).await;
-    assert_eq!((live, archived), (1, 0));
-}
-
-#[tokio::test]
-async fn an_organization_delete_announces_the_organization_and_each_cascaded_environment() {
-    if !enabled() || std::env::var("AGENTD_CDC_TESTS").as_deref() != Ok("1") {
-        return;
-    }
-    let pg = backend().await;
-    let mut slot = slot().await;
+    let store = PgOrganizationsStore::new(pg.clone());
     let org = OrgId::new(format!("org_feed{}", tag()));
-    PgOrganizationsStore::new(pg.clone()).create(&org).await.unwrap();
+    store.create(&org).await.unwrap();
     let env = "INSERT INTO environments (org_id, environment_id, name, state, created_at, doc)
                VALUES ($1, $2, 'e', 'active', now(), '{}')";
     exec(&pg, env, org.as_str(), &format!("env_feed{}", tag())).await.unwrap();
-    PgOrganizationsStore::new(pg.clone()).delete(&org).await.unwrap();
+    assert!(matches!(store.delete(&org).await, Err(StoreError::NotEmpty(..))));
+    exec(&pg, "DELETE FROM environments WHERE org_id = $1 AND $2 = $2", org.as_str(), "").await.unwrap();
+    store.delete(&org).await.unwrap();
     let announced = |table: &str| {
         format!(
             "data LIKE 'message:%agentd-history%' AND data LIKE '%\"table\": \"{table}\"%' AND data LIKE '%{}%'",
@@ -316,5 +278,5 @@ async fn an_organization_delete_announces_the_organization_and_each_cascaded_env
     };
     let orgs = changes(&mut slot, &announced("organizations")).await;
     let envs = changes(&mut slot, &announced("environments")).await;
-    assert_eq!((orgs, envs), (1, 1));
+    assert_eq!((orgs, envs), (1, 1), "each delete is announced once");
 }
