@@ -43,7 +43,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-8 | When a call names any other Bedrock id, the Bedrock client shall call Converse (`POST /model/{id}/converse`). |
 | BR-9 | The Bedrock client shall put the Bedrock id in the path percent-encoded, keeping `:`. |
 
-## Credentials and connection (D9 to D14)
+## Credentials and connection (D9 to D12, D14)
 
 | ID | Requirement |
 |---|---|
@@ -73,7 +73,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-28 | The Bedrock client shall price each call at the list's per-token rates for its Bedrock id, counting a missing cache rate at the input rate. |
 | BR-29 | If a budgeted session's agent names a `bedrock/` id the list does not price, then agentd shall refuse the session as it refuses an unpriced Anthropic model. |
 
-## InvokeModel body (D20)
+## InvokeModel body and compaction (D6, D20, D21, D24)
 
 | ID | Requirement |
 |---|---|
