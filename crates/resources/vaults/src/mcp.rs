@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use shared::net::{Caller, Path};
 use shared::{BackendError, OrgId, Timestamp, WorkspaceId};
 
 use crate::refresh::{HttpResponse, Refreshed, request_token};
@@ -116,7 +117,14 @@ impl VaultsService {
             return Ok(Refresh::Failed(None));
         };
         let Some(mcp) = &self.mcp else { return Ok(Refresh::Failed(None)) };
-        let (access_token, expires_at, rotated) = match request_token(&mcp.guard, &refresh).await {
+        let caller = Caller {
+            path: Path::TokenRefresh,
+            organization: org.as_str().to_owned(),
+            workspace: ws.as_str().to_owned(),
+            resource: format!("credential {} in vault {}", id.as_str(), vault.as_str()),
+            api_key: None,
+        };
+        let (access_token, expires_at, rotated) = match request_token(&mcp.guard, &refresh, &caller).await {
             Refreshed::Token { access_token, expires_at, refresh_token } => {
                 (access_token, expires_at, refresh_token)
             }

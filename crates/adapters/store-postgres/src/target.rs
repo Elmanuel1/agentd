@@ -5,7 +5,11 @@ use std::sync::Arc;
 
 use diesel::ConnectionError;
 use diesel_async::AsyncPgConnection;
+use futures::StreamExt;
 use shared::ports::credentials::PasswordSource;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::mpsc;
+use tokio_postgres::AsyncMessage;
 use tokio_postgres::config::{Host, SslMode as PgSslMode};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
@@ -44,12 +48,7 @@ impl Target {
     }
 
     pub(crate) async fn establish(&self) -> Result<AsyncPgConnection, ConnectionError> {
-        let mut config = self.config.clone();
-        if let Some(source) = &self.password {
-            let (host, port, user) = self.login()?;
-            let password = source.password(host, port, user).await.map_err(bad)?;
-            config.password(password);
-        }
+        let config = self.config().await?;
         match &self.tls {
             Some(tls) => {
                 let (client, connection) = config.connect(tls.clone()).await.map_err(failed)?;
@@ -62,6 +61,38 @@ impl Target {
         }
     }
 
+    /// A connection of its own, outside the pool, that has run `LISTEN channel`, and the payloads of the
+    /// notifications it receives. The receiver ends when the connection does.
+    pub(crate) async fn listen(
+        &self,
+        channel: &str,
+    ) -> Result<(tokio_postgres::Client, mpsc::UnboundedReceiver<String>), ConnectionError> {
+        let config = self.config().await?;
+        let (client, notified) = match &self.tls {
+            Some(tls) => {
+                let (client, connection) = config.connect(tls.clone()).await.map_err(failed)?;
+                (client, notifications(connection))
+            }
+            None => {
+                let (client, connection) = config.connect(tokio_postgres::NoTls).await.map_err(failed)?;
+                (client, notifications(connection))
+            }
+        };
+        client.batch_execute(&format!("LISTEN {channel}")).await.map_err(failed)?;
+        Ok((client, notified))
+    }
+
+    /// The connection settings, with a freshly minted password when logins take one.
+    async fn config(&self) -> Result<tokio_postgres::Config, ConnectionError> {
+        let mut config = self.config.clone();
+        if let Some(source) = &self.password {
+            let (host, port, user) = self.login()?;
+            let password = source.password(host, port, user).await.map_err(bad)?;
+            config.password(password);
+        }
+        Ok(config)
+    }
+
     /// The host, port and user a minted password is for.
     fn login(&self) -> Result<(&str, u16, &str), ConnectionError> {
         let host = match self.config.get_hosts().first() {
@@ -72,6 +103,33 @@ impl Target {
         let user = self.config.get_user().ok_or_else(|| bad("an IAM password needs a user"))?;
         Ok((host, port, user))
     }
+}
+
+/// Drive `connection` on a task of its own, passing on each notification's payload until it ends.
+fn notifications<S, T>(mut connection: tokio_postgres::Connection<S, T>) -> mpsc::UnboundedReceiver<String>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    T: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let (sent, received) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let mut messages = futures::stream::poll_fn(move |cx| connection.poll_message(cx));
+        while let Some(message) = messages.next().await {
+            match message {
+                Ok(AsyncMessage::Notification(n)) => {
+                    if sent.send(n.payload().to_owned()).is_err() {
+                        return;
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::warn!(error = %e, "postgres: a listening connection ended");
+                    return;
+                }
+            }
+        }
+    });
+    received
 }
 
 fn bad(e: impl std::fmt::Display) -> ConnectionError {

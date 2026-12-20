@@ -1,5 +1,5 @@
-//! `webhook_deliveries` (V9): one row per event and endpoint, written in
-//! the commit of the change it reports, so a delivery lands exactly when
+//! `webhook_deliveries` (V9): one row per event and enabled endpoint of its
+//! organization (V37), written in the commit of the change it reports, so a delivery lands exactly when
 //! its change does; the change feed hands each new row to the sender, which
 //! records its end here (H-4).
 
@@ -14,6 +14,8 @@ use webhooks::{Delivery, NativeDeliveryMarks};
 
 use crate::PgBackend;
 
+/// One row per event and enabled endpoint of its organization, read in the same statement, so an endpoint made
+/// or disabled before the commit is counted as it is then.
 pub(crate) async fn insert_deliveries(
     c: &mut AsyncPgConnection,
     deliveries: &[Delivery],
@@ -24,11 +26,12 @@ pub(crate) async fn insert_deliveries(
     let col = |f: fn(&Delivery) -> &str| deliveries.iter().map(|r| f(r).to_owned()).collect::<Vec<_>>();
     diesel::sql_query(
         "INSERT INTO webhook_deliveries (webhook_id, endpoint_key, endpoint_url, body, next_attempt_at) \
-         SELECT w, k, u, b, now() FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS d(w, k, u, b)",
+         SELECT d.w, e.endpoint_id, e.url, d.b, now() \
+         FROM unnest($1::text[], $2::text[], $3::text[]) AS d(w, o, b) \
+         JOIN webhook_endpoints e ON e.org_id = d.o AND e.enabled",
     )
     .bind::<Array<Text>, _>(col(|r| &r.webhook_id))
-    .bind::<Array<Text>, _>(col(|r| &r.endpoint_key))
-    .bind::<Array<Text>, _>(col(|r| &r.endpoint_url))
+    .bind::<Array<Text>, _>(col(|r| &r.organization_id))
     .bind::<Array<Text>, _>(col(|r| &r.body))
     .execute(c)
     .await

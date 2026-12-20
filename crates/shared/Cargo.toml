@@ -26,10 +26,13 @@ hmac = { workspace = true }
 zeroize = { workspace = true }
 aws-lc-rs = { workspace = true }
 tracing = { workspace = true }
+opentelemetry = { workspace = true }
 reqwest = { workspace = true }
 
 [dev-dependencies]
+opentelemetry_sdk = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber = { workspace = true }
 
 [lints]
 workspace = true

@@ -432,7 +432,7 @@ async fn a_call_the_server_never_answers_gets_live_s_502_result_and_no_session_e
     // MC-26: live gives up on an unanswered call after about 125 s; the test
     // waits 1 s.
     let Some(rig) = Rig::new().await else { return };
-    let built = api::agent_loop::mcp(&rig.stores, Guard::default(), &Arc::default());
+    let built = api::agent_loop::mcp(&rig.stores, Guard::default());
     assert_eq!(built.timeout, std::time::Duration::from_secs(125), "live's wait (MC-26 capture)");
     let (_server, url, guard) = serve().await;
     let model = Scripted::new(vec![Say::Calls(vec![("mcp__docs__hang", json!({}))]), Say::Text("sorry")]);
@@ -605,7 +605,8 @@ async fn a_refused_or_internal_token_endpoint_records_an_authentication_error() 
     for endpoint in ["/badtoken", "http://169.254.169.254/token"] {
         let (server, url, guard) = serve().await;
         let model = Scripted::new(vec![Say::Text("done")]);
-        let tune = Tune { guard, hooks: Some(super::hooks(&rig)), ..Tune::default() };
+        super::hooks(&rig).await;
+        let tune = Tune { guard, ..Tune::default() };
         let (app, worker_) = worker(&rig, model, tune).await;
         let env = rig.environment("cloud").await;
         let endpoint = match endpoint.starts_with('/') {
@@ -625,7 +626,7 @@ async fn a_refused_or_internal_token_endpoint_records_an_authentication_error() 
         assert!(server.methods().is_empty(), "the server is not called with a dead token");
         assert_eq!(events.last().unwrap()["stop_reason"], json!({"type": "end_turn"}));
         let sent = super::webhooks_about(&cred).await;
-        assert_eq!(sent, ["vault_credential.refresh_failed"], "H-5: {endpoint}");
+        assert_eq!(sent, ["vault_credential.created", "vault_credential.refresh_failed"], "H-5: {endpoint}");
         drop(worker_);
     }
 }

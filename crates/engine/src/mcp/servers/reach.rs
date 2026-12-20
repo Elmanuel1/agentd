@@ -71,7 +71,7 @@ impl Servers {
         };
         let session = s.stored.as_ref().and_then(|c| c.mcp_session_id.clone());
         let opened = match s.allowed {
-            true => Rpc::open(&mcp.guard, &s.url, bearer, session, mcp.timeout).await,
+            true => Rpc::open(&mcp.guard, &s.url, &s.caller, bearer, session, mcp.timeout).await,
             false => Err(Failure::Unreachable),
         };
         match opened {
@@ -102,7 +102,7 @@ impl Servers {
         let opened = match bearer {
             Ok(bearer) => {
                 async {
-                    let mut rpc = Rpc::open(&mcp.guard, &s.url, bearer, None, mcp.timeout).await?;
+                    let mut rpc = Rpc::open(&mcp.guard, &s.url, &s.caller, bearer, None, mcp.timeout).await?;
                     server::initialize(&mut rpc).await?;
                     let tools = server::list(&mut rpc).await?;
                     Ok((rpc, tools))

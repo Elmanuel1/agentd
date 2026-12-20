@@ -35,8 +35,10 @@ reconciles per organization. It needs three things the schema lacks:
 
 Departures:
 
-- The workspace-scoped tables carry no `org_id` and get no foreign key; the organization delete removes their rows
-  explicitly in its transaction (decisions D5). Adding `org_id` and a foreign key to about 20 tables, and requiring
+- No foreign key cascades, so a stray `DELETE FROM organizations` fails instead of silently taking a tenant's data
+  (decisions D5).
+- The workspace-scoped tables carry no `org_id` and get no foreign key; they are reached through the organization's
+  workspaces and keys (decisions D5). Adding `org_id` and a foreign key to about 20 tables, and requiring
   a `workspaces` row before a workspace key, is a larger change the controller does not need.
 - `stamp_change()` uses the transaction's `now()` instead of `moddatetime`'s `current_timestamp` per row: the
   same value, without the `spi` extension.
@@ -45,12 +47,11 @@ Departures:
 
 1. A table `organizations` (`org_id`, `created_at`, `updated_at`, `version`, `actor`, `request_id`). `agentd organization
    create [--id <org_id>]` is the one way to make one.
-2. A foreign key from each org-scoped table to `organizations`, `on delete cascade`. Key creation for an unknown
-   organization fails.
-3. `agentd organization delete <org_id>` deletes the organization and everything it owns in one transaction:
-   workspace-scoped rows explicitly, org-scoped rows by cascade, and a schedule delete in the outbox for each removed
-   deployment not yet archived. Secrets, file blobs, skill bundles and memory contents go after the commit;
-   an hourly sweep removes any secret or blob no row names, so an interrupted delete leaves none.
+2. A foreign key from each org-scoped table to `organizations`, with no cascade. Key creation for an unknown
+   organization fails, and so does deleting an organization any row still names.
+3. `agentd organization delete <org_id>` deletes only an organization that owns nothing: no workspace,
+   environment, key, work item or webhook endpoint names it. Otherwise it deletes nothing and names what the organization owns
+   (decisions D4).
 4. `version` and `updated_at` on `vaults`, `credentials`, `workspaces`, `environments` and `organizations`, kept by
    one trigger: `version` starts at 1 and goes up by one on every update; `updated_at` is for display and debugging.
 5. `environments` is a plain table again, its live rows copied from `environment_revisions`, which is dropped with
@@ -64,8 +65,8 @@ Departures:
   are, and agentd keeps no history store (decisions D21).
 - Every script that makes keys first runs `agentd organization create`: CI, docker-compose, perf, conformance and
   the configuration docs.
-- An organization delete is one long transaction for a large organization; it is an operator command, not a
-  request path.
+- An organization that has had a key or a workspace cannot be deleted: keys are revoked, not deleted, and
+  workspaces are archived.
 
 ## Alternatives rejected
 

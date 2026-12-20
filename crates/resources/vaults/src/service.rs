@@ -5,7 +5,7 @@ use std::sync::Arc;
 use shared::limits::{required, validate_string_len, values};
 use shared::metadata::MetadataPolicy;
 use shared::{ApiError, AuthContext, OrgId, Pagination, Timestamp, WorkspaceId};
-use webhooks::{Delivery, EventKind, Webhooks};
+use webhooks::{Delivery, EventKind};
 
 use crate::store::{StoreError, VaultCredentialStore, VaultStore};
 use crate::types::{CreateVaultRequest, CredentialId, UpdateVaultRequest, Vault, VaultId, VaultTag};
@@ -17,7 +17,6 @@ pub struct VaultsService {
     pub(crate) vaults: Arc<dyn VaultStore>,
     pub(crate) credentials: Arc<dyn VaultCredentialStore>,
     pub(crate) mcp: Option<McpReach>,
-    webhooks: Arc<Webhooks>,
 }
 
 /// How the service reaches MCP servers and token endpoints itself.
@@ -44,19 +43,11 @@ impl std::fmt::Debug for VaultsService {
 impl VaultsService {
     /// Build with the vault aggregate's two ports, usually one store.
     pub fn new(vaults: Arc<dyn VaultStore>, credentials: Arc<dyn VaultCredentialStore>) -> Self {
-        Self { vaults, credentials, mcp: None, webhooks: Arc::default() }
+        Self { vaults, credentials, mcp: None }
     }
 
-    /// The service, sending each vault and credential lifecycle event, and
-    /// each failed refresh, to `webhooks`' endpoints in the write's own
-    /// transaction (H-5, H-6).
-    #[must_use]
-    pub fn with_webhooks(mut self, webhooks: Arc<Webhooks>) -> Self {
-        self.webhooks = webhooks;
-        self
-    }
-
-    /// The deliveries of `kind` about `id` to `org`'s endpoints.
+    /// The event of `kind` about `id`, delivered in the write's own transaction to each enabled endpoint `org`
+    /// has then (H-5, H-6).
     pub(crate) fn deliveries(
         &self,
         org: &OrgId,
@@ -64,7 +55,7 @@ impl VaultsService {
         kind: EventKind,
         id: &str,
     ) -> Vec<Delivery> {
-        self.webhooks.deliveries(org.as_str(), ws.as_str(), kind, id)
+        vec![webhooks::event(org.as_str(), ws.as_str(), kind, id)]
     }
 
     /// The service, reaching MCP servers through `mcp`.

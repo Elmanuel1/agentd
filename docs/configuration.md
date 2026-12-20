@@ -52,7 +52,7 @@ fakes in test code, never from configuration ([Security](#security)).
 | `AGENTD_RUNTIME_KEYS` | unset (no runtime key) | agentd's runtime keys, `sk-ant-oat01-…`, comma separated, the current one first |
 | `AGENTD_ANTHROPIC_API_KEY` | unset (no Anthropic models) | The loop's key for the Messages API |
 | `AGENTD_OPENROUTER_API_KEY` | unset (no OpenAI-compatible models) | The loop's key for the API at `AGENTD_MODEL_BASE_URL` |
-| `AGENTD_WEBHOOK_ENDPOINTS` | unset (no webhook is sent) | Each organization's webhook endpoints, a JSON array of `{"id", "organization_id", "url", "secret": "whsec_…", "enabled"}` (see [Webhooks](#webhooks)) |
+| `AGENTD_WEBHOOK_ENDPOINT_CACHE_SECONDS` | `300` | How long a replica holds a webhook endpoint and its opened secrets after reading them from Postgres; at most 10,000 are held (see [Webhooks](#webhooks)) |
 | `RUST_LOG` | `info` | Log level |
 
 
@@ -321,7 +321,8 @@ both reads every credential. To rotate a master key:
 3. Run `agentd vault-secrets reseal`. It seals every row not under the first
    key again under the first key with a new salt, 500 rows a page, and
    prints how many it moved and each row still under another key, by its ids
-   and key id. A write between its read and its write of a row wins. It exits
+   and key id. It does the same for the webhook endpoints' signing secrets
+   (see [Webhooks](#webhooks)), whichever store keeps the vault secrets. A write between its read and its write of a row wins. It exits
    with failure while any row remains; run it again once every replica has
    the new key first.
 4. Drop the old key.
@@ -488,11 +489,12 @@ cached, so a revoke holds from the next request.
   `agentd organization create`, which prints the id given with `--id` or a
   generated `org_…` one. Every workspace, environment, key and work item names
   an existing organization: a key create for an unknown one fails and names it.
-  `agentd organization delete` removes the organization and everything it owns
-  in one transaction (its workspaces' rows, its environments and keys), writes a
-  schedule delete for each deployment not archived, then removes the secrets,
-  blobs and dream schedules those rows named; it prints each one it could not
-  remove and exits with failure.
+  `agentd organization delete` removes an organization that owns nothing: no
+  workspace, environment, key (revoked ones included), work item or webhook
+  endpoint names it.
+  Otherwise it deletes nothing, names a table that still names the
+  organization, and exits with failure. Keys are revoked, never deleted, and workspaces are
+  archived, so an organization that has had a key or a workspace stays.
 - **Workspace keys** (`sk-ant-api03-…`, `apikey_…`) act for one org and one
   workspace. Each is a row in the Postgres `api_keys` table: its digest under
   a unique index, its id, org, workspace, name, partial key hint, and the time
@@ -518,7 +520,7 @@ cached, so a revoke holds from the next request.
 
 ```bash
 agentd organization create [--id <org_id>]                                    # prints the new org id, on stdout
-agentd organization delete <org_id>                                           # removes the org and everything it owns
+agentd organization delete <org_id>                                           # removes an org that owns nothing
 agentd keys create --org <org_id> --workspace <workspace_id> [--name <name>]   # prints the key once, on stdout
 agentd keys list                                                              # id, org, workspace, status, hint, created, name
 agentd keys revoke <apikey_id>
@@ -779,10 +781,11 @@ In production:
   endpoint with `AGENTD_VALKEY_CLUSTER=true`; `rediss://` for TLS.
 - **Valkey's connections** are a fixed set per agentd process, all opened at boot: one for each change stream
   it reads, which also carries that stream's claims, acknowledgements and lease (five on the Valkey Streams feed:
-  the schedule outbox, the webhook deliveries, the session events, the sessions and the fires; none on Kafka),
-  one that the short commands share (the signals it publishes, the live streams, the model budget and the stream
-  trims), and two subscriptions (the signals channel and the live streams' channels). That is 8 connections per process on the Valkey Streams feed and 3 on Kafka; on a
-  cluster each of them reaches every primary. A trim opens no connection. A dropped connection is made again,
+  the schedule outbox, the webhook deliveries, the session events, the sessions and the fires; four without
+  `AGENTD_SECRET_KEYS`, which sends no webhook; none on Kafka), one that the short commands share (the signals
+  it publishes, the live streams, the model budget and the stream trims), and two subscriptions (the signals
+  channel and the live streams' channels). That is 8 connections per process on the Valkey Streams feed (7
+  without `AGENTD_SECRET_KEYS`) and 3 on Kafka; on a cluster each of them reaches every primary. A trim opens no connection. A dropped connection is made again,
   with its subscriptions, without a restart. Size `maxclients` and any connection alarm from this count times
   the processes of every role.
 
@@ -845,26 +848,85 @@ the feed stalls until memory frees; alarm on `used_memory` above 80% of `maxmemo
 
 ## Webhooks
 
-agentd sends each organization's endpoints, from `AGENTD_WEBHOOK_ENDPOINTS`,
-live's webhook events: `session.status_run_started`, `session.status_idled`
-and `session.status_terminated` when a session's status changes (an archive
-terminates the session; a session created with `initial_events` starts
-`running`, and its `session.status_run_started` comes with its first
-`session.status_running` event), the vault and credential lifecycle events
-(`vault.created`, `vault.archived` with one `vault_credential.archived` for each
-credential it archives, `vault.deleted` with one `vault_credential.deleted` for
-each of its credentials, archived ones included, `vault_credential.created`,
-`vault_credential.archived`, `vault_credential.deleted`), and
-`vault_credential.refresh_failed`. Each delivery is a `webhook_deliveries` row
-written in the commit of the change it reports, one per endpoint. The change
-feed hands each new row to the sender, which posts live's body
-(`{"type": "event", "id": "whe_…", "created_at", "data": {…}}`) signed with
-Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`, keyed
-with the endpoint's `whsec_` secret) and `user-agent: Claude-Platform`. A
-delivery not answered 2xx is sent twice more, 31 s apart, each attempt signed
-anew under the same `webhook-id`, then dropped; the row records
-`delivered_at` or `dropped_at`. Delivery is at least once, so a receiver
-dedupes on `webhook-id`.
+A webhook endpoint is a URL that receives an organization's events as signed HTTP posts. Each endpoint belongs to
+one organization and has one to five signing secrets. Both live in Postgres; the `agentd webhook-endpoints` command
+is the one way to make and change them.
+
+Quickstart, run with the server's environment: the command reads the whole configuration, as the server does, and
+uses `DATABASE_URL` and `AGENTD_SECRET_KEYS` from it:
+
+```sh
+agentd webhook-endpoints create --org org_01abc --url https://hooks.example.com/agentd
+# stdout: the endpoint id (whep_…), then its first secret (whsec_…), shown this once
+```
+
+Give the receiver the secret; it verifies each post with Standard Webhooks. A replica reads an endpoint and opens its
+secrets the first time a delivery needs it, then holds it for `AGENTD_WEBHOOK_ENDPOINT_CACHE_SECONDS` (5 minutes by
+default) and reads it again after that. A replica holds at most 10,000 endpoints; past that the least used go first.
+A change below lets every replica's copy of the endpoint go when it commits: each replica listens on the Postgres
+channel `agentd_webhook_endpoints`, which triggers on the endpoint tables notify. A notification sent while a
+replica's listening connection is down is lost; that replica lets every endpoint go once it is back, and until then
+the time an endpoint is held bounds the change. A connection pooler in transaction mode does not pass `LISTEN`
+on; there, changes take that long.
+
+| Command | What it does |
+|---|---|
+| `create --org <org> --url <https url> [--id <id>]` | Makes an endpoint with a generated `whep_…` id, or the id given, and its first secret. Prints the id, then the secret |
+| `list --org <org>` | One line per endpoint: id, URL, `enabled` or `disabled`, when it was made |
+| `disable --org <org> <id>`, `enable --org <org> <id>` | A disabled endpoint gets no new event. Deliveries already queued for it, retries included, are dropped unsent |
+| `delete --org <org> <id>` | Deletes the endpoint, its secrets and its deliveries, in one transaction. No replica sends to it after the commit |
+| `secrets create --org <org> <id>` | Adds a secret, up to 5 (two creates at once cannot pass 5). Prints it this once. Posts carry its signature from the commit on |
+| `secrets list --org <org> <id>` | One line per secret: its `whsk_…` id and when it was made. Never the value |
+| `secrets delete --org <org> <id> <secret>` | Deletes a secret. The last one is refused, even when two deletes run at once: delete the endpoint instead |
+
+Every command names the organization and reaches only its endpoints. The command and the services behind it are
+the same ones an admin API would call.
+
+To rotate a secret, add a new one and give it to the receiver, keeping the old one there too; once every replica
+has reloaded, delete the old one; wait one more reload interval plus about two minutes, so every attempt signed
+before the delete (retries run about 31 s apart, three attempts at most) has ended, then take it off the receiver. Each post carries one signature per secret in
+`webhook-signature`, space-separated, and the receiver accepts a post when any signature verifies with a secret it
+holds, so posts verify throughout.
+
+A delivery is sent only to an endpoint of the organization its event belongs to. An endpoint id deleted and made
+again for another organization while deliveries waited gets none of them: each is dropped and logged at `ERROR`.
+
+A URL must be `https://`, and a name that is `localhost` or ends in `.localhost`, or a literal internal address, is
+refused when the endpoint is made. A hostname is not resolved then: what it resolves to can change, so it is
+checked on every attempt instead (below).
+
+Each secret is sealed as a vault secret is under `AGENTD_SECRET_KEYS` (see [Postgres](#postgres)), bound to its
+endpoint and secret ids, whatever `AGENTD_SECRETS` names. Without `AGENTD_SECRET_KEYS` no webhook is sent, and the
+server logs that once at boot. Each replica holds the opened secrets in memory, as it holds the master keys; keep
+core dumps off on agentd's hosts so neither reaches a disk. A secret that does not open is logged at `ERROR` and
+left out; an endpoint with no secret that opens gets nothing.
+
+`webhook_endpoints` and `webhook_endpoint_secrets` are on the change feed: each row records who wrote it
+(`actor`: `operator` for the command), and each delete is announced.
+
+### Events and delivery
+
+agentd sends each organization's enabled endpoints live's webhook events: `session.status_run_started`,
+`session.status_idled` and `session.status_terminated` when a session's status changes (an archive terminates the
+session; a session created with `initial_events` starts `running`, and its `session.status_run_started` comes with
+its first `session.status_running` event), the vault and credential lifecycle events (`vault.created`,
+`vault.archived` with one `vault_credential.archived` for each credential it archives, `vault.deleted` with one
+`vault_credential.deleted` for each of its credentials, archived ones included, `vault_credential.created`,
+`vault_credential.archived`, `vault_credential.deleted`), and `vault_credential.refresh_failed`. Each delivery is a
+`webhook_deliveries` row written in the commit of the change it reports, one per enabled endpoint of the
+organization at that commit. The change feed hands each new row to the sender, which posts live's body
+(`{"type": "event", "id": "whe_…", "created_at", "data": {…}}`) signed with Standard Webhooks (`webhook-id`,
+`webhook-timestamp`, `webhook-signature`, keyed with each of the endpoint's `whsec_` secrets) and
+`user-agent: Claude-Platform`. A delivery not answered 2xx is sent twice more, 31 s apart, each attempt signed anew
+under the same `webhook-id`, then dropped; the row records `delivered_at` or `dropped_at`. Delivery is at least
+once, so a receiver dedupes on `webhook-id`.
+
+Each attempt posts to the endpoint's URL, within one 10 s deadline for the lookup and the request, and connects the
+way agentd reaches an MCP server: a host that resolves to a private, loopback, link-local (the cloud metadata
+address among them), shared (`100.64.0.0/10`), benchmarking, reserved, multicast or unspecified address, or an IPv6
+address that embeds one, is refused before any byte is sent; the connection is pinned to the addresses just
+checked; and a redirect is never followed. A refusal counts as a failed attempt, and counts in
+`agentd.net.refused`. Put a receiver on an internal network behind a public hostname.
 
 ## Telemetry
 

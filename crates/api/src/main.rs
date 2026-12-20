@@ -39,11 +39,15 @@ async fn main() -> ExitCode {
         Some((cmd, rest)) if cmd == "vault-secrets" => {
             return api::cli::vault_secrets::vault_secrets(&config, rest).await;
         }
+        Some((cmd, rest)) if cmd == "webhook-endpoints" => {
+            return api::cli::webhook_endpoints::webhook_endpoints(&config, rest).await;
+        }
         Some(_) => {
             let cli = api::cli::USAGE;
             let (env, vault) = (api::cli::environment_keys::USAGE, api::cli::vault_secrets::USAGE);
             let org = api::cli::organization::USAGE;
-            eprintln!("{org}\n{cli}\n{env}\n{vault}");
+            let hooks = api::cli::webhook_endpoints::USAGE;
+            eprintln!("{org}\n{cli}\n{env}\n{vault}\n{hooks}");
             return ExitCode::FAILURE;
         }
     }
