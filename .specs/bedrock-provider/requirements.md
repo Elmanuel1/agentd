@@ -92,6 +92,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-27 | If no model list has been read yet, then the Bedrock client shall return a retryable model error for a limits request. |
 | BR-28 | The Bedrock client shall price each call at the list's per-token rates for its Bedrock id, at its `_above_<N>k_tokens` rates when the prompt is over N thousand tokens, counting a missing cache rate at the input rate. |
 | BR-29 | If a budgeted session's agent names a `bedrock/` id the list does not price, then agentd shall refuse the session as it refuses an unpriced Anthropic model. |
+| BR-70 | If a budgeted session's agent names an Anthropic API id while the model list has not been read, is off, or does not price that id, then agentd shall refuse the session as unpriced. |
 
 ## InvokeModel body and compaction (D6, D20, D21, D24, D31, D32)
 
