@@ -127,81 +127,81 @@ Strength: 4-way over API, compaction flag, thread, reply stop, 2-way over API, c
 | C1 | Anthropic API | supported | under 80% | end_turn | a turn | with tools | sends the tools; the turn ends | BR-32 |
 | C2 | Anthropic API | not supported | over 80% | tool_use | a compaction that left no checkpoint | no tools | does not compact again after a compaction that left no checkpoint (CP-10); the tool calls run and the turn goes on | BR-32 |
 | C3 | Bedrock InvokeModel | list not read | carries a compaction block | max_tokens | a turn | no tools | sends the compaction block with the compaction beta; the reply is cut at max tokens and continues as today | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-47, BR-59 |
-| C4 | Bedrock InvokeModel | supported | over 80% | model_context_window_exceeded | a compaction that left no checkpoint | with tools | does not compact again after a compaction that left no checkpoint (CP-10); sends the tools; the reply stops on the context window again: the step fails fatal, naming the model | BR-7, BR-28, BR-30, BR-32, BR-34, BR-59, BR-60 |
-| C5 | Bedrock Converse | not supported | under 80% | model_context_window_exceeded | a turn | no tools | sends only text, toolUse and toolResult blocks, no cache point or effort; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate | BR-8, BR-28, BR-33, BR-35, BR-38, BR-39, BR-40, BR-55, BR-61 |
-| C6 | OpenRouter | not supported | over 80% | max_tokens | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the reply is cut at max tokens and continues as today | BR-33 |
+| C4 | Bedrock InvokeModel | supported | over 80% | model_context_window_exceeded | a compaction that left no checkpoint | with tools | does not compact again after a compaction that left no checkpoint (CP-10); sends the tools; the reply stops on the context window again: the step fails fatal, naming the model; INFO then WARN log lines | BR-7, BR-28, BR-30, BR-32, BR-34, BR-59, BR-60, BR-66 |
+| C5 | Bedrock Converse | not supported | under 80% | model_context_window_exceeded | a turn | no tools | sends only text, toolUse and toolResult blocks, no cache point or effort; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate; INFO lines for the stop and the compaction (`reason=context_full`) | BR-8, BR-28, BR-33, BR-35, BR-38, BR-39, BR-40, BR-55, BR-61, BR-65, BR-66 |
+| C6 | OpenRouter | not supported | over 80% | max_tokens | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the reply is cut at max tokens and continues as today | BR-33, BR-65 |
 | C7 | Anthropic API | list not read | carries a compaction block | end_turn | a compaction that left no checkpoint | with tools | sends the compaction block with the compaction beta; sends the tools; the turn ends | BR-32, BR-47 |
 | C8 | Bedrock InvokeModel | list not read | under 80% | tool_use | a turn | with tools | sends the tools; the tool calls run and the turn goes on | BR-7, BR-28, BR-30, BR-32, BR-34, BR-47, BR-59 |
 | C9 | Bedrock Converse | not supported | over 80% | end_turn | a compaction that left no checkpoint | with tools | does not compact again after a compaction that left no checkpoint (CP-10); sends only text, toolUse and toolResult blocks, no cache point or effort; sends the tools as `toolConfig.tools[].toolSpec`, `maxTokens` set; the turn ends | BR-8, BR-28, BR-33, BR-35, BR-36, BR-38, BR-39, BR-40, BR-61 |
 | C10 | Anthropic API | supported | carries a compaction block | max_tokens | a compaction that left no checkpoint | no tools | sends the compaction block with the compaction beta; the reply is cut at max tokens and continues as today | BR-32 |
 | C11 | OpenRouter | not supported | under 80% | end_turn | a turn | no tools | the turn ends | BR-33 |
-| C12 | Anthropic API | list not read | under 80% | model_context_window_exceeded | a compaction that left no checkpoint | with tools | sends the tools; the reply stops on the context window again: the step fails fatal, naming the model | BR-32, BR-47, BR-60 |
+| C12 | Anthropic API | list not read | under 80% | model_context_window_exceeded | a compaction that left no checkpoint | with tools | sends the tools; the reply stops on the context window again: the step fails fatal, naming the model; INFO then WARN log lines | BR-32, BR-47, BR-60, BR-66 |
 | C13 | Anthropic API | supported | carries a compaction block | tool_use | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the tool calls run and the turn goes on | BR-32 |
 | C14 | Bedrock InvokeModel | not supported | under 80% | end_turn | a turn | with tools | sends the tools; the turn ends | BR-7, BR-28, BR-30, BR-32, BR-34, BR-59 |
 | C15 | Bedrock Converse | not supported | under 80% | max_tokens | a turn | with tools | sends only text, toolUse and toolResult blocks, no cache point or effort; sends the tools as `toolConfig.tools[].toolSpec`, `maxTokens` set; the reply is cut at max tokens and continues as today | BR-8, BR-28, BR-33, BR-35, BR-36, BR-38, BR-39, BR-40, BR-61 |
 | C16 | OpenRouter | not supported | over 80% | tool_use | a compaction that left no checkpoint | with tools | does not compact again after a compaction that left no checkpoint (CP-10); sends the tools; the tool calls run and the turn goes on | BR-33 |
-| C17 | Anthropic API | supported | carries a compaction block | model_context_window_exceeded | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate | BR-32, BR-55 |
-| C18 | Anthropic API | list not read | over 80% | end_turn | a turn | with tools | compacts first with the provider compaction (`compaction` field, compaction beta); sends the tools; the turn ends | BR-32, BR-47 |
+| C17 | Anthropic API | supported | carries a compaction block | model_context_window_exceeded | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate; INFO lines for the stop and the compaction (`reason=context_full`) | BR-32, BR-55, BR-65, BR-66 |
+| C18 | Anthropic API | list not read | over 80% | end_turn | a turn | with tools | compacts first with the provider compaction (`compaction` field, compaction beta); sends the tools; the turn ends | BR-32, BR-47, BR-65 |
 | C19 | Bedrock Converse | not supported | under 80% | tool_use | a turn | with tools | sends only text, toolUse and toolResult blocks, no cache point or effort; sends the tools as `toolConfig.tools[].toolSpec`, `maxTokens` set; the tool calls run and the turn goes on | BR-8, BR-28, BR-33, BR-35, BR-36, BR-38, BR-39, BR-40, BR-61 |
 | C20 | Anthropic API | supported | under 80% | tool_use | a turn | with tools | sends the tools; the tool calls run and the turn goes on | BR-32 |
 | C21 | Anthropic API | supported | under 80% | max_tokens | a turn | with tools | sends the tools; the reply is cut at max tokens and continues as today | BR-32 |
-| C22 | Anthropic API | supported | under 80% | model_context_window_exceeded | a turn | with tools | sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate | BR-32, BR-55 |
-| C23 | Anthropic API | supported | over 80% | end_turn | a turn | with tools | compacts first with the provider compaction (`compaction` field, compaction beta); sends the tools; the turn ends | BR-32 |
-| C24 | Anthropic API | supported | over 80% | tool_use | a turn | with tools | compacts first with the provider compaction (`compaction` field, compaction beta); sends the tools; the tool calls run and the turn goes on | BR-32 |
-| C25 | Anthropic API | supported | over 80% | max_tokens | a turn | with tools | compacts first with the provider compaction (`compaction` field, compaction beta); sends the tools; the reply is cut at max tokens and continues as today | BR-32 |
-| C26 | Anthropic API | supported | over 80% | model_context_window_exceeded | a turn | with tools | compacts first with the provider compaction (`compaction` field, compaction beta); sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate | BR-32, BR-55 |
+| C22 | Anthropic API | supported | under 80% | model_context_window_exceeded | a turn | with tools | sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate; INFO lines for the stop and the compaction (`reason=context_full`) | BR-32, BR-55, BR-65, BR-66 |
+| C23 | Anthropic API | supported | over 80% | end_turn | a turn | with tools | compacts first with the provider compaction (`compaction` field, compaction beta); sends the tools; the turn ends | BR-32, BR-65 |
+| C24 | Anthropic API | supported | over 80% | tool_use | a turn | with tools | compacts first with the provider compaction (`compaction` field, compaction beta); sends the tools; the tool calls run and the turn goes on | BR-32, BR-65 |
+| C25 | Anthropic API | supported | over 80% | max_tokens | a turn | with tools | compacts first with the provider compaction (`compaction` field, compaction beta); sends the tools; the reply is cut at max tokens and continues as today | BR-32, BR-65 |
+| C26 | Anthropic API | supported | over 80% | model_context_window_exceeded | a turn | with tools | compacts first with the provider compaction (`compaction` field, compaction beta); sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate; INFO lines for the stop and the compaction (`reason=context_full`) | BR-32, BR-55, BR-65, BR-66 |
 | C27 | Anthropic API | supported | carries a compaction block | end_turn | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the turn ends | BR-32 |
 | C28 | Anthropic API | not supported | under 80% | end_turn | a turn | with tools | sends the tools; the turn ends | BR-32 |
 | C29 | Anthropic API | not supported | under 80% | tool_use | a turn | with tools | sends the tools; the tool calls run and the turn goes on | BR-32 |
 | C30 | Anthropic API | not supported | under 80% | max_tokens | a turn | with tools | sends the tools; the reply is cut at max tokens and continues as today | BR-32 |
-| C31 | Anthropic API | not supported | under 80% | model_context_window_exceeded | a turn | with tools | sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate | BR-32, BR-55 |
-| C32 | Anthropic API | not supported | over 80% | end_turn | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the turn ends | BR-32, BR-54 |
-| C33 | Anthropic API | not supported | over 80% | max_tokens | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the reply is cut at max tokens and continues as today | BR-32, BR-54 |
-| C34 | Anthropic API | not supported | over 80% | model_context_window_exceeded | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate | BR-32, BR-54, BR-55 |
+| C31 | Anthropic API | not supported | under 80% | model_context_window_exceeded | a turn | with tools | sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate; INFO lines for the stop and the compaction (`reason=context_full`) | BR-32, BR-55, BR-65, BR-66 |
+| C32 | Anthropic API | not supported | over 80% | end_turn | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the turn ends | BR-32, BR-54, BR-65 |
+| C33 | Anthropic API | not supported | over 80% | max_tokens | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the reply is cut at max tokens and continues as today | BR-32, BR-54, BR-65 |
+| C34 | Anthropic API | not supported | over 80% | model_context_window_exceeded | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate; INFO lines for the stop and the compaction (`reason=context_full`) | BR-32, BR-54, BR-55, BR-65, BR-66 |
 | C35 | Anthropic API | list not read | under 80% | end_turn | a turn | with tools | sends the tools; the turn ends | BR-32, BR-47 |
 | C36 | Anthropic API | list not read | under 80% | tool_use | a turn | with tools | sends the tools; the tool calls run and the turn goes on | BR-32, BR-47 |
 | C37 | Anthropic API | list not read | under 80% | max_tokens | a turn | with tools | sends the tools; the reply is cut at max tokens and continues as today | BR-32, BR-47 |
-| C38 | Anthropic API | list not read | over 80% | tool_use | a turn | with tools | compacts first with the provider compaction (`compaction` field, compaction beta); sends the tools; the tool calls run and the turn goes on | BR-32, BR-47 |
-| C39 | Anthropic API | list not read | over 80% | max_tokens | a turn | with tools | compacts first with the provider compaction (`compaction` field, compaction beta); sends the tools; the reply is cut at max tokens and continues as today | BR-32, BR-47 |
-| C40 | Anthropic API | list not read | over 80% | model_context_window_exceeded | a turn | with tools | compacts first with the provider compaction (`compaction` field, compaction beta); sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate | BR-32, BR-47, BR-55 |
+| C38 | Anthropic API | list not read | over 80% | tool_use | a turn | with tools | compacts first with the provider compaction (`compaction` field, compaction beta); sends the tools; the tool calls run and the turn goes on | BR-32, BR-47, BR-65 |
+| C39 | Anthropic API | list not read | over 80% | max_tokens | a turn | with tools | compacts first with the provider compaction (`compaction` field, compaction beta); sends the tools; the reply is cut at max tokens and continues as today | BR-32, BR-47, BR-65 |
+| C40 | Anthropic API | list not read | over 80% | model_context_window_exceeded | a turn | with tools | compacts first with the provider compaction (`compaction` field, compaction beta); sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate; INFO lines for the stop and the compaction (`reason=context_full`) | BR-32, BR-47, BR-55, BR-65, BR-66 |
 | C41 | Anthropic API | list not read | carries a compaction block | tool_use | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the tool calls run and the turn goes on | BR-32, BR-47 |
 | C42 | Anthropic API | list not read | carries a compaction block | max_tokens | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the reply is cut at max tokens and continues as today | BR-32, BR-47 |
-| C43 | Anthropic API | list not read | carries a compaction block | model_context_window_exceeded | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate | BR-32, BR-47, BR-55 |
+| C43 | Anthropic API | list not read | carries a compaction block | model_context_window_exceeded | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate; INFO lines for the stop and the compaction (`reason=context_full`) | BR-32, BR-47, BR-55, BR-65, BR-66 |
 | C44 | Bedrock InvokeModel | supported | under 80% | end_turn | a turn | with tools | sends the tools; the turn ends | BR-7, BR-28, BR-30, BR-32, BR-34, BR-59 |
 | C45 | Bedrock InvokeModel | supported | under 80% | tool_use | a turn | with tools | sends the tools; the tool calls run and the turn goes on | BR-7, BR-28, BR-30, BR-32, BR-34, BR-59 |
 | C46 | Bedrock InvokeModel | supported | under 80% | max_tokens | a turn | with tools | sends the tools; the reply is cut at max tokens and continues as today | BR-7, BR-28, BR-30, BR-32, BR-34, BR-59 |
-| C47 | Bedrock InvokeModel | supported | under 80% | model_context_window_exceeded | a turn | with tools | sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate | BR-7, BR-28, BR-30, BR-32, BR-34, BR-55, BR-59 |
-| C48 | Bedrock InvokeModel | supported | over 80% | end_turn | a turn | with tools | compacts first with the provider compaction (`compaction` field, `anthropic_beta` in the body); sends the tools; the turn ends | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-59 |
-| C49 | Bedrock InvokeModel | supported | over 80% | tool_use | a turn | with tools | compacts first with the provider compaction (`compaction` field, `anthropic_beta` in the body); sends the tools; the tool calls run and the turn goes on | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-59 |
-| C50 | Bedrock InvokeModel | supported | over 80% | max_tokens | a turn | with tools | compacts first with the provider compaction (`compaction` field, `anthropic_beta` in the body); sends the tools; the reply is cut at max tokens and continues as today | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-59 |
+| C47 | Bedrock InvokeModel | supported | under 80% | model_context_window_exceeded | a turn | with tools | sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate; INFO lines for the stop and the compaction (`reason=context_full`) | BR-7, BR-28, BR-30, BR-32, BR-34, BR-55, BR-59, BR-65, BR-66 |
+| C48 | Bedrock InvokeModel | supported | over 80% | end_turn | a turn | with tools | compacts first with the provider compaction (`compaction` field, `anthropic_beta` in the body); sends the tools; the turn ends | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-59, BR-65 |
+| C49 | Bedrock InvokeModel | supported | over 80% | tool_use | a turn | with tools | compacts first with the provider compaction (`compaction` field, `anthropic_beta` in the body); sends the tools; the tool calls run and the turn goes on | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-59, BR-65 |
+| C50 | Bedrock InvokeModel | supported | over 80% | max_tokens | a turn | with tools | compacts first with the provider compaction (`compaction` field, `anthropic_beta` in the body); sends the tools; the reply is cut at max tokens and continues as today | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-59, BR-65 |
 | C51 | Bedrock InvokeModel | supported | carries a compaction block | end_turn | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the turn ends | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-59 |
 | C52 | Bedrock InvokeModel | supported | carries a compaction block | tool_use | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the tool calls run and the turn goes on | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-59 |
 | C53 | Bedrock InvokeModel | supported | carries a compaction block | max_tokens | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the reply is cut at max tokens and continues as today | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-59 |
-| C54 | Bedrock InvokeModel | supported | carries a compaction block | model_context_window_exceeded | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-55, BR-59 |
+| C54 | Bedrock InvokeModel | supported | carries a compaction block | model_context_window_exceeded | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate; INFO lines for the stop and the compaction (`reason=context_full`) | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-55, BR-59, BR-65, BR-66 |
 | C55 | Bedrock InvokeModel | not supported | under 80% | tool_use | a turn | with tools | sends the tools; the tool calls run and the turn goes on | BR-7, BR-28, BR-30, BR-32, BR-34, BR-59 |
 | C56 | Bedrock InvokeModel | not supported | under 80% | max_tokens | a turn | with tools | sends the tools; the reply is cut at max tokens and continues as today | BR-7, BR-28, BR-30, BR-32, BR-34, BR-59 |
-| C57 | Bedrock InvokeModel | not supported | under 80% | model_context_window_exceeded | a turn | with tools | sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate | BR-7, BR-28, BR-30, BR-32, BR-34, BR-55, BR-59 |
-| C58 | Bedrock InvokeModel | not supported | over 80% | end_turn | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the turn ends | BR-7, BR-28, BR-30, BR-32, BR-34, BR-54, BR-59 |
-| C59 | Bedrock InvokeModel | not supported | over 80% | tool_use | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the tool calls run and the turn goes on | BR-7, BR-28, BR-30, BR-32, BR-34, BR-54, BR-59 |
-| C60 | Bedrock InvokeModel | not supported | over 80% | max_tokens | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the reply is cut at max tokens and continues as today | BR-7, BR-28, BR-30, BR-32, BR-34, BR-54, BR-59 |
-| C61 | Bedrock InvokeModel | not supported | over 80% | model_context_window_exceeded | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate | BR-7, BR-28, BR-30, BR-32, BR-34, BR-54, BR-55, BR-59 |
+| C57 | Bedrock InvokeModel | not supported | under 80% | model_context_window_exceeded | a turn | with tools | sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate; INFO lines for the stop and the compaction (`reason=context_full`) | BR-7, BR-28, BR-30, BR-32, BR-34, BR-55, BR-59, BR-65, BR-66 |
+| C58 | Bedrock InvokeModel | not supported | over 80% | end_turn | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the turn ends | BR-7, BR-28, BR-30, BR-32, BR-34, BR-54, BR-59, BR-65 |
+| C59 | Bedrock InvokeModel | not supported | over 80% | tool_use | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the tool calls run and the turn goes on | BR-7, BR-28, BR-30, BR-32, BR-34, BR-54, BR-59, BR-65 |
+| C60 | Bedrock InvokeModel | not supported | over 80% | max_tokens | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the reply is cut at max tokens and continues as today | BR-7, BR-28, BR-30, BR-32, BR-34, BR-54, BR-59, BR-65 |
+| C61 | Bedrock InvokeModel | not supported | over 80% | model_context_window_exceeded | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate; INFO lines for the stop and the compaction (`reason=context_full`) | BR-7, BR-28, BR-30, BR-32, BR-34, BR-54, BR-55, BR-59, BR-65, BR-66 |
 | C62 | Bedrock InvokeModel | list not read | under 80% | end_turn | a turn | with tools | sends the tools; the turn ends | BR-7, BR-28, BR-30, BR-32, BR-34, BR-47, BR-59 |
 | C63 | Bedrock InvokeModel | list not read | under 80% | max_tokens | a turn | with tools | sends the tools; the reply is cut at max tokens and continues as today | BR-7, BR-28, BR-30, BR-32, BR-34, BR-47, BR-59 |
-| C64 | Bedrock InvokeModel | list not read | under 80% | model_context_window_exceeded | a turn | with tools | sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate | BR-7, BR-28, BR-30, BR-32, BR-34, BR-47, BR-55, BR-59 |
-| C65 | Bedrock InvokeModel | list not read | over 80% | end_turn | a turn | with tools | compacts first with the provider compaction (`compaction` field, `anthropic_beta` in the body); sends the tools; the turn ends | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-47, BR-59 |
-| C66 | Bedrock InvokeModel | list not read | over 80% | tool_use | a turn | with tools | compacts first with the provider compaction (`compaction` field, `anthropic_beta` in the body); sends the tools; the tool calls run and the turn goes on | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-47, BR-59 |
-| C67 | Bedrock InvokeModel | list not read | over 80% | max_tokens | a turn | with tools | compacts first with the provider compaction (`compaction` field, `anthropic_beta` in the body); sends the tools; the reply is cut at max tokens and continues as today | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-47, BR-59 |
-| C68 | Bedrock InvokeModel | list not read | over 80% | model_context_window_exceeded | a turn | with tools | compacts first with the provider compaction (`compaction` field, `anthropic_beta` in the body); sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-47, BR-55, BR-59 |
+| C64 | Bedrock InvokeModel | list not read | under 80% | model_context_window_exceeded | a turn | with tools | sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate; INFO lines for the stop and the compaction (`reason=context_full`) | BR-7, BR-28, BR-30, BR-32, BR-34, BR-47, BR-55, BR-59, BR-65, BR-66 |
+| C65 | Bedrock InvokeModel | list not read | over 80% | end_turn | a turn | with tools | compacts first with the provider compaction (`compaction` field, `anthropic_beta` in the body); sends the tools; the turn ends | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-47, BR-59, BR-65 |
+| C66 | Bedrock InvokeModel | list not read | over 80% | tool_use | a turn | with tools | compacts first with the provider compaction (`compaction` field, `anthropic_beta` in the body); sends the tools; the tool calls run and the turn goes on | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-47, BR-59, BR-65 |
+| C67 | Bedrock InvokeModel | list not read | over 80% | max_tokens | a turn | with tools | compacts first with the provider compaction (`compaction` field, `anthropic_beta` in the body); sends the tools; the reply is cut at max tokens and continues as today | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-47, BR-59, BR-65 |
+| C68 | Bedrock InvokeModel | list not read | over 80% | model_context_window_exceeded | a turn | with tools | compacts first with the provider compaction (`compaction` field, `anthropic_beta` in the body); sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate; INFO lines for the stop and the compaction (`reason=context_full`) | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-47, BR-55, BR-59, BR-65, BR-66 |
 | C69 | Bedrock InvokeModel | list not read | carries a compaction block | end_turn | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the turn ends | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-47, BR-59 |
 | C70 | Bedrock InvokeModel | list not read | carries a compaction block | tool_use | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the tool calls run and the turn goes on | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-47, BR-59 |
-| C71 | Bedrock InvokeModel | list not read | carries a compaction block | model_context_window_exceeded | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-47, BR-55, BR-59 |
+| C71 | Bedrock InvokeModel | list not read | carries a compaction block | model_context_window_exceeded | a turn | with tools | sends the compaction block with the compaction beta; sends the tools; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate; INFO lines for the stop and the compaction (`reason=context_full`) | BR-7, BR-28, BR-30, BR-31, BR-32, BR-34, BR-47, BR-55, BR-59, BR-65, BR-66 |
 | C72 | Bedrock Converse | not supported | under 80% | end_turn | a turn | with tools | sends only text, toolUse and toolResult blocks, no cache point or effort; sends the tools as `toolConfig.tools[].toolSpec`, `maxTokens` set; the turn ends | BR-8, BR-28, BR-33, BR-35, BR-36, BR-38, BR-39, BR-40, BR-61 |
-| C73 | Bedrock Converse | not supported | over 80% | tool_use | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends only text, toolUse and toolResult blocks, no cache point or effort; sends the tools as `toolConfig.tools[].toolSpec`, `maxTokens` set; the tool calls run and the turn goes on | BR-8, BR-28, BR-33, BR-35, BR-36, BR-37, BR-38, BR-39, BR-40, BR-61 |
-| C74 | Bedrock Converse | not supported | over 80% | max_tokens | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends only text, toolUse and toolResult blocks, no cache point or effort; sends the tools as `toolConfig.tools[].toolSpec`, `maxTokens` set; the reply is cut at max tokens and continues as today | BR-8, BR-28, BR-33, BR-35, BR-36, BR-37, BR-38, BR-39, BR-40, BR-61 |
-| C75 | Bedrock Converse | not supported | over 80% | model_context_window_exceeded | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends only text, toolUse and toolResult blocks, no cache point or effort; sends the tools as `toolConfig.tools[].toolSpec`, `maxTokens` set; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate | BR-8, BR-28, BR-33, BR-35, BR-36, BR-37, BR-38, BR-39, BR-40, BR-55, BR-61 |
+| C73 | Bedrock Converse | not supported | over 80% | tool_use | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends only text, toolUse and toolResult blocks, no cache point or effort; sends the tools as `toolConfig.tools[].toolSpec`, `maxTokens` set; the tool calls run and the turn goes on | BR-8, BR-28, BR-33, BR-35, BR-36, BR-37, BR-38, BR-39, BR-40, BR-61, BR-65 |
+| C74 | Bedrock Converse | not supported | over 80% | max_tokens | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends only text, toolUse and toolResult blocks, no cache point or effort; sends the tools as `toolConfig.tools[].toolSpec`, `maxTokens` set; the reply is cut at max tokens and continues as today | BR-8, BR-28, BR-33, BR-35, BR-36, BR-37, BR-38, BR-39, BR-40, BR-61, BR-65 |
+| C75 | Bedrock Converse | not supported | over 80% | model_context_window_exceeded | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends only text, toolUse and toolResult blocks, no cache point or effort; sends the tools as `toolConfig.tools[].toolSpec`, `maxTokens` set; the reply's content is kept, the turn goes on, and the next call compacts first whatever the estimate; INFO lines for the stop and the compaction (`reason=context_full`) | BR-8, BR-28, BR-33, BR-35, BR-36, BR-37, BR-38, BR-39, BR-40, BR-55, BR-61, BR-65, BR-66 |
 | C76 | OpenRouter | not supported | under 80% | tool_use | a turn | with tools | sends the tools; the tool calls run and the turn goes on | BR-33 |
 | C77 | OpenRouter | not supported | under 80% | max_tokens | a turn | with tools | sends the tools; the reply is cut at max tokens and continues as today | BR-33 |
-| C78 | OpenRouter | not supported | over 80% | end_turn | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the turn ends | BR-33 |
+| C78 | OpenRouter | not supported | over 80% | end_turn | a turn | with tools | compacts first with the handoff prompt as the last user message, no `compaction` field or beta; sends the tools; the turn ends | BR-33, BR-65 |
 
 ## D. Every documented error and failure, once per Bedrock API
 
@@ -209,49 +209,49 @@ Each response from [dependencies.md](dependencies.md) section T, on InvokeModel 
 
 | # | API | Bedrock answers | `retry-after` | Expected | Proves |
 |---|---|---|---|---|---|
-| D1 | InvokeModel | ThrottlingException 429 | 2 s | retryable; waits 2 s before the retry | BR-41 |
-| D2 | Converse | ThrottlingException 429 | none | retryable | BR-41 |
-| D3 | InvokeModel | ModelNotReadyException 429 | 2 s | retryable; waits 2 s before the retry | BR-41 |
-| D4 | Converse | ModelNotReadyException 429 | none | retryable | BR-41 |
-| D5 | InvokeModel | ServiceQuotaExceededException 400 | 2 s | retryable; waits 2 s before the retry | BR-41 |
-| D6 | InvokeModel | ModelTimeoutException 408 | 2 s | retryable; waits 2 s before the retry | BR-41 |
-| D7 | Converse | ModelTimeoutException 408 | none | retryable | BR-41 |
-| D8 | InvokeModel | InternalServerException 500 | 2 s | retryable; waits 2 s before the retry | BR-41 |
-| D9 | Converse | InternalServerException 500 | none | retryable | BR-41 |
-| D10 | InvokeModel | ServiceUnavailableException 503 | 2 s | retryable; waits 2 s before the retry | BR-41 |
-| D11 | Converse | ServiceUnavailableException 503 | none | retryable | BR-41 |
-| D12 | InvokeModel | overloaded_error 529 | 2 s | retryable; waits 2 s before the retry | BR-41 |
-| D13 | Converse | overloaded_error 529 | none | retryable | BR-41 |
-| D14 | InvokeModel | ExpiredTokenException 403 | 2 s | retryable, credentials refreshed; waits 2 s before the retry | BR-41 |
-| D15 | Converse | ExpiredTokenException 403 | none | retryable, credentials refreshed | BR-41 |
-| D16 | InvokeModel | RequestTimeoutException 408 | 2 s | retryable; waits 2 s before the retry | BR-41 |
-| D17 | Converse | RequestTimeoutException 408 | none | retryable | BR-41 |
-| D18 | InvokeModel | clock skew: RequestExpired 400 | 2 s | retryable; waits 2 s before the retry | BR-41 |
-| D19 | Converse | clock skew: RequestExpired 400 | none | retryable | BR-41 |
-| D20 | InvokeModel | AccessDeniedException 403 | n/a | fatal with Bedrock's message | BR-42 |
-| D21 | Converse | AccessDeniedException 403 | n/a | fatal with Bedrock's message | BR-42 |
-| D22 | InvokeModel | ResourceNotFoundException 404 | n/a | fatal with Bedrock's message | BR-42 |
-| D23 | Converse | ResourceNotFoundException 404 | n/a | fatal with Bedrock's message | BR-42 |
-| D24 | InvokeModel | ValidationException 400 | n/a | fatal with Bedrock's message | BR-42 |
-| D25 | Converse | ValidationException 400 | n/a | fatal with Bedrock's message | BR-42 |
-| D26 | InvokeModel | ModelErrorException 424 | n/a | fatal with Bedrock's message | BR-42 |
-| D27 | Converse | ModelErrorException 424 | n/a | fatal with Bedrock's message | BR-42 |
-| D28 | InvokeModel | RequestEntityTooLargeException 413 | n/a | fatal with Bedrock's message | BR-42 |
-| D29 | Converse | RequestEntityTooLargeException 413 | n/a | fatal with Bedrock's message | BR-42 |
-| D30 | InvokeModel | UnrecognizedClientException 403 | n/a | fatal with Bedrock's message | BR-42 |
-| D31 | Converse | UnrecognizedClientException 403 | n/a | fatal with Bedrock's message | BR-42 |
-| D32 | InvokeModel | a 502 with no error code (proxy page) | 2 s | retryable through `ModelError::from_status`; waits 2 s before the retry | BR-42 |
-| D33 | Converse | a 502 with no error code (proxy page) | none | retryable through `ModelError::from_status` | BR-42 |
-| D34 | InvokeModel | a 418 with no error code | n/a | fatal through `ModelError::from_status` | BR-42 |
-| D35 | Converse | a 418 with no error code | n/a | fatal through `ModelError::from_status` | BR-42 |
-| D36 | InvokeModel | connection reset before a response | 2 s | retryable (`DispatchFailure`); waits 2 s before the retry | BR-41 |
-| D37 | Converse | connection reset before a response | none | retryable (`DispatchFailure`) | BR-41 |
-| D38 | InvokeModel | 600-second attempt timeout | 2 s | retryable (`TimeoutError`); waits 2 s before the retry | BR-41, BR-17, BR-52 |
-| D39 | Converse | 600-second attempt timeout | none | retryable (`TimeoutError`) | BR-41, BR-17, BR-52 |
-| D40 | InvokeModel | body read fails mid-response | 2 s | retryable (`ResponseError`); waits 2 s before the retry | BR-41 |
-| D41 | Converse | body read fails mid-response | none | retryable (`ResponseError`) | BR-41 |
-| D42 | InvokeModel | a 200 whose body does not parse | n/a | fatal (`ResponseError`) | BR-42 |
-| D43 | Converse | a 200 whose body does not parse | n/a | fatal (`ResponseError`) | BR-42 |
+| D1 | InvokeModel | ThrottlingException 429 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
+| D2 | Converse | ThrottlingException 429 | none | retryable; one WARN line with code, status and request id | BR-41, BR-67 |
+| D3 | InvokeModel | ModelNotReadyException 429 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
+| D4 | Converse | ModelNotReadyException 429 | none | retryable; one WARN line with code, status and request id | BR-41, BR-67 |
+| D5 | InvokeModel | ServiceQuotaExceededException 400 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
+| D6 | InvokeModel | ModelTimeoutException 408 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
+| D7 | Converse | ModelTimeoutException 408 | none | retryable; one WARN line with code, status and request id | BR-41, BR-67 |
+| D8 | InvokeModel | InternalServerException 500 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
+| D9 | Converse | InternalServerException 500 | none | retryable; one WARN line with code, status and request id | BR-41, BR-67 |
+| D10 | InvokeModel | ServiceUnavailableException 503 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
+| D11 | Converse | ServiceUnavailableException 503 | none | retryable; one WARN line with code, status and request id | BR-41, BR-67 |
+| D12 | InvokeModel | overloaded_error 529 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
+| D13 | Converse | overloaded_error 529 | none | retryable; one WARN line with code, status and request id | BR-41, BR-67 |
+| D14 | InvokeModel | ExpiredTokenException 403 | 2 s | retryable, credentials refreshed; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
+| D15 | Converse | ExpiredTokenException 403 | none | retryable, credentials refreshed; one WARN line with code, status and request id | BR-41, BR-67 |
+| D16 | InvokeModel | RequestTimeoutException 408 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
+| D17 | Converse | RequestTimeoutException 408 | none | retryable; one WARN line with code, status and request id | BR-41, BR-67 |
+| D18 | InvokeModel | clock skew: RequestExpired 400 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
+| D19 | Converse | clock skew: RequestExpired 400 | none | retryable; one WARN line with code, status and request id | BR-41, BR-67 |
+| D20 | InvokeModel | AccessDeniedException 403 | n/a | fatal with Bedrock's message; one ERROR line with code, status and request id | BR-42, BR-67 |
+| D21 | Converse | AccessDeniedException 403 | n/a | fatal with Bedrock's message; one ERROR line with code, status and request id | BR-42, BR-67 |
+| D22 | InvokeModel | ResourceNotFoundException 404 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
+| D23 | Converse | ResourceNotFoundException 404 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
+| D24 | InvokeModel | ValidationException 400 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
+| D25 | Converse | ValidationException 400 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
+| D26 | InvokeModel | ModelErrorException 424 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
+| D27 | Converse | ModelErrorException 424 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
+| D28 | InvokeModel | RequestEntityTooLargeException 413 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
+| D29 | Converse | RequestEntityTooLargeException 413 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
+| D30 | InvokeModel | UnrecognizedClientException 403 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
+| D31 | Converse | UnrecognizedClientException 403 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
+| D32 | InvokeModel | a 502 with no error code (proxy page) | 2 s | retryable through `ModelError::from_status`; waits 2 s before the retry; one WARN line with code, status and request id | BR-42, BR-67 |
+| D33 | Converse | a 502 with no error code (proxy page) | none | retryable through `ModelError::from_status`; one WARN line with code, status and request id | BR-42, BR-67 |
+| D34 | InvokeModel | a 418 with no error code | n/a | fatal through `ModelError::from_status`; one INFO line with code, status and request id | BR-42, BR-67 |
+| D35 | Converse | a 418 with no error code | n/a | fatal through `ModelError::from_status`; one INFO line with code, status and request id | BR-42, BR-67 |
+| D36 | InvokeModel | connection reset before a response | 2 s | retryable (`DispatchFailure`); waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
+| D37 | Converse | connection reset before a response | none | retryable (`DispatchFailure`); one WARN line with code, status and request id | BR-41, BR-67 |
+| D38 | InvokeModel | 600-second attempt timeout | 2 s | retryable (`TimeoutError`); waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-17, BR-52, BR-67 |
+| D39 | Converse | 600-second attempt timeout | none | retryable (`TimeoutError`); one WARN line with code, status and request id | BR-41, BR-17, BR-52, BR-67 |
+| D40 | InvokeModel | body read fails mid-response | 2 s | retryable (`ResponseError`); waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
+| D41 | Converse | body read fails mid-response | none | retryable (`ResponseError`); one WARN line with code, status and request id | BR-41, BR-67 |
+| D42 | InvokeModel | a 200 whose body does not parse | n/a | fatal (`ResponseError`); one INFO line with code, status and request id | BR-42, BR-67 |
+| D43 | Converse | a 200 whose body does not parse | n/a | fatal (`ResponseError`); one INFO line with code, status and request id | BR-42, BR-67 |
 
 ## E. Single checks
 
@@ -278,8 +278,13 @@ Rules no factor above varies, one scenario each.
 | E17 | the Bedrock client is printed with `{:?}` and a call fails | the output and logs show region and endpoint only | BR-58 |
 | E18 | `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0` compacts | looked up as `claude-haiku-4-5-20251001`: no compaction flag, so the handoff prompt | BR-59, BR-32, BR-54 |
 | E19 | a Converse tool schema with nested objects, arrays, integers and floats | converted to the SDK `Document` and back without change | BR-36 |
-| E20 | a Converse reply with `reasoningContent` | its text becomes the reply's reasoning | BR-38 |
-| E21 | a Converse reply stops on `guardrail_intervened`, `content_filtered`, `stop_sequence`, `malformed_tool_use` or an unknown value | the turn ends, the value logged at INFO | BR-39 |
+| E20 | the loop builds the Bedrock client with IRSA, a role and a VPC endpoint | one INFO line: region, endpoint host, `auth=sigv4`, `web identity`, role assumed, keepalive 30 s, retries off, timeouts; no ARN or account id | BR-62, BR-69 |
+| E21 | `AWS_BEARER_TOKEN_BEDROCK` set at start | one WARN line saying it is ignored, without its value | BR-63, BR-57 |
+| E22 | a model list read succeeds, then one fails | INFO with host, bytes and entry counts; then WARN with the failure kind and the next read time | BR-64, BR-21 |
+| E23 | a step on `bedrock/amazon.nova-pro-v1:0` with DEBUG on, a thread holding thinking and compaction blocks | a DEBUG line with route, API, model and block counts sent and left out | BR-68, BR-61 |
+| E24 | canary: a prompt, system prompt, tool input, tool output and error message each hold `CANARY-7f3a`, the static keys and session token are canaries too; run a turn with a compaction, a context-full stop, a retryable and a fatal error at DEBUG | no log line, trace attribute or `Debug` output holds a canary | BR-69, BR-58 |
+| E25 | a Converse reply with `reasoningContent` | its text becomes the reply's reasoning | BR-38 |
+| E26 | a Converse reply stops on `guardrail_intervened`, `content_filtered`, `stop_sequence`, `malformed_tool_use` or an unknown value | the turn ends, the value logged at INFO | BR-39 |
 
 ## Requirement trace
 
@@ -305,7 +310,7 @@ Rules no factor above varies, one scenario each.
 | BR-18 | E6 |
 | BR-19 | E7 |
 | BR-20 | E8 |
-| BR-21 | E9, E10 |
+| BR-21 | E9, E10, E22 |
 | BR-22 | A1, A2, A15, A29 |
 | BR-23 | E11 |
 | BR-24 | A2, A5, A6, A19 |
@@ -341,8 +346,16 @@ Rules no factor above varies, one scenario each.
 | BR-54 | C32, C33, C34, C58, C59, C60, C61, E18 |
 | BR-55 | C5, C17, C22, C26, C31, C34, C40, C43 and 8 more |
 | BR-56 | B5, B6, B7, B13, B14, B15, B16, B19 and 7 more |
-| BR-57 | B1, B10, B18, B33, B34 |
-| BR-58 | B1, B2, B3, B9, B10, B18, B21, B24 and 3 more |
+| BR-57 | B1, B10, B18, B33, B34, E21 |
+| BR-58 | B1, B2, B3, B9, B10, B18, B21, B24 and 4 more |
 | BR-59 | C3, C4, C8, C14, C44, C45, C46, C47 and 25 more |
 | BR-60 | C4, C12 |
-| BR-61 | C5, C9, C15, C19, C72, C73, C74, C75 |
+| BR-61 | C5, C9, C15, C19, C72, C73, C74, C75 and 1 more |
+| BR-62 | E20 |
+| BR-63 | E21 |
+| BR-64 | E22 |
+| BR-65 | C5, C6, C17, C18, C22, C23, C24, C25 and 29 more |
+| BR-66 | C4, C5, C12, C17, C22, C26, C31, C34 and 10 more |
+| BR-67 | D1, D2, D3, D4, D5, D6, D7, D8 and 35 more |
+| BR-68 | E23 |
+| BR-69 | E20, E24 |
