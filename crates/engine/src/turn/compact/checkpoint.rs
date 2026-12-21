@@ -85,18 +85,26 @@ pub struct View<'a> {
     pub attempted: bool,
 }
 
-/// `events` (one thread's, oldest first) read from its latest checkpoint.
-pub fn view<'a>(events: &[&'a Event], kept: &Kept) -> View<'a> {
-    let flagged =
-        |id: &EventId| kept.get(id).is_some_and(|k| k.get("compaction") == Some(&Value::Bool(true)));
-    let compaction = |e: &Event| match &e.payload {
-        EventPayload::Span(SpanEvent::ModelRequestStart {}) => flagged(&e.id),
+fn marked(kept: &Kept, id: &EventId) -> bool {
+    kept.get(id).is_some_and(|k| k.get("compaction") == Some(&Value::Bool(true)))
+}
+
+/// Whether `e` belongs to a compaction call: its start, its end or its checkpoint.
+pub fn is_compaction(e: &Event, kept: &Kept) -> bool {
+    match &e.payload {
+        EventPayload::Span(SpanEvent::ModelRequestStart {}) => marked(kept, &e.id),
         EventPayload::Span(SpanEvent::ModelRequestEnd { model_request_start_id, .. }) => {
-            flagged(model_request_start_id)
+            marked(kept, model_request_start_id)
         }
         EventPayload::Agent(AgentEvent::ThreadContextCompacted {}) => true,
         _ => false,
-    };
+    }
+}
+
+/// `events` (one thread's, oldest first) read from its latest checkpoint.
+pub fn view<'a>(events: &[&'a Event], kept: &Kept) -> View<'a> {
+    let flagged = |id: &EventId| marked(kept, id);
+    let compaction = |e: &Event| is_compaction(e, kept);
     let latest = events.iter().enumerate().rev().find_map(|(i, e)| {
         let is = matches!(e.payload, EventPayload::Agent(AgentEvent::ThreadContextCompacted {}));
         let cp: Checkpoint = serde_json::from_value(kept.get(&e.id)?.get("checkpoint")?.clone()).ok()?;
