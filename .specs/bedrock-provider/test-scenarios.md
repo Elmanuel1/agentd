@@ -275,7 +275,7 @@ Rules no factor above varies, one scenario each.
 | E14 | OpenRouter's `/models` read fails | the last OpenRouter list kept; read again the next day | BR-45 |
 | E15 | a Bedrock call completes | counted in the account-wide budget and metrics with `provider=bedrock` | BR-6 |
 | E16 | the Bedrock client is built | it uses the SDK pool client with TCP keepalive at 30 seconds, SDK retries off, connect timeout 3.1 seconds | BR-16, BR-52 |
-| E17 | the Bedrock client is printed with `{:?}` and a call fails | the output and logs show region and endpoint only | BR-58 |
+| E17 | the Bedrock client is printed with `{:?}` and a call fails | the `Debug` output shows region and endpoint only; no output or log line holds a credential, session token or signature | BR-58 |
 | E18 | `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0` compacts | looked up as `claude-haiku-4-5-20251001`: no compaction flag, so the handoff prompt | BR-59, BR-32, BR-54 |
 | E19 | a Converse tool schema with nested objects, arrays, integers and floats | converted to the SDK `Document` and back without change | BR-36 |
 | E20 | the loop builds the Bedrock client with IRSA, a role and a VPC endpoint | one INFO line: region, endpoint host, `auth=sigv4`, `web identity`, the role ARN, keepalive 30 s, retries off, timeouts | BR-62, BR-69 |

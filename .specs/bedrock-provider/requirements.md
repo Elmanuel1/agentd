@@ -69,7 +69,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-14 | If `AGENTD_BEDROCK_ENDPOINT` fails `aws_common::endpoint_problem`, or is `http://` to a host other than a loopback address or `localhost`, then agentd shall refuse to start with an error that names the variable and the problem. |
 | BR-56 | If `AGENTD_BEDROCK_ROLE_ARN` or `AGENTD_BEDROCK_ENDPOINT` is set while `AGENTD_BEDROCK_REGION` is unset, then agentd shall refuse to start with an error that names the variable. |
 | BR-57 | The Bedrock client shall sign every request with SigV4, also while `AWS_BEARER_TOKEN_BEDROCK` is set. |
-| BR-58 | The Bedrock client shall show only its region and endpoint in its `Debug` output and logs, never a credential, session token or signature. |
+| BR-58 | The Bedrock client's `Debug` output shall show only its region and endpoint, and no `Debug` output or log line of it shall hold a credential, session token or signature. |
 | BR-15 | If the default chain yields no credentials for a call, then the Bedrock client shall return a retryable model error. |
 | BR-16 | The Bedrock client shall send through the SDK's pooled HTTP client (`aws-smithy-http-client` `pool::Client`) with TCP keepalive on at its 30-second default. |
 | BR-17 | The Bedrock client shall allow each call the loop's 600-second deadline. |
