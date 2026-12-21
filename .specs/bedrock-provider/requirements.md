@@ -41,10 +41,10 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 
 | ID | Requirement |
 |---|---|
-| BR-43 | When an agent or session names a model id, agentd shall accept it only if it is an id without `/` that LiteLLM's list has as an `anthropic` chat entry, an `openrouter/` id whose rest is in the OpenAI-compatible provider's `/models` list, or a `bedrock/` id whose Bedrock id is a `bedrock*` chat entry in LiteLLM's list. |
+| BR-43 | When an agent or session names a model id, agentd shall accept it only if it is an id without `/` that LiteLLM's list has as an `anthropic` chat entry, an `openrouter/` id whose rest is in the OpenAI-compatible provider's `/models` list, or a `bedrock/` id whose Bedrock id is a `bedrock*` chat entry in LiteLLM's list with a `max_input_tokens`. |
 | BR-44 | If a named model id is not accepted, then agentd shall answer 400 with `` `model.id`: model "<id>": model is not supported ``. |
 | BR-45 | Every replica shall read the OpenAI-compatible provider's `/models` list at `AGENTD_MODEL_BASE_URL` at start and once a day, keeping the last list read when a read fails. |
-| BR-46 | While a provider's list has not yet been read, or while `AGENTD_MODEL_PRICES_URL` is empty, agentd shall accept that provider's ids. |
+| BR-46 | While LiteLLM's list has not yet been read, or while `AGENTD_MODEL_PRICES_URL` is empty, agentd shall accept ids without `/` and `bedrock/` ids; while the OpenAI-compatible provider's list has not yet been read, it shall accept `openrouter/` ids. |
 | BR-48 | If a named model id has a `/` and starts with neither `bedrock/` nor `openrouter/`, then agentd shall refuse it as not supported. |
 | BR-49 | agentd shall start with any combination of `AGENTD_ANTHROPIC_API_KEY`, `AGENTD_OPENROUTER_API_KEY` and `AGENTD_BEDROCK_REGION` set, none included. |
 | BR-50 | If a step names a model whose route's setting is unset on that replica, then the loop shall fail the step with a fatal model error naming the provider and the model. |
@@ -66,7 +66,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-11 | While `AGENTD_BEDROCK_ROLE_ARN` is set, the Bedrock client shall sign as that role, assumed with the default chain's credentials. |
 | BR-12 | The Bedrock client shall call the region `AGENTD_BEDROCK_REGION` names. |
 | BR-13 | While `AGENTD_BEDROCK_ENDPOINT` is set, the Bedrock client shall call that base URL instead of `https://bedrock-runtime.<region>.amazonaws.com`. |
-| BR-14 | If `AGENTD_BEDROCK_ENDPOINT` fails `aws_common::endpoint_problem`, or is `http://` to a host other than a loopback address or `localhost`, then agentd shall refuse to start with an error that names the variable and the problem. |
+| BR-14 | If `AGENTD_BEDROCK_ENDPOINT` fails `aws_common::endpoint_problem`, or is `http://` to a host other than a loopback address (`127.0.0.0/8`, `::1`), `localhost` or a `*.localhost` name, then agentd shall refuse to start with an error that names the variable and the problem. |
 | BR-56 | If `AGENTD_BEDROCK_ROLE_ARN` or `AGENTD_BEDROCK_ENDPOINT` is set while `AGENTD_BEDROCK_REGION` is unset, then agentd shall refuse to start with an error that names the variable. |
 | BR-57 | The Bedrock client shall sign every request with SigV4, also while `AWS_BEARER_TOKEN_BEDROCK` is set. |
 | BR-58 | The Bedrock client's `Debug` output shall show only its region and endpoint, and no `Debug` output or log line of it shall hold a credential, session token or signature. |
@@ -81,7 +81,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 |---|---|
 | BR-18 | agentd shall read the model list from `AGENTD_MODEL_PRICES_URL` (unset: LiteLLM's `model_prices_and_context_window.json` on GitHub) at start and once a day. |
 | BR-19 | While `AGENTD_MODEL_PRICES_URL` is empty, agentd shall read no model list. |
-| BR-20 | The model list shall hold the entries whose `litellm_provider` is `anthropic`, and the entries whose `litellm_provider` starts with `bedrock` and whose `mode` is `chat`, keyed by their id. |
+| BR-20 | The model list shall hold the entries whose `litellm_provider` is `anthropic`, and the entries whose `litellm_provider` starts with `bedrock` whose `mode` is `chat` and whose key holds no `/`, keyed by their id. |
 | BR-21 | If a read of the model list fails, takes over 30 seconds, is over 16 MiB or prices no Anthropic model, then agentd shall keep the list last read and log one `WARN` naming the URL. |
 | BR-53 | If a read of the model list fails, then agentd shall read it again after 1 minute, doubling the wait to at most 1 hour until a read succeeds, and read it once a day after a successful read. |
 | BR-22 | The loop shall price an Anthropic API call at its model's `anthropic` entry's rates. |
@@ -89,25 +89,33 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-24 | The loop shall read the Anthropic API's limits from `GET /v1/models/{id}` and OpenRouter's from its `/models` list. |
 | BR-25 | The Bedrock client shall report a model's context window and output maximum as the list's `max_input_tokens` and `max_output_tokens` for its Bedrock id. |
 | BR-26 | If the list has no context window for a Bedrock id, then the Bedrock client shall return a fatal model error naming the model, without calling Bedrock. |
-| BR-27 | If no model list has been read yet, then the Bedrock client shall return a retryable model error for a limits request. |
-| BR-28 | The Bedrock client shall price each call at the list's per-token rates for its Bedrock id, at its `_above_<N>k_tokens` rates when the prompt is over N thousand tokens, counting a missing cache rate at the input rate. |
+| BR-82 | The loop shall read a Bedrock model's limits from the model list it holds when each step runs. |
+| BR-27 | If no model list has been read yet, then the Bedrock client shall return a retryable model error for a limits request, so a step on a Bedrock model retries and its turn ends `retries_exhausted` when the step's retries run out. |
+| BR-28 | The Bedrock client shall price each call at the list's per-token rates for the Bedrock id it requested, at the rates named `<rate>_above_<N>k_tokens` when its input, cache-read and cache-write tokens together are over N×1000, reading no other `_above_` field, and counting a missing cache rate at the input rate. |
 | BR-29 | If a budgeted session's agent names a `bedrock/` id the list does not price, then agentd shall refuse the session as it refuses an unpriced Anthropic model. |
+| BR-80 | If a budgeted session's step names a model the replica's model list does not price, then the loop shall not call the model and shall return a retryable model error. |
 | BR-70 | If a budgeted session's agent names an Anthropic API id while the model list has not been read, is off, or does not price that id, then agentd shall refuse the session as unpriced. |
 
 ## InvokeModel body and compaction (D6, D20, D21, D24, D31, D32)
 
 | ID | Requirement |
 |---|---|
-| BR-30 | The Bedrock client shall send an Anthropic model the Anthropic provider's request body, built for the id's Anthropic part, without `model` and `metadata`, with `anthropic_version: "bedrock-2023-05-31"`. |
+| BR-30 | The Bedrock client shall send an Anthropic model the Anthropic provider's request body, built for its Anthropic name (BR-59), without `model` and `metadata`, with `anthropic_version: "bedrock-2023-05-31"`. |
 | BR-31 | When a call to an Anthropic model asks for the provider compaction or carries a compaction block, the Bedrock client shall send `anthropic_beta: ["compact-2026-09-04"]` in the body. |
 | BR-32 | When a thread on an Anthropic API model or a Bedrock Anthropic model compacts, the loop shall use the provider compaction if the model's `anthropic` entry in LiteLLM's list has `supports_anthropic_compaction`, and the handoff prompt otherwise. |
 | BR-59 | The loop shall look up a Bedrock Anthropic model's compaction support under its Anthropic name: the Bedrock id without its profile prefix, `anthropic.` and its `-v<N>[:<M>]` suffix. |
 | BR-33 | When a thread on any other model compacts, the loop shall use the handoff prompt. |
 | BR-54 | When a thread on an Anthropic model compacts with the handoff prompt, the Anthropic body (direct API and Bedrock) shall send the handoff instructions as the last user message, with no `compaction` field and no compaction beta. |
 | BR-55 | When a model reply stops with `model_context_window_exceeded`, on the Anthropic API, InvokeModel or Converse, the loop shall keep the reply's content, not end the turn, and compact the thread before the step's next call, whatever the size estimate. |
-| BR-60 | If a reply stops with `model_context_window_exceeded` right after a compaction that left no checkpoint, then the loop shall fail the step with a fatal model error naming the model. |
-| BR-47 | While LiteLLM's list has not yet been read, the loop shall use the provider compaction for Anthropic API and Bedrock Anthropic models. |
-| BR-34 | The Bedrock client shall read an InvokeModel response as the Anthropic provider reads one: content blocks, stop reason and usage, cache tokens included. |
+| BR-60 | If a reply stops with `model_context_window_exceeded` right after a compaction that left no checkpoint (a compaction that failed or was cut off by a crash is not one), then the loop shall fail the step with a fatal model error naming the model. |
+| BR-78 | If a reply stops with `model_context_window_exceeded` and the thread has nothing a compaction can cut, or the previous model call was a compaction that left a checkpoint, then the loop shall fail the step with a fatal model error naming the model. |
+| BR-79 | When a reply stops with `model_context_window_exceeded`, the loop shall record the stop with the reply in the thread's log, and any worker that next steps the thread shall compact before calling the model. |
+| BR-85 | When a reply stops with `model_context_window_exceeded`, the loop shall not run its tool calls. |
+| BR-83 | If a compaction call's reply stops with `max_tokens` or `model_context_window_exceeded`, then the loop shall keep no checkpoint from it and count it as a compaction that left no checkpoint. |
+| BR-81 | When a handoff compaction's prompt holds a compaction block, the loop shall send the block's content as user text instead of the block, with no compaction beta, and the reply's text shall become the checkpoint. |
+| BR-47 | While LiteLLM's list has not yet been read, the loop shall use the provider compaction for Anthropic API models. |
+| BR-34 | The Bedrock client shall read an InvokeModel response as the Anthropic provider reads one: content blocks, stop reason and usage, cache tokens included, priced by the Bedrock id it requested, never the reply's `model`. |
+| BR-86 | The Bedrock client shall read a missing usage count as 0, and return a fatal model error naming the model for a Converse output it does not know. |
 
 ## Converse body (D21, D22, D34)
 
@@ -116,7 +124,9 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-35 | The Bedrock client shall send Converse the system prompt as one `text` block, each message's text, tool calls and tool results as `text`, `toolUse` and `toolResult` blocks, and a failed tool's result with `status: "error"`. |
 | BR-36 | The Bedrock client shall send Converse each tool as `toolConfig.tools[].toolSpec` with its name, description and `inputSchema.json`, and always set `inferenceConfig.maxTokens`. |
 | BR-61 | The Bedrock client shall send Converse no cache point, no effort setting, and no thinking, redacted thinking or compaction block. |
-| BR-37 | When a call to a Converse model compacts, the Bedrock client shall append the handoff prompt as a user message. |
+| BR-37 | When a call to a Converse model compacts, the Bedrock client shall append the handoff prompt as a user message, merged into the last message by BR-76 when that message is the user's. |
+| BR-76 | When the Bedrock client builds a Converse request, it shall merge consecutive messages of one role into one message, leave out a message with no blocks left, start the list with a user message, and send no `system` when the system prompt is empty. |
+| BR-77 | If a Converse request carries `toolUse` or `toolResult` blocks and offers no tools, then the Bedrock client shall send those blocks as `text` blocks. |
 | BR-38 | The Bedrock client shall read a Converse reply's `text` and `toolUse` blocks as content and its `reasoningContent` text as the reply's reasoning. |
 | BR-39 | The Bedrock client shall map Converse's `stopReason` `end_turn`, `tool_use`, `max_tokens` and `model_context_window_exceeded` to their stop kinds, and any other value to the end of the turn, logging the value at INFO. |
 | BR-40 | The Bedrock client shall read Converse usage from `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheWriteInputTokens`. |
@@ -125,8 +135,8 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 
 | ID | Requirement |
 |---|---|
-| BR-41 | If Bedrock answers `ThrottlingException`, `ModelNotReadyException`, `ServiceQuotaExceededException`, `ModelTimeoutException`, `InternalServerException`, `ServiceUnavailableException`, `ExpiredTokenException`, `RequestTimeoutException`, `overloaded_error` or a clock-skew code, or the SDK returns `DispatchFailure`, `TimeoutError` or a `ResponseError` whose body read failed, then the Bedrock client shall return a retryable model error, honouring `retry-after` or `x-amz-retry-after` when present. |
-| BR-42 | If Bedrock answers any other named error code, or the SDK returns `ConstructionFailure` or a 2xx it cannot parse, then the Bedrock client shall return a fatal model error that carries the status and Bedrock's message; an error with no code shall map through `ModelError::from_status` on its status. |
+| BR-41 | If Bedrock answers `ThrottlingException`, `ModelNotReadyException`, `ServiceQuotaExceededException`, `ModelTimeoutException`, `InternalServerException`, `ServiceUnavailableException`, `ExpiredTokenException`, `RequestTimeoutException`, `overloaded_error`, `RequestTimeTooSkewed`, `RequestExpired` or `RequestInTheFuture`, or the SDK returns `DispatchFailure`, `TimeoutError`, a `ResponseError` whose body read failed, or a 2xx whose body does not parse (as the Anthropic provider treats one today), then the Bedrock client shall return a retryable model error, waiting the `x-amz-retry-after` milliseconds or the `retry-after` seconds when present. |
+| BR-42 | If Bedrock answers any other named error code, or the SDK returns `ConstructionFailure`, then the Bedrock client shall return a fatal model error that carries the status and Bedrock's message; an error with no code shall map through `ModelError::from_status` on its status. |
 
 ## Logs (D36)
 
@@ -134,12 +144,12 @@ Each line is one structured event with the fields named; no field holds content.
 
 | ID | Requirement |
 |---|---|
-| BR-62 | When the loop builds the Bedrock client, agentd shall log one INFO line with the region, the endpoint host (or `regional`), `auth=sigv4`, the credential source kind (environment, profile, web identity, container, instance), the role ARN assumed (or `none`), the TCP keepalive, SDK retries off and the connect and attempt timeouts. |
+| BR-62 | When the loop builds the Bedrock client, agentd shall log one INFO line with the region, the endpoint host (or `regional`), `auth=sigv4`, the credential source kind (environment, profile, web identity, container, instance), the role ARN assumed (or `none`), the TCP keepalive, SDK retries off and the connect and attempt timeouts, naming the source `none` when the default chain yields no credentials, and agentd shall still start. |
 | BR-63 | If `AWS_BEARER_TOKEN_BEDROCK` is set when the Bedrock client is built, then agentd shall log one WARN line saying it is ignored, without its value. |
 | BR-64 | When a model list read succeeds, agentd shall log one INFO line with the URL host, the byte count and the number of `anthropic` and `bedrock` entries held; when one fails, the WARN line of BR-21 shall also name the failure kind and the time of the next read. |
 | BR-65 | When a thread compacts, the loop shall log one INFO line with the session and thread ids, the model id, the Anthropic name looked up (Anthropic models), the `supports_anthropic_compaction` value or `list not read`, the mode (`provider` or `handoff`) and the reason (`estimate` or `context_full`). |
 | BR-66 | When a reply stops with `model_context_window_exceeded`, the loop shall log one INFO line with the session and thread ids, the model id and the API, and BR-60's failure shall log at WARN. |
-| BR-67 | When a Bedrock call fails, the Bedrock client shall log one line with the model id, the API, the error code or SDK error kind, the HTTP status, the `x-amzn-requestid`, Bedrock's error message whole, as a structured field, the class (`retryable` or `fatal`) and the `retry-after` used: WARN when retryable, ERROR for `AccessDeniedException`, INFO for any other fatal error. |
+| BR-67 | When a Bedrock call attempt fails, the Bedrock client shall log one line with the model id, the API, the error code or SDK error kind, the HTTP status and `x-amzn-requestid` when a response came back, Bedrock's error message whole as a structured field, the class (`retryable` or `fatal`) and the wait used: ERROR for `AccessDeniedException`, `UnrecognizedClientException`, `InvalidClientTokenId`, `InvalidSignatureException`, `NotAuthorized`, `OptInRequired` and `FTUFormNotFilled`, WARN for a retryable error, INFO for any other fatal error. |
 | BR-68 | For each Bedrock call, the Bedrock client shall log at DEBUG the route, the API, the model id and the count of blocks of each kind sent and left out. |
 | BR-69 | No log line, trace attribute or `Debug` output of the Bedrock client, the model list or compaction shall hold a prompt, message, system prompt, tool input or output, a credential, session token or signature. |
 
@@ -152,6 +162,7 @@ Each line is one structured event with the fields named; no field holds content.
 | BR-73 | The loop shall count each compaction in `agentd.loop.compactions` with its `mode` (`provider` or `handoff`) and `reason` (`estimate` or `context_full`) as well as its outcome. |
 | BR-74 | agentd shall export `agentd.model.list_age`, the seconds since the last successful read, and count each read in `agentd.model.list_reads`, both by list (`litellm`, `openrouter`), the counter also by outcome. |
 | BR-75 | No span, span event or metric attribute shall hold prompt, message, system prompt, tool or reply content. |
+| BR-84 | The Bedrock client shall log one line per failed attempt, and the loop shall open one span and record one duration per model call, with `error.type` set to the last attempt's error code, or its SDK error kind when it has none, `gen_ai.request.model` set to the id sent to the provider, and `gen_ai.response.finish_reasons` set to the provider's raw stop value. |
 
 ## Deployment (D25 to D27)
 

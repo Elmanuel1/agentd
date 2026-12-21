@@ -153,7 +153,7 @@ returns (D22, D23). Read 2026-12-20.
 | T11 | `overloaded_error` | 529 | `ServiceError`, `Unhandled` | retryable, honouring `Retry-After` | yes | https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html |
 | T12 | `ExpiredTokenException` | 403 | `ServiceError`, `Unhandled`; the SDK drops the cached credentials | retryable | yes, after refresh | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
 | T13 | `RequestTimeoutException` | 408 | `ServiceError`, `Unhandled` | retryable | yes | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
-| T14 | Clock skew (`RequestExpired`, `InvalidSignatureException` from skew) | 400 or 403 | `ServiceError`, `Unhandled`; the SDK learns the skew | retryable | yes | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
+| T14 | Clock skew (`RequestTimeTooSkewed`, `RequestExpired`, `RequestInTheFuture`); `InvalidSignatureException` is a wrong secret and is fatal like T20 | 400 or 403 | `ServiceError`, `Unhandled`; the SDK learns the skew | retryable | yes | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
 | T15 | `AccessDeniedException` | 403 | `ServiceError`, `AccessDeniedException` | fatal | no (a pending Marketplace agreement clears in about 15 minutes) | https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html |
 | T16 | `ResourceNotFoundException`, `FTUFormNotFilled` | 404 | `ServiceError`, `ResourceNotFoundException` or `Unhandled` | fatal | no | https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html |
 | T17 | `ValidationException`, `MalformedHttpRequestException`, `RequestAbortedException` | 400 | `ServiceError`, `ValidationException` or `Unhandled` | fatal | no | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
@@ -165,7 +165,7 @@ returns (D22, D23). Read 2026-12-20.
 | T23 | The 600-second attempt timeout or the 3.1-second connect timeout | none | `TimeoutError` or `DispatchFailure` (timeout) | retryable | yes | aws-smithy-runtime-api `orchestrator.rs:176-275` |
 | T24 | Credential lookup failure | none | `DispatchFailure` (other) | retryable (BR-15) | when the provider recovers | same |
 | T25 | Body read failure | 2xx | `ResponseError` | retryable | yes | same |
-| T26 | A 2xx that does not parse | 2xx | `ResponseError` | fatal | no | same |
+| T26 | A 2xx that does not parse | 2xx | `ResponseError` | retryable, as the Anthropic provider treats an unparsable body today (D38) | yes | same |
 | T27 | Bad input before sending | none | `ConstructionFailure` | fatal | no | same |
 
 ## O. OpenTelemetry GenAI conventions
