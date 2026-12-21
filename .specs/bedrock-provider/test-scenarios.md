@@ -209,49 +209,49 @@ Each response from [dependencies.md](dependencies.md) section T, on InvokeModel 
 
 | # | API | Bedrock answers | `retry-after` | Expected | Proves |
 |---|---|---|---|---|---|
-| D1 | InvokeModel | ThrottlingException 429 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
-| D2 | Converse | ThrottlingException 429 | none | retryable; one WARN line with code, status and request id | BR-41, BR-67 |
-| D3 | InvokeModel | ModelNotReadyException 429 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
-| D4 | Converse | ModelNotReadyException 429 | none | retryable; one WARN line with code, status and request id | BR-41, BR-67 |
-| D5 | InvokeModel | ServiceQuotaExceededException 400 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
-| D6 | InvokeModel | ModelTimeoutException 408 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
-| D7 | Converse | ModelTimeoutException 408 | none | retryable; one WARN line with code, status and request id | BR-41, BR-67 |
-| D8 | InvokeModel | InternalServerException 500 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
-| D9 | Converse | InternalServerException 500 | none | retryable; one WARN line with code, status and request id | BR-41, BR-67 |
-| D10 | InvokeModel | ServiceUnavailableException 503 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
-| D11 | Converse | ServiceUnavailableException 503 | none | retryable; one WARN line with code, status and request id | BR-41, BR-67 |
-| D12 | InvokeModel | overloaded_error 529 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
-| D13 | Converse | overloaded_error 529 | none | retryable; one WARN line with code, status and request id | BR-41, BR-67 |
-| D14 | InvokeModel | ExpiredTokenException 403 | 2 s | retryable, credentials refreshed; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
-| D15 | Converse | ExpiredTokenException 403 | none | retryable, credentials refreshed; one WARN line with code, status and request id | BR-41, BR-67 |
-| D16 | InvokeModel | RequestTimeoutException 408 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
-| D17 | Converse | RequestTimeoutException 408 | none | retryable; one WARN line with code, status and request id | BR-41, BR-67 |
-| D18 | InvokeModel | clock skew: RequestExpired 400 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
-| D19 | Converse | clock skew: RequestExpired 400 | none | retryable; one WARN line with code, status and request id | BR-41, BR-67 |
-| D20 | InvokeModel | AccessDeniedException 403 | n/a | fatal with Bedrock's message; one ERROR line with code, status and request id | BR-42, BR-67 |
-| D21 | Converse | AccessDeniedException 403 | n/a | fatal with Bedrock's message; one ERROR line with code, status and request id | BR-42, BR-67 |
-| D22 | InvokeModel | ResourceNotFoundException 404 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
-| D23 | Converse | ResourceNotFoundException 404 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
-| D24 | InvokeModel | ValidationException 400 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
-| D25 | Converse | ValidationException 400 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
-| D26 | InvokeModel | ModelErrorException 424 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
-| D27 | Converse | ModelErrorException 424 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
-| D28 | InvokeModel | RequestEntityTooLargeException 413 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
-| D29 | Converse | RequestEntityTooLargeException 413 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
-| D30 | InvokeModel | UnrecognizedClientException 403 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
-| D31 | Converse | UnrecognizedClientException 403 | n/a | fatal with Bedrock's message; one INFO line with code, status and request id | BR-42, BR-67 |
-| D32 | InvokeModel | a 502 with no error code (proxy page) | 2 s | retryable through `ModelError::from_status`; waits 2 s before the retry; one WARN line with code, status and request id | BR-42, BR-67 |
-| D33 | Converse | a 502 with no error code (proxy page) | none | retryable through `ModelError::from_status`; one WARN line with code, status and request id | BR-42, BR-67 |
-| D34 | InvokeModel | a 418 with no error code | n/a | fatal through `ModelError::from_status`; one INFO line with code, status and request id | BR-42, BR-67 |
-| D35 | Converse | a 418 with no error code | n/a | fatal through `ModelError::from_status`; one INFO line with code, status and request id | BR-42, BR-67 |
-| D36 | InvokeModel | connection reset before a response | 2 s | retryable (`DispatchFailure`); waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
-| D37 | Converse | connection reset before a response | none | retryable (`DispatchFailure`); one WARN line with code, status and request id | BR-41, BR-67 |
-| D38 | InvokeModel | 600-second attempt timeout | 2 s | retryable (`TimeoutError`); waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-17, BR-52, BR-67 |
-| D39 | Converse | 600-second attempt timeout | none | retryable (`TimeoutError`); one WARN line with code, status and request id | BR-41, BR-17, BR-52, BR-67 |
-| D40 | InvokeModel | body read fails mid-response | 2 s | retryable (`ResponseError`); waits 2 s before the retry; one WARN line with code, status and request id | BR-41, BR-67 |
-| D41 | Converse | body read fails mid-response | none | retryable (`ResponseError`); one WARN line with code, status and request id | BR-41, BR-67 |
-| D42 | InvokeModel | a 200 whose body does not parse | n/a | fatal (`ResponseError`); one INFO line with code, status and request id | BR-42, BR-67 |
-| D43 | Converse | a 200 whose body does not parse | n/a | fatal (`ResponseError`); one INFO line with code, status and request id | BR-42, BR-67 |
+| D1 | InvokeModel | ThrottlingException 429 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D2 | Converse | ThrottlingException 429 | none | retryable; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D3 | InvokeModel | ModelNotReadyException 429 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D4 | Converse | ModelNotReadyException 429 | none | retryable; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D5 | InvokeModel | ServiceQuotaExceededException 400 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D6 | InvokeModel | ModelTimeoutException 408 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D7 | Converse | ModelTimeoutException 408 | none | retryable; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D8 | InvokeModel | InternalServerException 500 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D9 | Converse | InternalServerException 500 | none | retryable; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D10 | InvokeModel | ServiceUnavailableException 503 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D11 | Converse | ServiceUnavailableException 503 | none | retryable; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D12 | InvokeModel | overloaded_error 529 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D13 | Converse | overloaded_error 529 | none | retryable; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D14 | InvokeModel | ExpiredTokenException 403 | 2 s | retryable, credentials refreshed; waits 2 s before the retry; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D15 | Converse | ExpiredTokenException 403 | none | retryable, credentials refreshed; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D16 | InvokeModel | RequestTimeoutException 408 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D17 | Converse | RequestTimeoutException 408 | none | retryable; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D18 | InvokeModel | clock skew: RequestExpired 400 | 2 s | retryable; waits 2 s before the retry; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D19 | Converse | clock skew: RequestExpired 400 | none | retryable; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D20 | InvokeModel | AccessDeniedException 403 | n/a | fatal with Bedrock's message; one ERROR line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D21 | Converse | AccessDeniedException 403 | n/a | fatal with Bedrock's message; one ERROR line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D22 | InvokeModel | ResourceNotFoundException 404 | n/a | fatal with Bedrock's message; one INFO line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D23 | Converse | ResourceNotFoundException 404 | n/a | fatal with Bedrock's message; one INFO line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D24 | InvokeModel | ValidationException 400 | n/a | fatal with Bedrock's message; one INFO line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D25 | Converse | ValidationException 400 | n/a | fatal with Bedrock's message; one INFO line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D26 | InvokeModel | ModelErrorException 424 | n/a | fatal with Bedrock's message; one INFO line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D27 | Converse | ModelErrorException 424 | n/a | fatal with Bedrock's message; one INFO line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D28 | InvokeModel | RequestEntityTooLargeException 413 | n/a | fatal with Bedrock's message; one INFO line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D29 | Converse | RequestEntityTooLargeException 413 | n/a | fatal with Bedrock's message; one INFO line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D30 | InvokeModel | UnrecognizedClientException 403 | n/a | fatal with Bedrock's message; one INFO line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D31 | Converse | UnrecognizedClientException 403 | n/a | fatal with Bedrock's message; one INFO line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D32 | InvokeModel | a 502 with no error code (proxy page) | 2 s | retryable through `ModelError::from_status`; waits 2 s before the retry; one WARN line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D33 | Converse | a 502 with no error code (proxy page) | none | retryable through `ModelError::from_status`; one WARN line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D34 | InvokeModel | a 418 with no error code | n/a | fatal through `ModelError::from_status`; one INFO line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D35 | Converse | a 418 with no error code | n/a | fatal through `ModelError::from_status`; one INFO line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D36 | InvokeModel | connection reset before a response | 2 s | retryable (`DispatchFailure`); waits 2 s before the retry; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D37 | Converse | connection reset before a response | none | retryable (`DispatchFailure`); one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D38 | InvokeModel | 600-second attempt timeout | 2 s | retryable (`TimeoutError`); waits 2 s before the retry; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-17, BR-52, BR-67 |
+| D39 | Converse | 600-second attempt timeout | none | retryable (`TimeoutError`); one WARN line with code, status, request id and Bedrock's message | BR-41, BR-17, BR-52, BR-67 |
+| D40 | InvokeModel | body read fails mid-response | 2 s | retryable (`ResponseError`); waits 2 s before the retry; one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D41 | Converse | body read fails mid-response | none | retryable (`ResponseError`); one WARN line with code, status, request id and Bedrock's message | BR-41, BR-67 |
+| D42 | InvokeModel | a 200 whose body does not parse | n/a | fatal (`ResponseError`); one INFO line with code, status, request id and Bedrock's message | BR-42, BR-67 |
+| D43 | Converse | a 200 whose body does not parse | n/a | fatal (`ResponseError`); one INFO line with code, status, request id and Bedrock's message | BR-42, BR-67 |
 
 ## E. Single checks
 
@@ -278,13 +278,14 @@ Rules no factor above varies, one scenario each.
 | E17 | the Bedrock client is printed with `{:?}` and a call fails | the output and logs show region and endpoint only | BR-58 |
 | E18 | `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0` compacts | looked up as `claude-haiku-4-5-20251001`: no compaction flag, so the handoff prompt | BR-59, BR-32, BR-54 |
 | E19 | a Converse tool schema with nested objects, arrays, integers and floats | converted to the SDK `Document` and back without change | BR-36 |
-| E20 | the loop builds the Bedrock client with IRSA, a role and a VPC endpoint | one INFO line: region, endpoint host, `auth=sigv4`, `web identity`, role assumed, keepalive 30 s, retries off, timeouts; no ARN or account id | BR-62, BR-69 |
+| E20 | the loop builds the Bedrock client with IRSA, a role and a VPC endpoint | one INFO line: region, endpoint host, `auth=sigv4`, `web identity`, the role ARN, keepalive 30 s, retries off, timeouts | BR-62, BR-69 |
 | E21 | `AWS_BEARER_TOKEN_BEDROCK` set at start | one WARN line saying it is ignored, without its value | BR-63, BR-57 |
 | E22 | a model list read succeeds, then one fails | INFO with host, bytes and entry counts; then WARN with the failure kind and the next read time | BR-64, BR-21 |
 | E23 | a step on `bedrock/amazon.nova-pro-v1:0` with DEBUG on, a thread holding thinking and compaction blocks | a DEBUG line with route, API, model and block counts sent and left out | BR-68, BR-61 |
-| E24 | canary: a prompt, system prompt, tool input, tool output and error message each hold `CANARY-7f3a`, the static keys and session token are canaries too; run a turn with a compaction, a context-full stop, a retryable and a fatal error at DEBUG | no log line, trace attribute or `Debug` output holds a canary | BR-69, BR-58 |
-| E25 | a Converse reply with `reasoningContent` | its text becomes the reply's reasoning | BR-38 |
-| E26 | a Converse reply stops on `guardrail_intervened`, `content_filtered`, `stop_sequence`, `malformed_tool_use` or an unknown value | the turn ends, the value logged at INFO | BR-39 |
+| E24 | canary: a prompt, system prompt, tool input and tool output each hold `CANARY-7f3a`, the static keys and session token are canaries too; run a turn with a compaction, a context-full stop, a retryable and a fatal error at DEBUG | no log line, trace attribute or `Debug` output holds a canary | BR-69, BR-58 |
+| E25 | Bedrock answers `ValidationException` with a 2,000-character message holding a newline and an ANSI escape | the log line holds the first 1,024 characters with the newline and escape escaped; the step's error holds the whole message | BR-67, BR-42 |
+| E26 | a Converse reply with `reasoningContent` | its text becomes the reply's reasoning | BR-38 |
+| E27 | a Converse reply stops on `guardrail_intervened`, `content_filtered`, `stop_sequence`, `malformed_tool_use` or an unknown value | the turn ends, the value logged at INFO | BR-39 |
 
 ## Requirement trace
 
@@ -331,7 +332,7 @@ Rules no factor above varies, one scenario each.
 | BR-39 | C5, C9, C15, C19, C72, C73, C74, C75 and 1 more |
 | BR-40 | C5, C9, C15, C19, C72, C73, C74, C75 |
 | BR-41 | B11, B12, B25, D1, D2, D3, D4, D5 and 20 more |
-| BR-42 | D20, D21, D22, D23, D24, D25, D26, D27 and 10 more |
+| BR-42 | D20, D21, D22, D23, D24, D25, D26, D27 and 11 more |
 | BR-43 | A2, A4, A6, A8, A9, A10, A12, A13 and 8 more |
 | BR-44 | A9, A10, A12, A13, A18, A20, A21, A22 and 1 more |
 | BR-45 | E14 |
@@ -356,7 +357,7 @@ Rules no factor above varies, one scenario each.
 | BR-64 | E22 |
 | BR-65 | C5, C6, C17, C18, C22, C23, C24, C25 and 29 more |
 | BR-66 | C4, C5, C12, C17, C22, C26, C31, C34 and 10 more |
-| BR-67 | D1, D2, D3, D4, D5, D6, D7, D8 and 35 more |
+| BR-67 | D1, D2, D3, D4, D5, D6, D7, D8 and 36 more |
 | BR-68 | E23 |
 | BR-69 | E20, E24 |
 | BR-70 | A1, A15, A29 |

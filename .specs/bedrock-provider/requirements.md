@@ -134,14 +134,14 @@ Each line is one structured event with the fields named; no field holds content.
 
 | ID | Requirement |
 |---|---|
-| BR-62 | When the loop builds the Bedrock client, agentd shall log one INFO line with the region, the endpoint host (or `regional`), `auth=sigv4`, the credential source kind (environment, profile, web identity, container, instance), whether a role is assumed, the TCP keepalive, SDK retries off and the connect and attempt timeouts. |
+| BR-62 | When the loop builds the Bedrock client, agentd shall log one INFO line with the region, the endpoint host (or `regional`), `auth=sigv4`, the credential source kind (environment, profile, web identity, container, instance), the role ARN assumed (or `none`), the TCP keepalive, SDK retries off and the connect and attempt timeouts. |
 | BR-63 | If `AWS_BEARER_TOKEN_BEDROCK` is set when the Bedrock client is built, then agentd shall log one WARN line saying it is ignored, without its value. |
 | BR-64 | When a model list read succeeds, agentd shall log one INFO line with the URL host, the byte count and the number of `anthropic` and `bedrock` entries held; when one fails, the WARN line of BR-21 shall also name the failure kind and the time of the next read. |
 | BR-65 | When a thread compacts, the loop shall log one INFO line with the session and thread ids, the model id, the Anthropic name looked up (Anthropic models), the `supports_anthropic_compaction` value or `list not read`, the mode (`provider` or `handoff`) and the reason (`estimate` or `context_full`). |
 | BR-66 | When a reply stops with `model_context_window_exceeded`, the loop shall log one INFO line with the session and thread ids, the model id and the API, and BR-60's failure shall log at WARN. |
-| BR-67 | When a Bedrock call fails, the Bedrock client shall log one line with the model id, the API, the error code or SDK error kind, the HTTP status, the `x-amzn-requestid`, the class (`retryable` or `fatal`) and the `retry-after` used: WARN when retryable, ERROR for `AccessDeniedException`, INFO for any other fatal error. |
+| BR-67 | When a Bedrock call fails, the Bedrock client shall log one line with the model id, the API, the error code or SDK error kind, the HTTP status, the `x-amzn-requestid`, Bedrock's error message (at most 1,024 characters, control characters escaped), the class (`retryable` or `fatal`) and the `retry-after` used: WARN when retryable, ERROR for `AccessDeniedException`, INFO for any other fatal error. |
 | BR-68 | For each Bedrock call, the Bedrock client shall log at DEBUG the route, the API, the model id and the count of blocks of each kind sent and left out. |
-| BR-69 | No log line, trace attribute or `Debug` output of the Bedrock client, the model list or compaction shall hold a prompt, message, system prompt, tool input or output, Bedrock's error message text, a credential, session token or signature, or the role ARN or account id. |
+| BR-69 | No log line, trace attribute or `Debug` output of the Bedrock client, the model list or compaction shall hold a prompt, message, system prompt, tool input or output, a credential, session token or signature. |
 
 ## Deployment (D25 to D27)
 
