@@ -114,6 +114,7 @@ https://docs.aws.amazon.com/bedrock/latest/userguide/tool-use-client-side.html.
 | F13 | Converse's errors are InvokeModel's: 400, 403, 404, 408, 424, 429, 500, 503. | VERIFIED | AWS-CVAPI; AWS-IM |
 | F14 | One IAM action, `bedrock:InvokeModel`, allows both InvokeModel and Converse. | VERIFIED | https://docs.aws.amazon.com/bedrock/latest/userguide/inference-prereq.html |
 | F15 | Converse refuses a blank `text` block with `ValidationException`. | UNVERIFIED: reported by users, not probed; BR-98 avoids the case either way | AWS-CV |
+| F16 | Converse `ToolSpecification`: `name` 1 to 64 characters, pattern `[a-zA-Z0-9_-]+`; `description` optional, minimum length 1. | VERIFIED | https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ToolSpecification.html, read 2026-12-21 |
 
 
 ## S. AWS SDK for Rust, Bedrock runtime
