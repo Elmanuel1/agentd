@@ -135,6 +135,7 @@ https://docs.aws.amazon.com/bedrock/latest/userguide/tool-use-client-side.html.
 | S15 | `TimeoutConfig::disabled()` also drops the SDK's default 3.1-second connect timeout. | VERIFIED | aws-smithy-runtime 1.17.1 `defaults.rs:57,429-447` |
 | S16 | The default identity cache refreshes credentials 60 seconds before expiry, keeps serving the old ones with 60 to 600 seconds of backoff when a refresh fails, and drops them on `ExpiredToken`, so IRSA and Pod Identity rotate without a restart. | VERIFIED | aws-runtime 1.12.0 `static_stability.rs`, `static_stability/invalidation.rs:21-36` |
 | S17 | The InvokeModel body and response are capped at 25,000,000 bytes; neither operation has request compression. | VERIFIED | https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html; bedrock-runtime-2023-09-30.json (github.com/aws/api-models-aws) |
+| S18 | aws-config reads an endpoint from `AWS_ENDPOINT_URL`, a per-service `AWS_ENDPOINT_URL_<SERVICE>` and a profile's `endpoint_url` unless `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS` is set (`default_provider/endpoint_url.rs`, `ignore_configured_endpoint_urls.rs`). | VERIFIED | aws-config 1.13.3 source, read 2026-12-21 |
 
 ## T. Bedrock responses and what agentd returns
 
@@ -168,7 +169,7 @@ returns (D22, D23). Read 2026-12-20.
 | T23 | The 3.1-second connect timeout (the SDK sets no attempt timeout; the loop's 600-second deadline cancels the call, BR-90) | none | `TimeoutError` or `DispatchFailure` (timeout) | retryable | yes | aws-smithy-runtime-api `orchestrator.rs:176-275` |
 | T24 | Credential lookup failure | none | `DispatchFailure` (other) | retryable (BR-15) | when the provider recovers | same |
 | T25 | Body read failure | 2xx | `ResponseError` | retryable | yes | same |
-| T26 | A 2xx that does not parse | 2xx | `ResponseError` | retryable, as the Anthropic provider treats an unparsable body today (D38) | yes | same |
+| T26 | A 2xx that does not parse | 2xx | Converse: `ResponseError`; InvokeModel: `Ok`, since the SDK returns the body as a Blob (S2) and agentd's own parse fails | retryable, as the Anthropic provider treats an unparsable body today (D38) | yes | same |
 | T27 | Bad input before sending | none | `ConstructionFailure` | fatal | no | same |
 
 ## O. OpenTelemetry GenAI conventions
