@@ -174,4 +174,7 @@ fn a_compaction_inside_a_continued_reply_keeps_the_text_before_it() {
     );
     let after_finished: Vec<&Event> = all[..4].iter().copied().chain(all[7..10].iter().copied()).collect();
     assert_eq!(continued_text(&after_finished, &kept), "", "a finished reply is not continued");
+    assert!(continues_across_compaction(&all[..10], &kept), "the step reads the thread whole");
+    assert!(!continues_across_compaction(&all[..7], &kept), "no compaction inside the reply");
+    assert!(!continues_across_compaction(&after_finished, &kept), "nothing to continue");
 }

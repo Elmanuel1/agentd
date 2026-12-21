@@ -37,25 +37,45 @@ pub fn continuations(events: &[&Event], kept: &Kept) -> u32 {
     u32::try_from(marked.count()).unwrap_or(u32::MAX)
 }
 
-/// The text so far of the reply the next call continues: the text of the
-/// continued calls `events` (one thread's, oldest first) ends with, in order
-/// and joined as written, since each goes on where the last stopped. Empty
-/// when the last call was not continued. A compaction between them is
-/// passed over.
+/// The events of the reply the next call continues, newest first: the
+/// continued calls `events` (one thread's, oldest first) ends with, and any
+/// compaction between them.
+fn reply<'a, 'b>(events: &'b [&'a Event], kept: &'b Kept) -> impl Iterator<Item = &'a Event> + 'b {
+    events.iter().rev().copied().take_while(move |ev| match &ev.payload {
+        _ if is_compaction(ev, kept) => true,
+        EventPayload::Span(SpanEvent::ModelRequestEnd { .. }) => continued(kept, &ev.id),
+        EventPayload::Span(SpanEvent::ModelRequestStart {})
+        | EventPayload::Agent(AgentEvent::Message { .. } | AgentEvent::Thinking { .. }) => true,
+        // Queued behind the turn, not yet taken.
+        EventPayload::User(_) => ev.processed_at.is_none(),
+        _ => false,
+    })
+}
+
+/// The text so far of the reply the next call continues, joined as written,
+/// since each call goes on where the last stopped. Empty when the last call
+/// was not continued.
 pub fn continued_text(events: &[&Event], kept: &Kept) -> String {
-    let mut chunks = Vec::new();
-    for ev in events.iter().rev() {
-        match &ev.payload {
-            _ if is_compaction(ev, kept) => {}
-            EventPayload::Span(SpanEvent::ModelRequestEnd { .. }) if continued(kept, &ev.id) => {}
-            EventPayload::Agent(AgentEvent::Message { content }) => chunks.push(texts(content)),
-            EventPayload::Span(SpanEvent::ModelRequestStart {})
-            | EventPayload::Agent(AgentEvent::Thinking { .. }) => {}
-            // Queued behind the turn, not yet taken.
-            EventPayload::User(_) if ev.processed_at.is_none() => {}
-            _ => break,
-        }
-    }
+    let mut chunks: Vec<String> = reply(events, kept)
+        .filter_map(|ev| match &ev.payload {
+            EventPayload::Agent(AgentEvent::Message { content }) => Some(texts(content)),
+            _ => None,
+        })
+        .collect();
     chunks.reverse();
     chunks.concat()
+}
+
+/// Whether the reply the next call continues has a compaction inside it, so
+/// part of its text can lie before the thread's checkpoint.
+pub fn continues_across_compaction(events: &[&Event], kept: &Kept) -> bool {
+    let (mut cut, mut compacted) = (false, false);
+    for ev in reply(events, kept) {
+        if is_compaction(ev, kept) {
+            compacted = true;
+        } else if matches!(ev.payload, EventPayload::Span(SpanEvent::ModelRequestEnd { .. })) {
+            cut = true;
+        }
+    }
+    cut && compacted
 }
