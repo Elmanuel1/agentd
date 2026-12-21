@@ -38,6 +38,7 @@ AWS-OPUS55 = https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-ant
 | A20 | Calling through an inference profile needs `bedrock:InvokeModel` on the profile ARN and on the foundation model in every region it routes to; `bedrock:InferenceProfileArn` limits the model to that profile; a global profile's model ARN is `arn:aws:bedrock:::foundation-model/<id>`. | VERIFIED | https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles-prereq.html: "you must also specify the foundation model in each Region associated with it" |
 | A21 | Marketplace actions are needed only for a model's first use in the account. | VERIFIED | model-access page: "These permissions are only required the first time a model is being used" |
 | A22 | The VPC interface endpoint `com.amazonaws.<region>.bedrock-runtime` with private DNS needs no code change. | VERIFIED | https://docs.aws.amazon.com/bedrock/latest/userguide/vpc-interface-endpoints.html: "Private DNS enabled – No code changes needed." |
+| A23 | The Messages API's `count_tokens` accepts `tool_use` and `tool_result` blocks with no `tools`; whether `create` accepts them was not probed, since a create runs the model. | PARTLY VERIFIED | `ant messages count-tokens` probe, 2026-12-21: 82 input tokens without `tools`, 615 with one tool |
 
 ## B. Claude Code on Amazon Bedrock (the pattern agentd follows)
 
