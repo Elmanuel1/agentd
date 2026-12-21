@@ -866,101 +866,102 @@ Rules no factor above varies, one scenario each.
 | E39 | `bedrock/us.anthropic.claude-opus-5-5` replies with `"model": "claude-opus-5-5"` | priced at the list's `us.anthropic.claude-opus-5-5` rates (input 4.4e-06), never by the reply's `model` | BR-34, BR-28 |
 | E40 | a budgeted session on `claude-opus-5-5` whose loop replica's first list read failed and is not retried before the turn's retries run out | each attempt fails the price check with a retryable model error and the model is not called; the turn ends `retries_exhausted` | BR-80 |
 | E41 | a budgeted session on `claude-opus-5-5` whose loop replica's list installs during the turn's retries | the attempts before the install fail the price check retryably; the next attempt calls the model and is priced | BR-80 |
-| E42 | a Bedrock call of exactly 200,000 tokens, split across input, cache read and cache write, on an entry with `_above_200k_tokens` rates | priced at the base rates | BR-28 |
-| E43 | the same call at 200,001 tokens, on an entry that also has `cache_creation_input_token_cost_above_1hr` | priced at the `_above_200k_tokens` rates; the `_above_1hr` field is not read as a tier | BR-28 |
-| E44 | `bedrock/jp.anthropic.claude-opus-5-5` and `bedrock/us-gov.anthropic.claude-opus-5-5` compact | both looked up as `claude-opus-5-5`: provider compaction | BR-59, BR-32 |
-| E45 | `bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0` with thinking on | the InvokeModel body has `thinking.type=enabled` with `budget_tokens`, chosen by its Anthropic name | BR-30, BR-59 |
-| E46 | a Bedrock id's `max_input_tokens` changes between two daily list reads | the first step after the second read uses the new window | BR-82 |
-| E47 | a compaction call's reply (provider or handoff) stops on `max_tokens` or `model_context_window_exceeded` | no checkpoint kept; counted as a compaction that left no checkpoint | BR-83 |
-| E48 | a handoff compaction over a thread whose checkpoint is a compaction block (a list read turned the flag off) | the block's content is sent as user text with no compaction beta; the complete reply's text becomes the checkpoint (a cut one keeps none, BR-83) | BR-81, BR-54 |
-| E49 | InvokeModel throttled with `x-amz-retry-after: 2000` | waits at least 2 seconds, not 2,000 | BR-41 |
-| E50 | InvokeModel throttled with `retry-after: 700` under the 600-second step deadline | no wait past the deadline: the call fails at once and the turn ends `retries_exhausted`, as today | BR-41 |
-| E51 | a call throttled twice, then answered | two WARN lines, one per failed attempt; one span and one duration record for the call, with no `error.type` | BR-84, BR-67 |
-| E52 | an agent names `bedrock/bedrock_mantle/openai.gpt-oss-120b`, or `bedrock/openai.gpt-oss-120b` that only mantle serves | both refused: 400 `model is not supported` | BR-20, BR-43 |
-| E53 | a Converse reply with no `usage`, or with no cache counts | the missing counts read 0; the call is priced on the counts given | BR-86 |
-| E54 | Converse returns an output kind the SDK does not know (`ConverseOutput::Unknown`) | fatal model error naming the model | BR-86 |
-| E55 | an agent names a `bedrock/` chat entry with no `max_input_tokens` | 400 `model is not supported` at create | BR-43 |
-| E56 | an InvokeModel reply with empty `content` and `end_turn` | the turn ends with an empty reply, as today | regression of today |
-| E57 | `openrouter/openai/gpt-6-luna` with `AGENTD_MODEL_PRICES_URL` empty, OpenRouter's list read without the id | 400 `model is not supported` | BR-46, BR-43 |
-| E58 | an Anthropic API model compacts with `AGENTD_MODEL_PRICES_URL` empty | provider compaction | BR-47 |
-| E59 | a model call outlives the step's 600-second deadline | the loop cancels the attempt: one WARN line naming the model and the API, `error.type=timeout` on the span and duration record, no retry, the turn ends `retries_exhausted` | BR-90, BR-17, BR-52 |
-| E60 | Anthropic API, then Converse: a context-full reply holds text and a cut `tool_use` | no tool-use event is written; the request after the compaction ends with the continue prompt as the user's last message; the provider answers 200 | BR-87, BR-85 |
-| E61 | a context-full reply holds only unsigned thinking | the thinking is not sent back | BR-87 |
-| E62 | `bedrock/<id>` with the compaction flag set, Bedrock answers the compaction 400 `Extra inputs are not permitted`, then the turn's reply stops context-full | the compaction runs again at once with the handoff prompt and its text becomes the checkpoint; the context-full stop that follows comes right after a compaction that left a checkpoint, so the step fails fatal naming the model | BR-94, BR-78 |
-| E63 | a compaction cut off by a crash (its start written, no end), then a context-full stop | counted as a compaction that left no checkpoint: the step fails fatal, naming the model | BR-60 |
-| E64 | the agent's model changes from `claude-opus-5-5` to `bedrock/global.anthropic.claude-opus-5-5` over a thread with signed thinking and a provider checkpoint | a redo compaction runs on the new model, then the call succeeds | regression of today |
-| E65 | the agent's model changes from `claude-opus-5-5` to `bedrock/amazon.nova-pro-v1:0` over a provider checkpoint and 2 calls (no redo possible) | the summary is sent to Converse as a user text block | BR-89 |
-| E66 | Anthropic API: no tools offered, the thread holds tool calls and results | sent as today; `count_tokens` accepts it (dependencies A23); stage checks `create` | regression of today |
-| E67 | a budgeted session on a `bedrock/` id the read list lacks | fatal model error naming the model; Bedrock not called | BR-80, BR-26 |
-| E68 | `AWS_REGION=us-east-1`, `AGENTD_BEDROCK_REGION=eu-west-2`, `AGENTD_BEDROCK_ROLE_ARN` set | requests go to `bedrock-runtime.eu-west-2`, signed for `eu-west-2`, and the role is assumed through STS in `eu-west-2` | BR-12, BR-11 |
-| E69 | the first list read is refused for 27 hours after start; separately, `AGENTD_MODEL_PRICES_URL` empty | `agentd.model.list_age{list=litellm}` reads about 97,200 s; with the URL empty no `list_age{list=litellm}` is exported and `list_age{list=openrouter}` still is | BR-74 |
-| E70 | a call throttled twice, then answered (attempt metric) | `agentd.model.attempt_errors` counts 2 with `error.type=ThrottlingException`, class `retryable`, `gen_ai.provider.name=aws.bedrock` | BR-91 |
-| E71 | the model list installs during a Bedrock step's third limits attempt | the next attempt gets the limits and InvokeModel is called | BR-27 |
-| E72 | the first list read fails at start | a Bedrock turn whose limits retries all end before the next successful read ends `retries_exhausted`; one still retrying when the 1-minute re-read installs the list calls Bedrock | BR-27, BR-53 |
-| E73 | Pod Identity with a network policy that blocks the credential endpoint | the start line names the source `none` within 5 s and readiness is not delayed; calls return retryable model errors | BR-92, BR-15 |
-| E74 | credentials appear 30 s after start (the Pod Identity agent was not ready) | the next call after they appear succeeds | BR-15 |
-| E75 | `AGENTD_BEDROCK_REGION=""`; separately `AGENTD_BEDROCK_ROLE_ARN=""` with the region unset | no Bedrock client is built; agentd starts in both cases | BR-4, BR-56 |
-| E76 | a budgeted session on `claude-haiku-4-5-20251001`, named by its dated id | the session is accepted and each call is priced at that dated `anthropic` entry | BR-22, BR-70 |
-| E77 | a 250k-token Bedrock call on an entry with `_above_128k_tokens` and `_above_200k_tokens` input rates but only a base output rate | input at the `_above_200k_tokens` rate, output at the base rate | BR-28 |
-| E78 | a failed tool's result on `bedrock/amazon.nova-pro-v1:0` | the `toolResult` carries `status: "error"`; Bedrock answers 200 | BR-35 |
-| E79 | a failed tool's result on `bedrock/us.amazon.nova-pro-v1:0` (a profile id) | the `toolResult` carries `status: "error"`; Bedrock answers 200 | BR-35 |
-| E80 | a failed tool's result on `bedrock/us.meta.llama4-maverick-17b-instruct-v1:0` | the `toolResult` carries no `status` and its text starts with `Error: `; Bedrock answers 200 | BR-35 |
-| E81 | an agent names `claude-3-5-haiku-20241022`, or `bedrock/anthropic.claude-3-haiku-20240307-v1:0` | 400 `model is not supported`: Claude before 4.5 is not served | BR-43 |
-| E82 | an agent names `bedrock/us.anthropic.claude-opus-4-20250514-v1:0`, `bedrock/global.anthropic.claude-sonnet-4-20250514-v1:0`, `bedrock/anthropic.claude-opus-4-1-20250805-v1:0`, `bedrock/anthropic.claude-v2:1` or `bedrock/anthropic.claude-haiku-4-5@20251001` | 400 `model is not supported`: the 8-digit part is a date, so these are Claude 4 and 4.1, or not of the versioned form | BR-43 |
-| E83 | an agent names `claude-mythos-preview`, an `anthropic` entry with no version | 400 `model is not supported`: a name without a version is not Claude 4.5 or later | BR-43 |
-| E84 | with `AGENTD_MODEL_PRICES_URL` empty, then separately before the first list read: an agent names `claude-3-5-haiku-20241022`, `bedrock/anthropic.claude-3-5-haiku-20241022-v1:0` or `gpt-4` | 400 `model is not supported` for each: the Claude name rule holds without the list | BR-46, BR-43 |
-| E85 | with `AGENTD_MODEL_PRICES_URL` empty: an agent names `claude-haiku-4-5` and `bedrock/amazon.nova-pro-v1:0` | both accepted | BR-46 |
-| E86 | `claude-haiku-4-5` on the Anthropic API with `AGENTD_MODEL_PRICES_URL` empty, thread over 80%; the provider compaction is answered 400 `invalid_request_error` | the compaction runs again at once with the handoff prompt and its text becomes the checkpoint; one compaction count with `mode=handoff` | BR-94, BR-47 |
-| E87 | a delegate's thread: its reply stops context-full, the thread compacts, and the reply finishes | the coordinator receives the whole reply, the text before the cut included | BR-99, BR-87 |
-| E88 | a grader's thread: its reply stops context-full, the thread compacts, and the reply finishes | the grade is read from the whole reply, the text before the cut included | BR-99, BR-87 |
-| E89 | a `loop` replica with `AWS_ENDPOINT_URL=http://localstack:4566` (or `AWS_ENDPOINT_URL_BEDROCK_RUNTIME`, or a profile `endpoint_url`) and no `AGENTD_BEDROCK_ENDPOINT` | Bedrock calls go to the regional HTTPS endpoint; the start line shows `regional` | BR-101, BR-14 |
-| E90 | the same, with `AGENTD_BEDROCK_ROLE_ARN` set | AssumeRole goes to `sts.<region>.amazonaws.com` over HTTPS, not to localstack | BR-101, BR-12 |
-| E91 | a fresh `loop` replica whose first LiteLLM read takes 20 s, with Bedrock steps waiting | it claims no step for those 20 s; the steps then run priced, none ends `retries_exhausted` | BR-103 |
-| E92 | a fresh `api` replica whose first LiteLLM read takes 20 s gets a budgeted session create on `claude-opus-5-5` | the create waits for the read, then is accepted | BR-103, BR-70 |
-| E93 | a fresh replica whose first LiteLLM read times out at 30 s | it claims steps from then on; budgeted steps fail retryably until a read succeeds (BR-80) | BR-103, BR-80 |
-| E94 | `AGENTD_BEDROCK_REGION=eu-north-1`, an agent on `bedrock/deepseek.v3.2` | priced at the `bedrock/eu-north-1/deepseek.v3.2` rates (7.4e-07 input), not the plain 6.2e-07 | BR-28, BR-20 |
-| E95 | `AGENTD_BEDROCK_REGION=us-east-1`, an agent on `bedrock/moonshotai.kimi-k2-thinking`, which LiteLLM keys as `bedrock/moonshotai.kimi-k2-thinking` and per region | accepted; its window and prices come from `bedrock/us-east-1/moonshotai.kimi-k2-thinking` | BR-43, BR-25, BR-20 |
-| E96 | `AGENTD_BEDROCK_REGION=eu-west-1`, an agent on `bedrock/moonshotai.kimi-k2-thinking`, which has no eu-west-1 key | accepted; its window (262,144) and prices come from the plain `bedrock/moonshotai.kimi-k2-thinking` entry | BR-43, BR-20 |
-| E97 | an `api` replica with `AGENTD_BEDROCK_REGION=us-east-1` and no AWS credentials gets an agent create on an id LiteLLM prices only under `bedrock/us-east-1/...` | accepted: the catalog reads the region, no key or credential | BR-51, BR-43 |
-| E98 | an agent names `bedrock/claude-sonnet-4-5-20250929-v1:0` (a LiteLLM Bedrock key with no `anthropic.`) | 400 `model is not supported`: a `claude` id that is not an Anthropic model is refused | BR-43 |
-| E99 | an agent names `bedrock/invoke/anthropic.claude-3-5-sonnet-20240620-v1:0`, `bedrock/mantle/anthropic.claude-opus-5-5`, `bedrock/claude_platform/claude-opus-5-5` or `bedrock/us-east-1/deepseek.v3.2` | 400 `model is not supported` for each: a Bedrock id holding `/` is refused | BR-43, BR-20 |
-| E100 | `bedrock/amazon.nova-pro-v1:0` (list `max_output_tokens` 10000), no output cap set; then with the operator cap at 32000 | `inferenceConfig.maxTokens` is 10000 both times | BR-36 |
-| E101 | InvokeModel on `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0`, no cap set; and a Converse entry with no `max_output_tokens` | `max_tokens` 16000; `maxTokens` 16000 | BR-36, BR-30 |
-| E102 | `claude-haiku-5-5` on the Anthropic API with 60,000 input, 30,000 cache-read and 10,000 cache-write tokens; then one token more | base rates at exactly 100,000; the `_above_100k_tokens` rates at 100,001 | BR-23 |
-| E103 | after a switch from `claude-haiku-5-5` to `bedrock/global.anthropic.claude-haiku-5-5` over a provider checkpoint with no redo possible (2 calls or fewer since it), Bedrock answers the turn call 400 `ValidationException` | the call is sent again once with the block as user text and no `anthropic_beta`; the turn goes on | BR-105 |
-| E104 | role set, no base credentials | one WARN line per attempt, `error.type=DispatchFailure`, retryable; no ERROR and no `assume_role_failed` | BR-102, BR-15 |
-| E105 | role set, base credentials resolve, STS answers 503 or times out | one WARN line per attempt, retryable, `error.type=DispatchFailure`; the start line names the base source with `role=unresolved` | BR-102, BR-62 |
-| E106 | a budgeted session on `bedrock/twelvelabs.pegasus-1-2-v1:0`, whose entry has an output rate and no input rate | refused as unpriced, naming the model | BR-28, BR-29 |
-| E107 | `AGENTD_MODEL_PRICES_URL` empty on a fresh replica | it claims steps at once; no read is awaited | BR-103 |
-| E108 | CI's scripted run: an agent on `openrouter/mock/scripted` with `AGENTD_MODEL_BASE_URL` at the conformance mock and no `AGENTD_MODELS` | accepted from the mock's `/models` list; the mock is called with model `mock/scripted`; every conformance case passes | BR-107, BR-3, BR-45 |
-| E109 | `AGENTD_BEDROCK_REGION=us-east1` (a typo); then `us-gov-west-1` | start refused naming `AGENTD_BEDROCK_REGION`; `us-gov-west-1` starts | BR-106 |
-| E110 | an MCP tool with an empty description on `bedrock/amazon.nova-pro-v1:0` | the `toolSpec` has no `description`; Bedrock answers 200 | BR-36 |
-| E111 | a tool returns empty output on `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0`, and on `claude-haiku-5-5` through the Anthropic API | the `tool_result` text is `(no output)` on both; both answer 200 | BR-98, BR-30 |
-| E112 | `conformance/demo/run_demo.py --dry-run` with its default model | its agent create names `openrouter/openai/gpt-6-luna` and is accepted | BR-107 |
-| E113 | an MCP tool whose `mcp__{server}__{tool}` name is 70 characters, on `bedrock/amazon.nova-pro-v1:0` | fatal `ValidationException` naming the tool, as on the Anthropic API today | BR-36, BR-42 |
-| E114 | a Converse handoff compaction after CP-11 dropped the oldest calls, no earlier checkpoint, tools offered | a user message `(earlier messages omitted)` goes first, then the assistant `toolUse` and its `toolResult`; Bedrock answers 200 | BR-76, BR-37 |
-| E115 | a prompt over Bedrock's real window while LiteLLM's `max_input_tokens` is larger | Bedrock answers 400 `ValidationException`; the step fails fatally, as the Anthropic API's 400 does today | BR-42 |
-| E116 | `AGENTD_MODEL_PRICES_URL` unset on a fresh replica whose first read of LiteLLM's default URL takes 20 s | it claims no step and holds a budgeted create for those 20 s, as with a set URL | BR-103, BR-18 |
-| E117 | before the first list read, agents name `bedrock/claude-sonnet-4-5-20250929-v1:0` and `bedrock/invoke/anthropic.claude-3-5-sonnet-20240620-v1:0` | 400 `model is not supported` for both, as after the read | BR-46, BR-43 |
-| E118 | the model changes from `claude-opus-5-5` to `openrouter/openai/gpt-6-luna` over a provider checkpoint | the summary goes to OpenRouter as user text; nothing of it is dropped | BR-104 |
-| E119 | a budgeted session over 80% whose replica's list is unread | the compaction call is not made; the attempt fails retryably and the turn ends `retries_exhausted` if the list does not install first | BR-80 |
-| E120 | InvokeModel on `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0`, no tools offered, the thread holds tool calls and results | the blocks go as Anthropic blocks with no `tools`, as the Anthropic API sends them today; stage checks Bedrock accepts them | BR-30 |
-| E121 | base credentials resolve but STS refuses to assume `AGENTD_BEDROCK_ROLE_ARN` (`AccessDenied`) | the start line names the source `assume_role_failed`; each failed attempt logs at ERROR with STS's code and message; `error.type=assume_role_failed`; the step's error is retryable | BR-102, BR-62, BR-67, BR-84 |
-| E122 | an agent names `bedrock/global.anthropic.claude-haiku-5-5` and `claude-sonnet-4-5-20250929` | both accepted: Claude 5.5 and 4.5 | BR-43 |
-| E123 | LiteLLM's list gives rates as JSON numbers `1e-07`, `3.125e-07` and `8.75e-09` | they price as 100, 313 and 9 billionths of a dollar per token (rounded half up); the list is kept | BR-96 |
-| E124 | one entry's `input_cost_per_token` is the string `"n/a"` | that entry keeps its limits and is unpriced; every other entry is priced; the list is kept | BR-96 |
-| E125 | a 150k-token call on `bedrock/global.anthropic.claude-haiku-5-5`, then on `claude-haiku-5-5`, with cache writes | cache writes at the `_above_100k_tokens` rate 6.25e-07, never the `_above_1hr_above_100k_tokens` 1e-06 or a `_batches` rate | BR-28, BR-23 |
-| E126 | the model changes from `claude-opus-5-5` to `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0` over a provider checkpoint, with no redo possible | the summary goes as user text with no `anthropic_beta`; Bedrock answers 200 | BR-97 |
-| E127 | a tool returns empty output on `bedrock/amazon.nova-pro-v1:0`, and the thread holds user, an agent message of only spaces, then user | the `toolResult` text is `(no output)`; the blank message is left out first, then the two user messages merge into one; Bedrock answers 200 | BR-98, BR-76 |
-| E128 | a switch to `bedrock/amazon.nova-pro-v1:0` over a thread with user, an Anthropic assistant message holding only thinking (a `max_tokens` cut), then user | the thinking-only message is left out and the two user messages merge; Bedrock answers 200 | BR-76 |
-| E129 | a budgeted session on `openrouter/openai/gpt-6-luna` while LiteLLM's list is unread | the step calls OpenRouter; its cost comes from OpenRouter | BR-80 |
-| E130 | Anthropic API, then Converse: a reply stops context-full after the turn has used every continuation `AGENTD_MAX_CONTINUATIONS` allows | the turn stops with a session error and `retries_exhausted`; no compaction runs | BR-93 |
-| E131 | a Bedrock thread over 80% with the compaction flag set; Bedrock answers the provider compaction 400 `ValidationException` (`Extra inputs are not permitted`) | the same compaction runs again at once with the handoff prompt and its text becomes the checkpoint; two spans (the refused call with `error.type=ValidationException`, then the handoff call); one INFO line for the refused attempt; one `agentd.loop.compactions` count with `mode=handoff`, outcome `compacted`; the next turn call is not preceded by another refused compaction | BR-94, BR-88, BR-67, BR-73 |
-| E132 | a user interrupt arrives during a Bedrock InvokeModel attempt | one span ended and one duration recorded with `error.type=cancelled`; no WARN line and no attempt-error count | BR-84 |
-| E133 | a budgeted multiagent session: coordinator `claude-opus-5-5`, a roster member on a `bedrock/` id the list does not price | the session is refused, naming that id | BR-29 |
-| E134 | a budgeted multiagent session with an advisor on `bedrock/amazon.nova-pro-v1:0`, which the list prices | the session is accepted | BR-28, BR-29 |
-| E135 | an `api` replica with `AGENTD_BEDROCK_REGION` and `AGENTD_BEDROCK_ROLE_ARN` set and no AWS credentials | it starts, checks the settings, builds no Bedrock client, looks up no credentials and logs no Bedrock start line | BR-95 |
-| E136 | Bedrock answers `ThrottlingException` with `x-amz-retry-after: 500` and `retry-after: 3` | waits at least 3 s, the longer of the two | BR-41 |
+| E42 | a budgeted session on `claude-opus-5-5` claimed just after the replica's first list read failed, the read succeeding at its 1-minute retry | each failed attempt carries a retry-after of the time left until that read, so the retries outlast it; the attempt after the install calls the model and is priced; the turn does not end `retries_exhausted` | BR-80, BR-53, BR-103 |
+| E43 | a Bedrock call of exactly 200,000 tokens, split across input, cache read and cache write, on an entry with `_above_200k_tokens` rates | priced at the base rates | BR-28 |
+| E44 | the same call at 200,001 tokens, on an entry that also has `cache_creation_input_token_cost_above_1hr` | priced at the `_above_200k_tokens` rates; the `_above_1hr` field is not read as a tier | BR-28 |
+| E45 | `bedrock/jp.anthropic.claude-opus-5-5` and `bedrock/us-gov.anthropic.claude-opus-5-5` compact | both looked up as `claude-opus-5-5`: provider compaction | BR-59, BR-32 |
+| E46 | `bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0` with thinking on | the InvokeModel body has `thinking.type=enabled` with `budget_tokens`, chosen by its Anthropic name | BR-30, BR-59 |
+| E47 | a Bedrock id's `max_input_tokens` changes between two daily list reads | the first step after the second read uses the new window | BR-82 |
+| E48 | a compaction call's reply (provider or handoff) stops on `max_tokens` or `model_context_window_exceeded` | no checkpoint kept; counted as a compaction that left no checkpoint | BR-83 |
+| E49 | a handoff compaction over a thread whose checkpoint is a compaction block (a list read turned the flag off) | the block's content is sent as user text with no compaction beta; the complete reply's text becomes the checkpoint (a cut one keeps none, BR-83) | BR-81, BR-54 |
+| E50 | InvokeModel throttled with `x-amz-retry-after: 2000` | waits at least 2 seconds, not 2,000 | BR-41 |
+| E51 | InvokeModel throttled with `retry-after: 700` under the 600-second step deadline | no wait past the deadline: the call fails at once and the turn ends `retries_exhausted`, as today | BR-41 |
+| E52 | a call throttled twice, then answered | two WARN lines, one per failed attempt; one span and one duration record for the call, with no `error.type` | BR-84, BR-67 |
+| E53 | an agent names `bedrock/bedrock_mantle/openai.gpt-oss-120b`, or `bedrock/openai.gpt-oss-120b` that only mantle serves | both refused: 400 `model is not supported` | BR-20, BR-43 |
+| E54 | a Converse reply with no `usage`, or with no cache counts | the missing counts read 0; the call is priced on the counts given | BR-86 |
+| E55 | Converse returns an output kind the SDK does not know (`ConverseOutput::Unknown`) | fatal model error naming the model | BR-86 |
+| E56 | an agent names a `bedrock/` chat entry with no `max_input_tokens` | 400 `model is not supported` at create | BR-43 |
+| E57 | an InvokeModel reply with empty `content` and `end_turn` | the turn ends with an empty reply, as today | regression of today |
+| E58 | `openrouter/openai/gpt-6-luna` with `AGENTD_MODEL_PRICES_URL` empty, OpenRouter's list read without the id | 400 `model is not supported` | BR-46, BR-43 |
+| E59 | an Anthropic API model compacts with `AGENTD_MODEL_PRICES_URL` empty | provider compaction | BR-47 |
+| E60 | a model call outlives the step's 600-second deadline | the loop cancels the attempt: one WARN line naming the model and the API, `error.type=timeout` on the span and duration record, no retry, the turn ends `retries_exhausted` | BR-90, BR-17, BR-52 |
+| E61 | Anthropic API, then Converse: a context-full reply holds text and a cut `tool_use` | no tool-use event is written; the request after the compaction ends with the continue prompt as the user's last message; the provider answers 200 | BR-87, BR-85 |
+| E62 | a context-full reply holds only unsigned thinking | the thinking is not sent back | BR-87 |
+| E63 | `bedrock/<id>` with the compaction flag set, Bedrock answers the compaction 400 `Extra inputs are not permitted`, then the turn's reply stops context-full | the compaction runs again at once with the handoff prompt and its text becomes the checkpoint; the context-full stop that follows comes right after a compaction that left a checkpoint, so the step fails fatal naming the model | BR-94, BR-78 |
+| E64 | a compaction cut off by a crash (its start written, no end), then a context-full stop | counted as a compaction that left no checkpoint: the step fails fatal, naming the model | BR-60 |
+| E65 | the agent's model changes from `claude-opus-5-5` to `bedrock/global.anthropic.claude-opus-5-5` over a thread with signed thinking and a provider checkpoint | a redo compaction runs on the new model, then the call succeeds | regression of today |
+| E66 | the agent's model changes from `claude-opus-5-5` to `bedrock/amazon.nova-pro-v1:0` over a provider checkpoint and 2 calls (no redo possible) | the summary is sent to Converse as a user text block | BR-89 |
+| E67 | Anthropic API: no tools offered, the thread holds tool calls and results | sent as today; `count_tokens` accepts it (dependencies A23); stage checks `create` | regression of today |
+| E68 | a budgeted session on a `bedrock/` id the read list lacks | fatal model error naming the model; Bedrock not called | BR-80, BR-26 |
+| E69 | `AWS_REGION=us-east-1`, `AGENTD_BEDROCK_REGION=eu-west-2`, `AGENTD_BEDROCK_ROLE_ARN` set | requests go to `bedrock-runtime.eu-west-2`, signed for `eu-west-2`, and the role is assumed through STS in `eu-west-2` | BR-12, BR-11 |
+| E70 | the first list read is refused for 27 hours after start; separately, `AGENTD_MODEL_PRICES_URL` empty | `agentd.model.list_age{list=litellm}` reads about 97,200 s; with the URL empty no `list_age{list=litellm}` is exported and `list_age{list=openrouter}` still is | BR-74 |
+| E71 | a call throttled twice, then answered (attempt metric) | `agentd.model.attempt_errors` counts 2 with `error.type=ThrottlingException`, class `retryable`, `gen_ai.provider.name=aws.bedrock` | BR-91 |
+| E72 | the model list installs during a Bedrock step's third limits attempt | the next attempt gets the limits and InvokeModel is called | BR-27 |
+| E73 | the first list read fails at start | each limits attempt carries a retry-after of the time left until the next read, so a Bedrock turn is still retrying when the 1-minute re-read installs the list and calls Bedrock; a turn whose reads keep failing ends `retries_exhausted` | BR-27, BR-53 |
+| E74 | Pod Identity with a network policy that blocks the credential endpoint | the start line names the source `none` within 5 s and readiness is not delayed; calls return retryable model errors | BR-92, BR-15 |
+| E75 | credentials appear 30 s after start (the Pod Identity agent was not ready) | the next call after they appear succeeds | BR-15 |
+| E76 | `AGENTD_BEDROCK_REGION=""`; separately `AGENTD_BEDROCK_ROLE_ARN=""` with the region unset | no Bedrock client is built; agentd starts in both cases | BR-4, BR-56 |
+| E77 | a budgeted session on `claude-haiku-4-5-20251001`, named by its dated id | the session is accepted and each call is priced at that dated `anthropic` entry | BR-22, BR-70 |
+| E78 | a 250k-token Bedrock call on an entry with `_above_128k_tokens` and `_above_200k_tokens` input rates but only a base output rate | input at the `_above_200k_tokens` rate, output at the base rate | BR-28 |
+| E79 | a failed tool's result on `bedrock/amazon.nova-pro-v1:0` | the `toolResult` carries `status: "error"`; Bedrock answers 200 | BR-35 |
+| E80 | a failed tool's result on `bedrock/us.amazon.nova-pro-v1:0` (a profile id) | the `toolResult` carries `status: "error"`; Bedrock answers 200 | BR-35 |
+| E81 | a failed tool's result on `bedrock/us.meta.llama4-maverick-17b-instruct-v1:0` | the `toolResult` carries no `status` and its text starts with `Error: `; Bedrock answers 200 | BR-35 |
+| E82 | an agent names `claude-3-5-haiku-20241022`, or `bedrock/anthropic.claude-3-haiku-20240307-v1:0` | 400 `model is not supported`: Claude before 4.5 is not served | BR-43 |
+| E83 | an agent names `bedrock/us.anthropic.claude-opus-4-20250514-v1:0`, `bedrock/global.anthropic.claude-sonnet-4-20250514-v1:0`, `bedrock/anthropic.claude-opus-4-1-20250805-v1:0`, `bedrock/anthropic.claude-v2:1` or `bedrock/anthropic.claude-haiku-4-5@20251001` | 400 `model is not supported`: the 8-digit part is a date, so these are Claude 4 and 4.1, or not of the versioned form | BR-43 |
+| E84 | an agent names `claude-mythos-preview`, an `anthropic` entry with no version | 400 `model is not supported`: a name without a version is not Claude 4.5 or later | BR-43 |
+| E85 | with `AGENTD_MODEL_PRICES_URL` empty, then separately before the first list read: an agent names `claude-3-5-haiku-20241022`, `bedrock/anthropic.claude-3-5-haiku-20241022-v1:0` or `gpt-4` | 400 `model is not supported` for each: the Claude name rule holds without the list | BR-46, BR-43 |
+| E86 | with `AGENTD_MODEL_PRICES_URL` empty: an agent names `claude-haiku-4-5` and `bedrock/amazon.nova-pro-v1:0` | both accepted | BR-46 |
+| E87 | `claude-haiku-4-5` on the Anthropic API with `AGENTD_MODEL_PRICES_URL` empty, thread over 80%; the provider compaction is answered 400 `invalid_request_error` | the compaction runs again at once with the handoff prompt and its text becomes the checkpoint; one compaction count with `mode=handoff` | BR-94, BR-47 |
+| E88 | a delegate's thread: its reply stops context-full, the thread compacts, and the reply finishes | the coordinator receives the whole reply, the text before the cut included | BR-99, BR-87 |
+| E89 | a grader's thread: its reply stops context-full, the thread compacts, and the reply finishes | the grade is read from the whole reply, the text before the cut included | BR-99, BR-87 |
+| E90 | a `loop` replica with `AWS_ENDPOINT_URL=http://localstack:4566` (or `AWS_ENDPOINT_URL_BEDROCK_RUNTIME`, or a profile `endpoint_url`) and no `AGENTD_BEDROCK_ENDPOINT` | Bedrock calls go to the regional HTTPS endpoint; the start line shows `regional` | BR-101, BR-14 |
+| E91 | the same, with `AGENTD_BEDROCK_ROLE_ARN` set | AssumeRole goes to `sts.<region>.amazonaws.com` over HTTPS, not to localstack | BR-101, BR-12 |
+| E92 | a fresh `loop` replica whose first LiteLLM read takes 20 s, with Bedrock steps waiting | it claims no step for those 20 s; the steps then run priced, none ends `retries_exhausted` | BR-103 |
+| E93 | a fresh `api` replica whose first LiteLLM read takes 20 s gets a budgeted session create on `claude-opus-5-5` | the create waits for the read, then is accepted | BR-103, BR-70 |
+| E94 | a fresh replica whose first LiteLLM read times out at 30 s | it claims steps from then on; budgeted steps fail retryably until a read succeeds (BR-80) | BR-103, BR-80 |
+| E95 | `AGENTD_BEDROCK_REGION=eu-north-1`, an agent on `bedrock/deepseek.v3.2` | priced at the `bedrock/eu-north-1/deepseek.v3.2` rates (7.4e-07 input), not the plain 6.2e-07 | BR-28, BR-20 |
+| E96 | `AGENTD_BEDROCK_REGION=us-east-1`, an agent on `bedrock/moonshotai.kimi-k2-thinking`, which LiteLLM keys as `bedrock/moonshotai.kimi-k2-thinking` and per region | accepted; its window and prices come from `bedrock/us-east-1/moonshotai.kimi-k2-thinking` | BR-43, BR-25, BR-20 |
+| E97 | `AGENTD_BEDROCK_REGION=eu-west-1`, an agent on `bedrock/moonshotai.kimi-k2-thinking`, which has no eu-west-1 key | accepted; its window (262,144) and prices come from the plain `bedrock/moonshotai.kimi-k2-thinking` entry | BR-43, BR-20 |
+| E98 | an `api` replica with `AGENTD_BEDROCK_REGION=us-east-1` and no AWS credentials gets an agent create on an id LiteLLM prices only under `bedrock/us-east-1/...` | accepted: the catalog reads the region, no key or credential | BR-51, BR-43 |
+| E99 | an agent names `bedrock/claude-sonnet-4-5-20250929-v1:0` (a LiteLLM Bedrock key with no `anthropic.`) | 400 `model is not supported`: a `claude` id that is not an Anthropic model is refused | BR-43 |
+| E100 | an agent names `bedrock/invoke/anthropic.claude-3-5-sonnet-20240620-v1:0`, `bedrock/mantle/anthropic.claude-opus-5-5`, `bedrock/claude_platform/claude-opus-5-5` or `bedrock/us-east-1/deepseek.v3.2` | 400 `model is not supported` for each: a Bedrock id holding `/` is refused | BR-43, BR-20 |
+| E101 | `bedrock/amazon.nova-pro-v1:0` (list `max_output_tokens` 10000), no output cap set; then with the operator cap at 32000 | `inferenceConfig.maxTokens` is 10000 both times | BR-36 |
+| E102 | InvokeModel on `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0`, no cap set; and a Converse entry with no `max_output_tokens` | `max_tokens` 16000; `maxTokens` 16000 | BR-36, BR-30 |
+| E103 | `claude-haiku-5-5` on the Anthropic API with 60,000 input, 30,000 cache-read and 10,000 cache-write tokens; then one token more | base rates at exactly 100,000; the `_above_100k_tokens` rates at 100,001 | BR-23 |
+| E104 | after a switch from `claude-haiku-5-5` to `bedrock/global.anthropic.claude-haiku-5-5` over a provider checkpoint with no redo possible (2 calls or fewer since it), Bedrock answers the turn call 400 `ValidationException` | the call is sent again once with the block as user text and no `anthropic_beta`; the turn goes on | BR-105 |
+| E105 | role set, no base credentials | one WARN line per attempt, `error.type=DispatchFailure`, retryable; no ERROR and no `assume_role_failed` | BR-102, BR-15 |
+| E106 | role set, base credentials resolve, STS answers 503 or times out | one WARN line per attempt, retryable, `error.type=DispatchFailure`; the start line names the base source with `role=unresolved` | BR-102, BR-62 |
+| E107 | a budgeted session on `bedrock/twelvelabs.pegasus-1-2-v1:0`, whose entry has an output rate and no input rate | refused as unpriced, naming the model | BR-28, BR-29 |
+| E108 | `AGENTD_MODEL_PRICES_URL` empty on a fresh replica | it claims steps at once; no read is awaited | BR-103 |
+| E109 | CI's scripted run: an agent on `openrouter/mock/scripted` with `AGENTD_MODEL_BASE_URL` at the conformance mock, `AGENTD_MODEL_PRICES_URL` at the mock's pinned `model-prices.json` and no `AGENTD_MODELS` | accepted from the mock's `/models` list; the mock is called with model `mock/scripted`; budgeted `claude-*` sessions are priced from the pinned file, with no read of LiteLLM's live list; every conformance case passes | BR-107, BR-3, BR-45, BR-70 |
+| E110 | `AGENTD_BEDROCK_REGION=us-east1` (a typo); then `us-gov-west-1` | start refused naming `AGENTD_BEDROCK_REGION`; `us-gov-west-1` starts | BR-106 |
+| E111 | an MCP tool with an empty description on `bedrock/amazon.nova-pro-v1:0` | the `toolSpec` has no `description`; Bedrock answers 200 | BR-36 |
+| E112 | a tool returns empty output on `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0`, and on `claude-haiku-5-5` through the Anthropic API | the `tool_result` text is `(no output)` on both; both answer 200 | BR-98, BR-30 |
+| E113 | `conformance/demo/run_demo.py --dry-run` with its default model | its agent create names `openrouter/openai/gpt-6-luna` and is accepted | BR-107 |
+| E114 | an MCP tool whose `mcp__{server}__{tool}` name is 70 characters, on `bedrock/amazon.nova-pro-v1:0` | fatal `ValidationException` naming the tool, as on the Anthropic API today | BR-36, BR-42 |
+| E115 | a Converse handoff compaction after CP-11 dropped the oldest calls, no earlier checkpoint, tools offered | a user message `(earlier messages omitted)` goes first, then the assistant `toolUse` and its `toolResult`; Bedrock answers 200 | BR-76, BR-37 |
+| E116 | a prompt over Bedrock's real window while LiteLLM's `max_input_tokens` is larger | Bedrock answers 400 `ValidationException`; the step fails fatally, as the Anthropic API's 400 does today | BR-42 |
+| E117 | `AGENTD_MODEL_PRICES_URL` unset on a fresh replica whose first read of LiteLLM's default URL takes 20 s | it claims no step and holds a budgeted create for those 20 s, as with a set URL | BR-103, BR-18 |
+| E118 | before the first list read, agents name `bedrock/claude-sonnet-4-5-20250929-v1:0` and `bedrock/invoke/anthropic.claude-3-5-sonnet-20240620-v1:0` | 400 `model is not supported` for both, as after the read | BR-46, BR-43 |
+| E119 | the model changes from `claude-opus-5-5` to `openrouter/openai/gpt-6-luna` over a provider checkpoint | the summary goes to OpenRouter as user text; nothing of it is dropped | BR-104 |
+| E120 | a budgeted session over 80% whose replica's list is unread | the compaction call is not made; the attempt fails retryably and the turn ends `retries_exhausted` if the list does not install first | BR-80 |
+| E121 | InvokeModel on `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0`, no tools offered, the thread holds tool calls and results | the blocks go as Anthropic blocks with no `tools`, as the Anthropic API sends them today; stage checks Bedrock accepts them | BR-30 |
+| E122 | base credentials resolve but STS refuses to assume `AGENTD_BEDROCK_ROLE_ARN` (`AccessDenied`) | the start line names the source `assume_role_failed`; each failed attempt logs at ERROR with STS's code and message; `error.type=assume_role_failed`; the step's error is retryable | BR-102, BR-62, BR-67, BR-84 |
+| E123 | an agent names `bedrock/global.anthropic.claude-haiku-5-5` and `claude-sonnet-4-5-20250929` | both accepted: Claude 5.5 and 4.5 | BR-43 |
+| E124 | LiteLLM's list gives rates as JSON numbers `1e-07`, `3.125e-07` and `8.75e-09` | they price as 100, 313 and 9 billionths of a dollar per token (rounded half up); the list is kept | BR-96 |
+| E125 | one entry's `input_cost_per_token` is the string `"n/a"` | that entry keeps its limits and is unpriced; every other entry is priced; the list is kept | BR-96 |
+| E126 | a 150k-token call on `bedrock/global.anthropic.claude-haiku-5-5`, then on `claude-haiku-5-5`, with cache writes | cache writes at the `_above_100k_tokens` rate 6.25e-07, never the `_above_1hr_above_100k_tokens` 1e-06 or a `_batches` rate | BR-28, BR-23 |
+| E127 | the model changes from `claude-opus-5-5` to `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0` over a provider checkpoint, with no redo possible | the summary goes as user text with no `anthropic_beta`; Bedrock answers 200 | BR-97 |
+| E128 | a tool returns empty output on `bedrock/amazon.nova-pro-v1:0`, and the thread holds user, an agent message of only spaces, then user | the `toolResult` text is `(no output)`; the blank message is left out first, then the two user messages merge into one; Bedrock answers 200 | BR-98, BR-76 |
+| E129 | a switch to `bedrock/amazon.nova-pro-v1:0` over a thread with user, an Anthropic assistant message holding only thinking (a `max_tokens` cut), then user | the thinking-only message is left out and the two user messages merge; Bedrock answers 200 | BR-76 |
+| E130 | a budgeted session on `openrouter/openai/gpt-6-luna` while LiteLLM's list is unread | the step calls OpenRouter; its cost comes from OpenRouter | BR-80 |
+| E131 | Anthropic API, then Converse: a reply stops context-full after the turn has used every continuation `AGENTD_MAX_CONTINUATIONS` allows | the turn stops with a session error and `retries_exhausted`; no compaction runs | BR-93 |
+| E132 | a Bedrock thread over 80% with the compaction flag set; Bedrock answers the provider compaction 400 `ValidationException` (`Extra inputs are not permitted`) | the same compaction runs again at once with the handoff prompt and its text becomes the checkpoint; two spans (the refused call with `error.type=ValidationException`, then the handoff call); one INFO line for the refused attempt; one `agentd.loop.compactions` count with `mode=handoff`, outcome `compacted`; the next turn call is not preceded by another refused compaction | BR-94, BR-88, BR-67, BR-73 |
+| E133 | a user interrupt arrives during a Bedrock InvokeModel attempt | one span ended and one duration recorded with `error.type=cancelled`; no WARN line and no attempt-error count | BR-84 |
+| E134 | a budgeted multiagent session: coordinator `claude-opus-5-5`, a roster member on a `bedrock/` id the list does not price | the session is refused, naming that id | BR-29 |
+| E135 | a budgeted multiagent session with an advisor on `bedrock/amazon.nova-pro-v1:0`, which the list prices | the session is accepted | BR-28, BR-29 |
+| E136 | an `api` replica with `AGENTD_BEDROCK_REGION` and `AGENTD_BEDROCK_ROLE_ARN` set and no AWS credentials | it starts, checks the settings, builds no Bedrock client, looks up no credentials and logs no Bedrock start line | BR-95 |
+| E137 | Bedrock answers `ThrottlingException` with `x-amz-retry-after: 500` and `retry-after: 3` | waits at least 3 s, the longer of the two | BR-41 |
 
 ## Requirement trace
 
@@ -968,8 +969,8 @@ Rules no factor above varies, one scenario each.
 |---|---|
 | BR-1 | A35, A36, A49, A50 |
 | BR-2 | A2, A3, A4, A8 |
-| BR-3 | A17, A18, A19, A20, A23, A24, E108 |
-| BR-4 | B27, B31, B151, B163, B175, B187, E75 |
+| BR-3 | A17, A18, A19, A20, A23, A24, E109 |
+| BR-4 | B27, B31, B151, B163, B175, B187, E76 |
 | BR-5 | E3 |
 | BR-6 | A35, A36, A49, A50, E16 |
 | BR-7 | A35, A36, C20, C21, C22, C23, C24, C25 and 85 more |
@@ -982,19 +983,19 @@ Rules no factor above varies, one scenario each.
 | BR-14 | B49, B50, B51, B52, B53, B54, B55, B56 and 17 more |
 | BR-15 | B21, B22, B23, B24, B117, B118, B119, B120 and 9 more |
 | BR-16 | E17 |
-| BR-17 | E17, E59 |
-| BR-18 | E6, E27, E116 |
+| BR-17 | E17, E60 |
+| BR-18 | E6, E27, E117 |
 | BR-19 | E7 |
-| BR-20 | E8, E52, E94, E95, E96, E99 |
+| BR-20 | E8, E53, E95, E96, E97, E100 |
 | BR-21 | E9, E10, E11, E23 |
-| BR-22 | A3, A4, E76 |
-| BR-23 | E12, E102, E125 |
+| BR-22 | A3, A4, E77 |
+| BR-23 | E12, E103, E126 |
 | BR-24 | A2, A3, A4, A8, A17, A18, A19, A20 and 2 more |
-| BR-25 | A35, A36, A49, A50, E95 |
-| BR-26 | E14, E67 |
-| BR-27 | A34, A48, E71, E72 |
+| BR-25 | A35, A36, A49, A50, E96 |
+| BR-26 | E14, E68 |
+| BR-27 | A34, A48, E72, E73 |
 | BR-28 | A35, A36, A49, A50, C20, C21, C22, C23 and 213 more |
-| BR-29 | A33, A39, A45, A47, A53, A59, E106, E133 and 1 more |
+| BR-29 | A33, A39, A45, A47, A53, A59, E107, E134 and 1 more |
 | BR-30 | C20, C21, C22, C23, C24, C25, C26, C27 and 87 more |
 | BR-31 | C22, C25, C44, C55, C63, C74, C75, C99 and 15 more |
 | BR-32 | C5, C10, C14, C17, C22, C27, C52, C63 and 37 more |
@@ -1010,15 +1011,15 @@ Rules no factor above varies, one scenario each.
 | BR-42 | D47, D48, D49, D50, D51, D52, D53, D54 and 29 more |
 | BR-43 | A3, A4, A5, A6, A11, A12, A13, A14 and 42 more |
 | BR-44 | A5, A6, A13, A14, A21, A22, A29, A30 and 9 more |
-| BR-45 | E15, E108 |
+| BR-45 | E15, E109 |
 | BR-46 | A1, A2, A7, A8, A9, A10, A15, A16 and 24 more |
 | BR-47 | C17, C52, C97, C106, C121, C123, C186, C220 and 8 more |
 | BR-48 | E1, E2 |
 | BR-49 | A10, A11, A12, A16, A25, A26, A27, A28 and 17 more |
 | BR-50 | A10, A11, A12, A16, A25, A26, A27, A28 and 17 more |
-| BR-51 | E5, E97 |
-| BR-52 | D81, D82, E17, E59 |
-| BR-53 | E9, E15, E72 |
+| BR-51 | E5, E98 |
+| BR-52 | D81, D82, E17, E60 |
+| BR-53 | E9, E15, E42, E73 |
 | BR-54 | C10, C27, C76, C113, C147, C213, C251, C314 and 2 more |
 | BR-55 | C14, C89, C150, C186, C205, C266, C324, C347 and 2 more |
 | BR-56 | B25, B26, B28, B29, B30, B32, B33, B34 and 83 more |
@@ -1035,41 +1036,41 @@ Rules no factor above varies, one scenario each.
 | BR-67 | D1, D2, D3, D4, D5, D6, D7, D8 and 91 more |
 | BR-68 | E24 |
 | BR-69 | E21, E25 |
-| BR-70 | A1, A7, A9, A15, E76, E92 |
+| BR-70 | A1, A7, A9, A15, E77, E93, E109 |
 | BR-71 | C1, C2, C3, C4, C5, C6, C7, C8 and 493 more |
 | BR-72 | C1, C2, C3, C4, C5, C6, C7, C8 and 493 more |
 | BR-73 | C5, C10, C14, C17, C22, C27, C36, C48 and 62 more |
-| BR-74 | E27, E69 |
+| BR-74 | E27, E70 |
 | BR-75 | C1, C2, C3, C4, C5, C6, C7, C8 and 400 more |
 | BR-76 | C32, C33, C34, C35, C36, C37, C38, C39 and 115 more |
 | BR-77 | C32, C35, C37, C39, C57, C66, C77, C78 and 60 more |
 | BR-78 | C47, C68, C75, C76, C88, C92, C94, C99 and 19 more |
 | BR-79 | C14, C89, C150, C186, C205, C266, C324, C347 and 2 more |
-| BR-80 | E40, E41, E67, E93, E119, E129 |
-| BR-81 | C14, C89, E48 |
-| BR-82 | E46 |
-| BR-83 | E47 |
+| BR-80 | E40, E41, E42, E68, E94, E120, E130 |
+| BR-81 | C14, C89, E49 |
+| BR-82 | E47 |
+| BR-83 | E48 |
 | BR-84 | C1, C2, C3, C4, C5, C6, C7, C8 and 497 more |
 | BR-85 | C2, C9, C14, C24, C45, C47, C51, C54 and 69 more |
-| BR-86 | E53, E54 |
+| BR-86 | E54, E55 |
 | BR-87 | C2, C9, C14, C24, C45, C47, C51, C54 and 72 more |
 | BR-88 | C10, C14, C27, C36, C48, C76, C78, C79 and 26 more |
 | BR-89 | C38, C39, C40, C80, C89, C138, C139, C154 and 20 more |
-| BR-90 | E59 |
-| BR-91 | E70 |
-| BR-92 | E73 |
-| BR-93 | E130 |
-| BR-94 | E62, E86, E131 |
-| BR-95 | E135 |
-| BR-96 | E123, E124 |
+| BR-90 | E60 |
+| BR-91 | E71 |
+| BR-92 | E74 |
+| BR-93 | E131 |
+| BR-94 | E63, E87, E132 |
+| BR-95 | E136 |
+| BR-96 | E124, E125 |
 | BR-97 | C14, C30, C31, C43, C100, C105, C134, C148 and 10 more |
-| BR-98 | E111, E127 |
-| BR-99 | E87, E88 |
+| BR-98 | E112, E128 |
+| BR-99 | E88, E89 |
 | BR-100 | C28, C29, C35, C47, C50, C59, C66, C67 and 38 more |
-| BR-101 | E89, E90 |
-| BR-102 | E104, E105, E121 |
-| BR-103 | E91, E92, E93, E107, E116 |
-| BR-104 | E118 |
-| BR-105 | E103 |
-| BR-106 | E109 |
-| BR-107 | E108, E112 |
+| BR-101 | E90, E91 |
+| BR-102 | E105, E106, E122 |
+| BR-103 | E42, E92, E93, E94, E108, E117 |
+| BR-104 | E119 |
+| BR-105 | E104 |
+| BR-106 | E110 |
+| BR-107 | E109, E113 |
