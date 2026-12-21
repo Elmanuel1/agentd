@@ -63,7 +63,7 @@ served with tool calls through Converse, and only some through Chat Completions 
 - Limits and prices depend on a community-maintained list: a new model can be missing until the list adds it (its
   step fails, naming the model), and a wrong rate under- or over-counts a budget. Operators can point
   `AGENTD_MODEL_PRICES_URL` at their own copy.
-- Converse models get no prompt caching and no effort setting, and compact with the handoff prompt.
+- Converse models other than Amazon Nova and Ergo get no prompt caching (D39), none gets an effort setting, and they and compact with the handoff prompt.
 - Models Bedrock serves only on mantle are refused at agent create once the model list is read, since it does not hold their `bedrock_mantle/` keys; one created before that read fails its steps without calling Bedrock, retryably until the list is read and then fatally.
 - Where Bedrock is on and credentials come from IRSA or Pod Identity, each `loop` or `all` service account needs a
   Bedrock role; Pod Identity with the network policy on needs one egress rule for those pods.
