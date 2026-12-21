@@ -65,5 +65,7 @@ served with tool calls through Converse, and only some through Chat Completions 
   `AGENTD_MODEL_PRICES_URL` at their own copy.
 - Converse models get no prompt caching and no effort setting, and compact with the handoff prompt.
 - Models Bedrock serves only on mantle fail with Bedrock's error.
-- Each `loop` or `all` service account needs a Bedrock role; Pod Identity with the network policy on needs one
-  egress rule for those pods.
+- Where Bedrock is on and credentials come from IRSA or Pod Identity, each `loop` or `all` service account needs a
+  Bedrock role; Pod Identity with the network policy on needs one egress rule for those pods.
+- An OpenRouter id is written with its prefix: an agent naming `anthropic/claude-opus-5.5` is refused and must name
+  `openrouter/anthropic/claude-opus-5.5`.
