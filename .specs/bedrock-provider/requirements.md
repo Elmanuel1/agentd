@@ -153,6 +153,7 @@ documentation, listed under the code PR's `## Docs to reconcile`.
 
 - Bedrock API keys, bedrock-mantle, Chat Completions and Responses on Bedrock, and Claude Platform on AWS.
 - Application inference profile ARNs as ids.
+- A region in the model id, or more than one Bedrock region per deployment.
 - Direct routes to OpenAI's, Google's and other vendors' own APIs: their models go through OpenRouter (D1a).
 - Workload identity federation for the Anthropic and OpenRouter keys: its own change after Bedrock.
 - Streaming, and embedding, image, video and speech models.
