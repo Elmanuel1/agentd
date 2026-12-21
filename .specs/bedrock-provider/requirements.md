@@ -35,7 +35,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-5 | If `AGENTD_BEDROCK_REGION` is set and `AGENTD_MODEL_PRICES_URL` is empty, then agentd shall refuse to start with an error that names both variables. |
 | BR-6 | The loop shall count a Bedrock call in the account-wide budget and the `provider` metric label as `bedrock`. |
 
-## Model catalog (D2, D4, D4a)
+## Model catalog (D2, D4, D4a, D29)
 
 | ID | Requirement |
 |---|---|
@@ -88,8 +88,9 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 |---|---|
 | BR-30 | The Bedrock client shall send an Anthropic model the Anthropic provider's request body, built for the id's Anthropic part, without `model` and `metadata`, with `anthropic_version: "bedrock-2023-05-31"`. |
 | BR-31 | When a call to an Anthropic model compacts or carries a compaction block, the Bedrock client shall send `anthropic_beta: ["compact-2026-09-04"]` in the body. |
-| BR-32 | When a thread on a Bedrock Anthropic model other than Opus 4.5, Sonnet 4.5 and Haiku 4.5 compacts, the loop shall use the provider compaction. |
-| BR-33 | When a thread on any other Bedrock model compacts, the loop shall use the handoff prompt. |
+| BR-32 | When a thread on an Anthropic API model or a Bedrock Anthropic model compacts, the loop shall use the provider compaction if the model's `anthropic` entry in LiteLLM's list has `supports_anthropic_compaction`, and the handoff prompt otherwise. |
+| BR-33 | When a thread on any other model compacts, the loop shall use the handoff prompt. |
+| BR-47 | While LiteLLM's list has not yet been read, the loop shall use the provider compaction for Anthropic API and Bedrock Anthropic models. |
 | BR-34 | The Bedrock client shall read an InvokeModel response as the Anthropic provider reads one: content blocks, stop reason and usage, cache tokens included. |
 
 ## Converse body (D21, D22)

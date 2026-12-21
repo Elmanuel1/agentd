@@ -30,7 +30,10 @@ served with tool calls through Converse, and only some through Chat Completions 
 4. Limits and per-token prices come from LiteLLM's public model list, read at start and once a day, keyed by the
    exact Bedrock id. The same list is the Anthropic API's price list, so agentd reads one list;
    Anthropic and OpenRouter limits are read from their own APIs.
-5. The client lives in a new adapter crate, `model-bedrock`, that implements the engine's model port, so the engine
+5. The route is a strategy per provider (`ModelRoute`: Bedrock, OpenAI-compatible, Anthropic), and inside Bedrock
+   the API is a second strategy (`InvokeApi`, `ConverseApi`). The catalog, prices, budget, router and compaction ask
+   the route, so a new provider is one new route.
+6. The client lives in a new adapter crate, `model-bedrock`, that implements the engine's model port, so the engine
    gains no AWS dependency.
 
 ## Alternatives considered
