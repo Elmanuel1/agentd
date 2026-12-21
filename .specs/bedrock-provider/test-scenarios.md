@@ -796,10 +796,10 @@ Each response from [dependencies.md](dependencies.md) section T, on InvokeModel 
 | D70 | Converse | NotAuthorized | n/a | fatal with Bedrock's message; one ERROR line per failed attempt with code, status, request id and Bedrock's message; one span and duration record for the call with `error.type` from the last attempt | BR-42, BR-67, BR-71, BR-72, BR-84 |
 | D71 | InvokeModel | OptInRequired | n/a | fatal with Bedrock's message; one ERROR line per failed attempt with code, status, request id and Bedrock's message; one span and duration record for the call with `error.type` from the last attempt | BR-42, BR-67, BR-71, BR-72, BR-84 |
 | D72 | Converse | OptInRequired | n/a | fatal with Bedrock's message; one ERROR line per failed attempt with code, status, request id and Bedrock's message; one span and duration record for the call with `error.type` from the last attempt | BR-42, BR-67, BR-71, BR-72, BR-84 |
-| D73 | InvokeModel | a 502 with no error code (proxy page) | `retry-after: 2` | retryable through `ModelError::from_status`; waits at least 2 s before the retry; one WARN line per failed attempt with the SDK error kind (also the `error.type`) and status, the request id only when the response carries one, and no Bedrock code or message; one span and duration record for the call with `error.type` from the last attempt | BR-42, BR-67, BR-71, BR-72, BR-84 |
-| D74 | InvokeModel | a 502 with no error code (proxy page) | none | retryable through `ModelError::from_status`; retries after the jittered backoff; one WARN line per failed attempt with the SDK error kind (also the `error.type`) and status, the request id only when the response carries one, and no Bedrock code or message; one span and duration record for the call with `error.type` from the last attempt | BR-42, BR-67, BR-71, BR-72, BR-84 |
-| D75 | Converse | a 502 with no error code (proxy page) | `retry-after: 2` | retryable through `ModelError::from_status`; waits at least 2 s before the retry; one WARN line per failed attempt with the SDK error kind (also the `error.type`) and status, the request id only when the response carries one, and no Bedrock code or message; one span and duration record for the call with `error.type` from the last attempt | BR-42, BR-67, BR-71, BR-72, BR-84 |
-| D76 | Converse | a 502 with no error code (proxy page) | none | retryable through `ModelError::from_status`; retries after the jittered backoff; one WARN line per failed attempt with the SDK error kind (also the `error.type`) and status, the request id only when the response carries one, and no Bedrock code or message; one span and duration record for the call with `error.type` from the last attempt | BR-42, BR-67, BR-71, BR-72, BR-84 |
+| D73 | InvokeModel | a 502 with no error code (proxy page) | `retry-after: 2` | retryable through `ModelError::from_status`; waits at least 2 s before the retry; one WARN line per failed attempt with the SDK error kind (also the `error.type`) and status, the request id only when the response carries one, and no Bedrock code or message; one span and duration record for the call with `error.type` from the last attempt | BR-42, BR-41, BR-67, BR-71, BR-72, BR-84 |
+| D74 | InvokeModel | a 502 with no error code (proxy page) | none | retryable through `ModelError::from_status`; retries after the jittered backoff; one WARN line per failed attempt with the SDK error kind (also the `error.type`) and status, the request id only when the response carries one, and no Bedrock code or message; one span and duration record for the call with `error.type` from the last attempt | BR-42, BR-41, BR-67, BR-71, BR-72, BR-84 |
+| D75 | Converse | a 502 with no error code (proxy page) | `retry-after: 2` | retryable through `ModelError::from_status`; waits at least 2 s before the retry; one WARN line per failed attempt with the SDK error kind (also the `error.type`) and status, the request id only when the response carries one, and no Bedrock code or message; one span and duration record for the call with `error.type` from the last attempt | BR-42, BR-41, BR-67, BR-71, BR-72, BR-84 |
+| D76 | Converse | a 502 with no error code (proxy page) | none | retryable through `ModelError::from_status`; retries after the jittered backoff; one WARN line per failed attempt with the SDK error kind (also the `error.type`) and status, the request id only when the response carries one, and no Bedrock code or message; one span and duration record for the call with `error.type` from the last attempt | BR-42, BR-41, BR-67, BR-71, BR-72, BR-84 |
 | D77 | InvokeModel | a 418 with no error code | n/a | fatal through `ModelError::from_status`; one INFO line per failed attempt with the SDK error kind (also the `error.type`) and status, the request id only when the response carries one, and no Bedrock code or message; one span and duration record for the call with `error.type` from the last attempt | BR-42, BR-67, BR-71, BR-72, BR-84 |
 | D78 | Converse | a 418 with no error code | n/a | fatal through `ModelError::from_status`; one INFO line per failed attempt with the SDK error kind (also the `error.type`) and status, the request id only when the response carries one, and no Bedrock code or message; one span and duration record for the call with `error.type` from the last attempt | BR-42, BR-67, BR-71, BR-72, BR-84 |
 | D79 | InvokeModel | connection reset before a response | n/a | retryable (`DispatchFailure`); one WARN line per failed attempt with the SDK error kind, no status or request id; one span and duration record for the call with `error.type` from the last attempt | BR-41, BR-67, BR-71, BR-72, BR-84 |
@@ -814,10 +814,10 @@ Each response from [dependencies.md](dependencies.md) section T, on InvokeModel 
 | D88 | InvokeModel | body read fails mid-response | none | retryable (`ResponseError`); retries after the jittered backoff; one WARN line per failed attempt with the SDK error kind and status, the request id only when the response carries one, and no Bedrock message; one span and duration record for the call with `error.type` from the last attempt | BR-41, BR-67, BR-71, BR-72, BR-84 |
 | D89 | Converse | body read fails mid-response | `retry-after: 2` | retryable (`ResponseError`); waits at least 2 s before the retry; one WARN line per failed attempt with the SDK error kind and status, the request id only when the response carries one, and no Bedrock message; one span and duration record for the call with `error.type` from the last attempt | BR-41, BR-67, BR-71, BR-72, BR-84 |
 | D90 | Converse | body read fails mid-response | none | retryable (`ResponseError`); retries after the jittered backoff; one WARN line per failed attempt with the SDK error kind and status, the request id only when the response carries one, and no Bedrock message; one span and duration record for the call with `error.type` from the last attempt | BR-41, BR-67, BR-71, BR-72, BR-84 |
-| D91 | InvokeModel | a 200 whose body does not parse | `retry-after: 2` | retryable, as the Anthropic provider treats one today; waits at least 2 s before the retry; one WARN line per failed attempt with `error.type=parse_error`, status, the request id when the response carries one, and no Bedrock code or message (the SDK returns the body as a Blob); one span and duration record for the call with `error.type` from the last attempt | BR-41, BR-67, BR-71, BR-72, BR-84 |
-| D92 | InvokeModel | a 200 whose body does not parse | none | retryable, as the Anthropic provider treats one today; retries after the jittered backoff; one WARN line per failed attempt with `error.type=parse_error`, status, the request id when the response carries one, and no Bedrock code or message (the SDK returns the body as a Blob); one span and duration record for the call with `error.type` from the last attempt | BR-41, BR-67, BR-71, BR-72, BR-84 |
-| D93 | Converse | a 200 whose body does not parse | `retry-after: 2` | retryable, as the Anthropic provider treats one today; waits at least 2 s before the retry; one WARN line per failed attempt with the SDK error kind and status, the request id when the response carries one, and no Bedrock code or message; one span and duration record for the call with `error.type` from the last attempt | BR-41, BR-67, BR-71, BR-72, BR-84 |
-| D94 | Converse | a 200 whose body does not parse | none | retryable, as the Anthropic provider treats one today; retries after the jittered backoff; one WARN line per failed attempt with the SDK error kind and status, the request id when the response carries one, and no Bedrock code or message; one span and duration record for the call with `error.type` from the last attempt | BR-41, BR-67, BR-71, BR-72, BR-84 |
+| D91 | InvokeModel | a 200 whose body does not parse | `retry-after: 2` | retryable; waits at least 2 s before the retry; one WARN line per failed attempt with `error.type=parse_error`, status, the request id when the response carries one, and no Bedrock code or message (the SDK returns the body as a Blob); one span and duration record for the call with `error.type` from the last attempt | BR-41, BR-67, BR-71, BR-72, BR-84 |
+| D92 | InvokeModel | a 200 whose body does not parse | none | retryable; retries after the jittered backoff; one WARN line per failed attempt with `error.type=parse_error`, status, the request id when the response carries one, and no Bedrock code or message (the SDK returns the body as a Blob); one span and duration record for the call with `error.type` from the last attempt | BR-41, BR-67, BR-71, BR-72, BR-84 |
+| D93 | Converse | a 200 whose body does not parse | `retry-after: 2` | retryable; waits at least 2 s before the retry; one WARN line per failed attempt with the SDK error kind and status, the request id when the response carries one, and no Bedrock code or message; one span and duration record for the call with `error.type` from the last attempt | BR-41, BR-67, BR-71, BR-72, BR-84 |
+| D94 | Converse | a 200 whose body does not parse | none | retryable; retries after the jittered backoff; one WARN line per failed attempt with the SDK error kind and status, the request id when the response carries one, and no Bedrock code or message; one span and duration record for the call with `error.type` from the last attempt | BR-41, BR-67, BR-71, BR-72, BR-84 |
 
 ## E. Single checks
 
@@ -923,27 +923,34 @@ Rules no factor above varies, one scenario each.
 | E96 | `AGENTD_BEDROCK_REGION=eu-west-1`, an agent on `bedrock/moonshotai.kimi-k2-thinking`, which has no eu-west-1 key | accepted; its window (262,144) and prices come from the plain `bedrock/moonshotai.kimi-k2-thinking` entry | BR-43, BR-20 |
 | E97 | an `api` replica with `AGENTD_BEDROCK_REGION=us-east-1` and no AWS credentials gets an agent create on an id LiteLLM prices only under `bedrock/us-east-1/...` | accepted: the catalog reads the region, no key or credential | BR-51, BR-43 |
 | E98 | an agent names `bedrock/claude-sonnet-4-5-20250929-v1:0` (a LiteLLM Bedrock key with no `anthropic.`) | 400 `model is not supported`: a `claude` id that is not an Anthropic model is refused | BR-43 |
-| E99 | a budgeted session on `bedrock/twelvelabs.pegasus-1-2-v1:0`, whose entry has an output rate and no input rate | refused as unpriced, naming the model | BR-28, BR-29 |
-| E100 | `AGENTD_MODEL_PRICES_URL` empty on a fresh replica | it claims steps at once; no read is awaited | BR-103 |
-| E101 | the model changes from `claude-opus-5-5` to `openrouter/openai/gpt-6-luna` over a provider checkpoint | the summary goes to OpenRouter as user text; nothing of it is dropped | BR-104 |
-| E102 | a budgeted session over 80% whose replica's list is unread | the compaction call is not made; the attempt fails retryably and the turn ends `retries_exhausted` if the list does not install first | BR-80 |
-| E103 | InvokeModel on `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0`, no tools offered, the thread holds tool calls and results | the blocks go as Anthropic blocks with no `tools`, as the Anthropic API sends them today; stage checks Bedrock accepts them | BR-30 |
-| E104 | base credentials resolve but STS refuses to assume `AGENTD_BEDROCK_ROLE_ARN` (`AccessDenied`) | the start line names the source `assume_role_failed`; each failed attempt logs at ERROR with STS's code and message; `error.type=assume_role_failed`; the step's error is retryable | BR-102, BR-62, BR-67, BR-84 |
-| E105 | an agent names `bedrock/global.anthropic.claude-haiku-5-5` and `claude-sonnet-4-5-20250929` | both accepted: Claude 5.5 and 4.5 | BR-43 |
-| E106 | LiteLLM's list gives rates as JSON numbers `1e-07`, `3.125e-07` and `8.75e-09` | they price as 100, 313 and 9 billionths of a dollar per token (rounded half up); the list is kept | BR-96 |
-| E107 | one entry's `input_cost_per_token` is the string `"n/a"` | that entry keeps its limits and is unpriced; every other entry is priced; the list is kept | BR-96 |
-| E108 | a 150k-token call on `bedrock/global.anthropic.claude-haiku-5-5`, then on `claude-haiku-5-5`, with cache writes | cache writes at the `_above_100k_tokens` rate 6.25e-07, never the `_above_1hr_above_100k_tokens` 1e-06 or a `_batches` rate | BR-28, BR-23 |
-| E109 | the model changes from `claude-opus-5-5` to `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0` over a provider checkpoint, with no redo possible | the summary goes as user text with no `anthropic_beta`; Bedrock answers 200 | BR-97 |
-| E110 | a tool returns empty output on `bedrock/amazon.nova-pro-v1:0`, and the thread holds user, an agent message of only spaces, then user | the `toolResult` text is `(no output)`; the blank message is left out first, then the two user messages merge into one; Bedrock answers 200 | BR-98, BR-76 |
-| E111 | a switch to `bedrock/amazon.nova-pro-v1:0` over a thread with user, an Anthropic assistant message holding only thinking (a `max_tokens` cut), then user | the thinking-only message is left out and the two user messages merge; Bedrock answers 200 | BR-76 |
-| E112 | a budgeted session on `openrouter/openai/gpt-6-luna` while LiteLLM's list is unread | the step calls OpenRouter; its cost comes from OpenRouter | BR-80 |
-| E113 | Anthropic API, then Converse: a reply stops context-full after the turn has used every continuation `AGENTD_MAX_CONTINUATIONS` allows | the turn stops with a session error and `retries_exhausted`; no compaction runs | BR-93 |
-| E114 | a Bedrock thread over 80% with the compaction flag set; Bedrock answers the provider compaction 400 `ValidationException` (`Extra inputs are not permitted`) | the same compaction runs again at once with the handoff prompt and its text becomes the checkpoint; two spans (the refused call with `error.type=ValidationException`, then the handoff call); one INFO line for the refused attempt; one `agentd.loop.compactions` count with `mode=handoff`, outcome `compacted`; the next turn call is not preceded by another refused compaction | BR-94, BR-88, BR-67, BR-73 |
-| E115 | a user interrupt arrives during a Bedrock InvokeModel attempt | one span ended and one duration recorded with `error.type=cancelled`; no WARN line and no attempt-error count | BR-84 |
-| E116 | a budgeted multiagent session: coordinator `claude-opus-5-5`, a roster member on a `bedrock/` id the list does not price | the session is refused, naming that id | BR-29 |
-| E117 | a budgeted multiagent session with an advisor on `bedrock/amazon.nova-pro-v1:0`, which the list prices | the session is accepted; the advisor's steps are priced at the list's rates | BR-28, BR-29 |
-| E118 | an `api` replica with `AGENTD_BEDROCK_REGION` and `AGENTD_BEDROCK_ROLE_ARN` set and no AWS credentials | it starts, checks the settings, builds no Bedrock client, looks up no credentials and logs no Bedrock start line | BR-95 |
-| E119 | Bedrock answers `ThrottlingException` with `x-amz-retry-after: 500` and `retry-after: 3` | waits at least 3 s, the longer of the two | BR-41 |
+| E99 | an agent names `bedrock/invoke/anthropic.claude-3-5-sonnet-20240620-v1:0`, `bedrock/mantle/anthropic.claude-opus-5-5`, `bedrock/claude_platform/claude-opus-5-5` or `bedrock/us-east-1/deepseek.v3.2` | 400 `model is not supported` for each: a Bedrock id holding `/` is refused | BR-43, BR-20 |
+| E100 | `bedrock/amazon.nova-pro-v1:0` (list `max_output_tokens` 10000), no output cap set; then with the operator cap at 32000 | `inferenceConfig.maxTokens` is 10000 both times | BR-36 |
+| E101 | InvokeModel on `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0`, no cap set; and a Converse entry with no `max_output_tokens` | `max_tokens` 16000; `maxTokens` 16000 | BR-36, BR-30 |
+| E102 | `claude-haiku-5-5` on the Anthropic API with 60,000 input, 30,000 cache-read and 10,000 cache-write tokens; then one token more | base rates at exactly 100,000; the `_above_100k_tokens` rates at 100,001 | BR-23 |
+| E103 | after a switch from `claude-haiku-5-5` to `bedrock/global.anthropic.claude-haiku-5-5` over a provider checkpoint, Bedrock answers the turn call 400 `ValidationException` | the call is sent again once with the block as user text and no `anthropic_beta`; the turn goes on | BR-105 |
+| E104 | role set, no base credentials | one WARN line per attempt, `error.type=DispatchFailure`, retryable; no ERROR and no `assume_role_failed` | BR-102, BR-15 |
+| E105 | role set, base credentials resolve, STS answers 503 or times out | one WARN line per attempt, retryable, `error.type=DispatchFailure`; the start line names the base source with `role=unresolved` | BR-102, BR-62 |
+| E106 | a budgeted session on `bedrock/twelvelabs.pegasus-1-2-v1:0`, whose entry has an output rate and no input rate | refused as unpriced, naming the model | BR-28, BR-29 |
+| E107 | `AGENTD_MODEL_PRICES_URL` empty on a fresh replica | it claims steps at once; no read is awaited | BR-103 |
+| E108 | the model changes from `claude-opus-5-5` to `openrouter/openai/gpt-6-luna` over a provider checkpoint | the summary goes to OpenRouter as user text; nothing of it is dropped | BR-104 |
+| E109 | a budgeted session over 80% whose replica's list is unread | the compaction call is not made; the attempt fails retryably and the turn ends `retries_exhausted` if the list does not install first | BR-80 |
+| E110 | InvokeModel on `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0`, no tools offered, the thread holds tool calls and results | the blocks go as Anthropic blocks with no `tools`, as the Anthropic API sends them today; stage checks Bedrock accepts them | BR-30 |
+| E111 | base credentials resolve but STS refuses to assume `AGENTD_BEDROCK_ROLE_ARN` (`AccessDenied`) | the start line names the source `assume_role_failed`; each failed attempt logs at ERROR with STS's code and message; `error.type=assume_role_failed`; the step's error is retryable | BR-102, BR-62, BR-67, BR-84 |
+| E112 | an agent names `bedrock/global.anthropic.claude-haiku-5-5` and `claude-sonnet-4-5-20250929` | both accepted: Claude 5.5 and 4.5 | BR-43 |
+| E113 | LiteLLM's list gives rates as JSON numbers `1e-07`, `3.125e-07` and `8.75e-09` | they price as 100, 313 and 9 billionths of a dollar per token (rounded half up); the list is kept | BR-96 |
+| E114 | one entry's `input_cost_per_token` is the string `"n/a"` | that entry keeps its limits and is unpriced; every other entry is priced; the list is kept | BR-96 |
+| E115 | a 150k-token call on `bedrock/global.anthropic.claude-haiku-5-5`, then on `claude-haiku-5-5`, with cache writes | cache writes at the `_above_100k_tokens` rate 6.25e-07, never the `_above_1hr_above_100k_tokens` 1e-06 or a `_batches` rate | BR-28, BR-23 |
+| E116 | the model changes from `claude-opus-5-5` to `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0` over a provider checkpoint, with no redo possible | the summary goes as user text with no `anthropic_beta`; Bedrock answers 200 | BR-97 |
+| E117 | a tool returns empty output on `bedrock/amazon.nova-pro-v1:0`, and the thread holds user, an agent message of only spaces, then user | the `toolResult` text is `(no output)`; the blank message is left out first, then the two user messages merge into one; Bedrock answers 200 | BR-98, BR-76 |
+| E118 | a switch to `bedrock/amazon.nova-pro-v1:0` over a thread with user, an Anthropic assistant message holding only thinking (a `max_tokens` cut), then user | the thinking-only message is left out and the two user messages merge; Bedrock answers 200 | BR-76 |
+| E119 | a budgeted session on `openrouter/openai/gpt-6-luna` while LiteLLM's list is unread | the step calls OpenRouter; its cost comes from OpenRouter | BR-80 |
+| E120 | Anthropic API, then Converse: a reply stops context-full after the turn has used every continuation `AGENTD_MAX_CONTINUATIONS` allows | the turn stops with a session error and `retries_exhausted`; no compaction runs | BR-93 |
+| E121 | a Bedrock thread over 80% with the compaction flag set; Bedrock answers the provider compaction 400 `ValidationException` (`Extra inputs are not permitted`) | the same compaction runs again at once with the handoff prompt and its text becomes the checkpoint; two spans (the refused call with `error.type=ValidationException`, then the handoff call); one INFO line for the refused attempt; one `agentd.loop.compactions` count with `mode=handoff`, outcome `compacted`; the next turn call is not preceded by another refused compaction | BR-94, BR-88, BR-67, BR-73 |
+| E122 | a user interrupt arrives during a Bedrock InvokeModel attempt | one span ended and one duration recorded with `error.type=cancelled`; no WARN line and no attempt-error count | BR-84 |
+| E123 | a budgeted multiagent session: coordinator `claude-opus-5-5`, a roster member on a `bedrock/` id the list does not price | the session is refused, naming that id | BR-29 |
+| E124 | a budgeted multiagent session with an advisor on `bedrock/amazon.nova-pro-v1:0`, which the list prices | the session is accepted; the advisor's steps are priced at the list's rates | BR-28, BR-29 |
+| E125 | an `api` replica with `AGENTD_BEDROCK_REGION` and `AGENTD_BEDROCK_ROLE_ARN` set and no AWS credentials | it starts, checks the settings, builds no Bedrock client, looks up no credentials and logs no Bedrock start line | BR-95 |
+| E126 | Bedrock answers `ThrottlingException` with `x-amz-retry-after: 500` and `retry-after: 3` | waits at least 3 s, the longer of the two | BR-41 |
 
 ## Requirement trace
 
@@ -963,35 +970,35 @@ Rules no factor above varies, one scenario each.
 | BR-12 | B1, B2, B3, B4, B5, B6, B7, B8 and 54 more |
 | BR-13 | B2, B4, B6, B8, B9, B10, B11, B12 and 42 more |
 | BR-14 | B49, B50, B51, B52, B53, B54, B55, B56 and 17 more |
-| BR-15 | B21, B22, B23, B24, B117, B118, B119, B120 and 8 more |
+| BR-15 | B21, B22, B23, B24, B117, B118, B119, B120 and 9 more |
 | BR-16 | E17 |
 | BR-17 | E17, E59 |
 | BR-18 | E6, E27 |
 | BR-19 | E7 |
-| BR-20 | E8, E52, E94, E95, E96 |
+| BR-20 | E8, E52, E94, E95, E96, E99 |
 | BR-21 | E9, E10, E11, E23 |
 | BR-22 | A3, A4, E76 |
-| BR-23 | E12, E108 |
+| BR-23 | E12, E102, E115 |
 | BR-24 | A2, A3, A4, A8, A17, A18, A19, A20 and 2 more |
 | BR-25 | A35, A36, A49, A50, E95 |
 | BR-26 | E14, E67 |
 | BR-27 | A34, A48, E71, E72 |
 | BR-28 | A35, A36, A49, A50, C20, C21, C22, C23 and 213 more |
-| BR-29 | A33, A39, A45, A47, A53, A59, E99, E116 and 1 more |
-| BR-30 | C20, C21, C22, C23, C24, C25, C26, C27 and 85 more |
+| BR-29 | A33, A39, A45, A47, A53, A59, E106, E123 and 1 more |
+| BR-30 | C20, C21, C22, C23, C24, C25, C26, C27 and 86 more |
 | BR-31 | C22, C25, C44, C55, C63, C74, C75, C99 and 15 more |
 | BR-32 | C5, C10, C14, C17, C22, C27, C52, C63 and 37 more |
 | BR-33 | C36, C48, C78, C79, C89, C117, C150, C170 and 18 more |
 | BR-34 | C20, C21, C22, C23, C24, C25, C26, C27 and 84 more |
 | BR-35 | C32, C33, C34, C35, C36, C37, C38, C39 and 112 more |
-| BR-36 | C33, C34, C40, C56, C102, C137, C150, C154 and 17 more |
+| BR-36 | C33, C34, C40, C56, C102, C137, C150, C154 and 19 more |
 | BR-37 | C36, C78, C79, C170, C194, C196, C199, C235 and 10 more |
 | BR-38 | C32, C33, C34, C35, C36, C37, C38, C39 and 110 more |
 | BR-39 | C32, C33, C34, C35, C36, C37, C38, C39 and 111 more |
 | BR-40 | C32, C33, C34, C35, C36, C37, C38, C39 and 109 more |
-| BR-41 | B21, B22, B23, B24, B117, B118, B119, B120 and 67 more |
+| BR-41 | B21, B22, B23, B24, B117, B118, B119, B120 and 71 more |
 | BR-42 | D47, D48, D49, D50, D51, D52, D53, D54 and 27 more |
-| BR-43 | A3, A4, A5, A6, A11, A12, A13, A14 and 40 more |
+| BR-43 | A3, A4, A5, A6, A11, A12, A13, A14 and 41 more |
 | BR-44 | A5, A6, A13, A14, A21, A22, A29, A30 and 9 more |
 | BR-45 | E15 |
 | BR-46 | A1, A2, A7, A8, A9, A10, A15, A16 and 23 more |
@@ -1010,7 +1017,7 @@ Rules no factor above varies, one scenario each.
 | BR-59 | C22, C27, C63, C76, C99, C113, C127, C147 and 10 more |
 | BR-60 | C2, C3, C6, C9, C13, C16, C24, C34 and 86 more |
 | BR-61 | C32, C33, C34, C35, C36, C37, C38, C39 and 111 more |
-| BR-62 | B21, B22, B23, B24, B117, B118, B119, B120 and 6 more |
+| BR-62 | B21, B22, B23, B24, B117, B118, B119, B120 and 7 more |
 | BR-63 | B1, B4, B6, B7, B9, B12, B14, B15 and 29 more |
 | BR-64 | E23 |
 | BR-65 | C5, C10, C14, C17, C22, C27, C36, C48 and 61 more |
@@ -1028,7 +1035,7 @@ Rules no factor above varies, one scenario each.
 | BR-77 | C32, C35, C37, C39, C57, C66, C77, C78 and 60 more |
 | BR-78 | C47, C68, C75, C76, C88, C92, C94, C99 and 19 more |
 | BR-79 | C14, C89, C150, C186, C205, C266, C324, C347 and 2 more |
-| BR-80 | E40, E41, E67, E93, E102, E112 |
+| BR-80 | E40, E41, E67, E93, E109, E119 |
 | BR-81 | C14, C89, E48 |
 | BR-82 | E46 |
 | BR-83 | E47 |
@@ -1041,15 +1048,16 @@ Rules no factor above varies, one scenario each.
 | BR-90 | E59 |
 | BR-91 | E70 |
 | BR-92 | E73 |
-| BR-93 | E113 |
-| BR-94 | E62, E86, E114 |
-| BR-95 | E118 |
-| BR-96 | E106, E107 |
+| BR-93 | E120 |
+| BR-94 | E62, E86, E121 |
+| BR-95 | E125 |
+| BR-96 | E113, E114 |
 | BR-97 | C14, C30, C31, C43, C100, C105, C134, C148 and 10 more |
-| BR-98 | E110 |
+| BR-98 | E117 |
 | BR-99 | E87, E88 |
 | BR-100 | C28, C29, C35, C47, C50, C59, C66, C67 and 38 more |
 | BR-101 | E89, E90 |
-| BR-102 | E104 |
-| BR-103 | E91, E92, E93, E100 |
-| BR-104 | E101 |
+| BR-102 | E104, E105, E111 |
+| BR-103 | E91, E92, E93, E107 |
+| BR-104 | E108 |
+| BR-105 | E103 |

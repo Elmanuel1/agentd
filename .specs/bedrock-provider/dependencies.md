@@ -61,7 +61,7 @@ AWS-OPUS55 = https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-ant
 | C6 | AWS's IAM guidance is temporary credentials through roles for workloads, not long-term access keys. | VERIFIED | https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html: "relying on temporary credentials instead of creating long-term credentials" |
 | C7 | SigV4 signs Bedrock InvokeModel with service name `bedrock`. | VERIFIED | Anthropic's SDK Bedrock clients sign with `service_name="bedrock"` (anthropic-sdk-python, bedrock-sdk TS `core/auth.ts`); IAM action prefix `bedrock:` (A20) |
 | C8 | `aws-sigv4` 1.6.6 (locked) signs a request in headers (`SignatureLocation::Headers`); `aws-common` already uses it to presign (`iam.rs:11`). | VERIFIED | https://docs.rs/aws-sigv4/latest/aws_sigv4/http_request/enum.SignatureLocation.html; `Cargo.lock` |
-| C9 | `aws_common::endpoint_problem` allows https to any host, http only to loopback or a single-label host. | VERIFIED | `crates/adapters/aws-common/src/lib.rs:49` (our code) |
+| C9 | `aws_common::endpoint_problem` allows https to any host, http only to loopback or a single-label host; the Bedrock client narrows http further to loopback, `localhost` and `*.localhost` (BR-14). | VERIFIED | `crates/adapters/aws-common/src/lib.rs:49` (our code) |
 
 ## E. LiteLLM model list and naming
 

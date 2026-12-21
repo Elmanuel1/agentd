@@ -29,7 +29,7 @@ served with tool calls through Converse, and only some through Chat Completions 
    `aws_common::sdk_config` (the AWS default chain: static keys, IRSA, EKS Pod Identity, an optional assumed role). It
    sends through AWS's pooled HTTP client, which keeps TCP keepalive on.
 4. Limits and per-token prices come from LiteLLM's public model list, read at start and once a day, keyed by the
-   exact Bedrock id. The same list is the Anthropic API's price list, so agentd reads one list;
+   Bedrock id, the deployment region's entry first. The same list is the Anthropic API's price list, so agentd reads one list;
    Anthropic and OpenRouter limits are read from their own APIs.
 5. Each provider has an explicit id prefix (`bedrock/`, `openrouter/`); a bare id is the Anthropic API's, as live
    names it. The route is a strategy per provider (`ModelRoute`: Bedrock, OpenRouter, Anthropic), and inside Bedrock
