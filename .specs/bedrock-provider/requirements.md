@@ -131,7 +131,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-77 | If a Converse request carries `toolUse` or `toolResult` blocks and offers no tools, then the Bedrock client shall send those blocks as `text` blocks. |
 | BR-89 | When a Converse request's thread holds a compaction block, the Bedrock client shall send the block's content as a user `text` block. |
 | BR-38 | The Bedrock client shall read a Converse reply's `text` and `toolUse` blocks as content and its `reasoningContent` text as the reply's reasoning. |
-| BR-39 | The Bedrock client shall map Converse's `stopReason` `end_turn`, `tool_use`, `max_tokens` and `model_context_window_exceeded` to their stop kinds, and any other value to the end of the turn, logging the value at INFO. |
+| BR-39 | The Bedrock client shall map Converse's `stopReason` `end_turn`, `tool_use`, `max_tokens` and `model_context_window_exceeded` to their stop kinds, `malformed_tool_use` and `malformed_model_output` to a retryable model error, and any other value to the end of the turn, logging the value at INFO. |
 | BR-40 | The Bedrock client shall read Converse usage from `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheWriteInputTokens`. |
 
 ## Errors (D23)
