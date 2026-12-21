@@ -132,3 +132,29 @@ fn the_text_so_far_is_the_continued_calls_the_log_ends_with() {
     );
     assert_eq!(continued_text(&all[..4], &kept), "", "the last call was not continued");
 }
+
+#[test]
+fn a_compaction_inside_a_continued_reply_keeps_the_text_before_it() {
+    let mut kept = Kept::new();
+    let (s1, compaction, s2) = (start(), start(), start());
+    let (e1, e2) = (continued(&s1, &mut kept), continued(&s2, &mut kept));
+    let events = [
+        user("go"),
+        s1,
+        said("{\"result\": \"satis"),
+        e1,
+        compaction.clone(),
+        end(&compaction),
+        ev(AgentEvent::ThreadContextCompacted {}),
+        s2,
+        said("fied\""),
+        e2,
+    ];
+    let all: Vec<&Event> = events.iter().collect();
+    assert_eq!(
+        continued_text(&all, &kept),
+        "{\"result\": \"satisfied\"",
+        "the compaction call wrote nothing"
+    );
+    assert_eq!(continued_text(&all[..7], &kept), "{\"result\": \"satis", "the next call continues the reply");
+}
