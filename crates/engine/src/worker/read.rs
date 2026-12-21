@@ -31,7 +31,7 @@ impl Loop {
     }
 }
 
-fn continued_across_compaction(read: &EngineEvents, scope: Option<&ThreadId>) -> bool {
+pub(super) fn continued_across_compaction(read: &EngineEvents, scope: Option<&ThreadId>) -> bool {
     let own = |e: &Event| e.session_thread_id.as_ref() == scope;
     if !read.iter().any(|(e, _)| {
         own(e) && matches!(e.payload, EventPayload::Agent(AgentEvent::ThreadContextCompacted {}))

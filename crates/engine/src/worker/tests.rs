@@ -659,3 +659,43 @@ fn a_thread_s_step_records_the_inputs_its_prompt_reads_since_its_last_call() {
     );
     assert_eq!(crate::turn::sent::beside(&step.took), json!({"took": [more.id]}));
 }
+
+#[test]
+fn a_continued_reply_with_a_compaction_inside_reads_its_thread_whole() {
+    use crate::turn::compact::checkpoint;
+    use crate::turn::history::continued_text;
+    use sessions::events::AgentEvent;
+    let turn = turn();
+    let said = |t: &str| turn.event(AgentEvent::Message { content: vec![shared::ContentBlock::text(t)] });
+    let mut kept = Kept::new();
+    let mut call = |text: &str| {
+        let start = turn.event(SpanEvent::ModelRequestStart {});
+        let end = turn.event(SpanEvent::ModelRequestEnd {
+            model_request_start_id: start.id.clone(),
+            is_error: false,
+            model_usage: Default::default(),
+        });
+        kept.insert(end.id.clone(), json!({"continued": true}));
+        [start, said(text), end]
+    };
+    let mut events: Vec<Event> = ["A", "B", "C"].iter().flat_map(|t| call(t)).collect();
+    let compaction = turn.event(SpanEvent::ModelRequestStart {});
+    kept.insert(compaction.id.clone(), checkpoint::attempt());
+    let compaction_end = turn.event(SpanEvent::ModelRequestEnd {
+        model_request_start_id: compaction.id.clone(),
+        is_error: false,
+        model_usage: Default::default(),
+    });
+    events.extend([compaction, compaction_end, turn.event(AgentEvent::ThreadContextCompacted {})]);
+    let read = |from: usize| -> sessions::store::EngineEvents {
+        events[from..].iter().map(|e| (e.clone(), kept.get(&e.id).cloned())).collect()
+    };
+    // The checkpoint covers the first call: the limited read starts at its end.
+    let limited = read(2);
+    assert!(super::read::continued_across_compaction(&limited, Some(&turn.thread)), "the step reads whole");
+    let text = |r: &sessions::store::EngineEvents| {
+        continued_text(&r.iter().map(|(e, _)| e).collect::<Vec<_>>(), &kept)
+    };
+    assert_eq!(text(&limited), "BC", "the limited read lacks the first chunk");
+    assert_eq!(text(&read(0)), "ABC", "the whole read keeps the delegate's reply whole");
+}
