@@ -66,9 +66,9 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-13 | While `AGENTD_BEDROCK_ENDPOINT` is set, the Bedrock client shall call that base URL instead of `https://bedrock-runtime.<region>.amazonaws.com`. |
 | BR-14 | If `AGENTD_BEDROCK_ENDPOINT` fails `aws_common::endpoint_problem`, or is `http://` to a host other than a loopback address or `localhost`, then agentd shall refuse to start with an error that names the variable and the problem. |
 | BR-15 | If the default chain yields no credentials for a call, then the Bedrock client shall return a retryable model error. |
-| BR-16 | The Bedrock client shall send through a `reqwest` HTTP client that keeps TCP keepalive on with an idle time of 60 seconds. |
+| BR-16 | The Bedrock client shall send through the SDK's pooled HTTP client (`aws-smithy-http-client` `pool::Client`) with TCP keepalive on at its 30-second default. |
 | BR-17 | The Bedrock client shall allow each call the loop's 600-second deadline. |
-| BR-52 | The Bedrock client shall leave the SDK's own retries and timeouts off. |
+| BR-52 | The Bedrock client shall leave the SDK's own retries off, keep its 3.1-second connect timeout, and set its attempt timeout to the loop's 600-second deadline. |
 
 ## Model list, limits, cost (D15 to D19)
 
@@ -97,6 +97,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-32 | When a thread on an Anthropic API model or a Bedrock Anthropic model compacts, the loop shall use the provider compaction if the model's `anthropic` entry in LiteLLM's list has `supports_anthropic_compaction`, and the handoff prompt otherwise. |
 | BR-33 | When a thread on any other model compacts, the loop shall use the handoff prompt. |
 | BR-54 | When a thread on an Anthropic model compacts with the handoff prompt, the Anthropic body (direct API and Bedrock) shall send the handoff instructions as the last user message, with no `compaction` field and no compaction beta. |
+| BR-55 | When a model reply stops with `model_context_window_exceeded`, on the Anthropic API, InvokeModel or Converse, the loop shall keep the reply's content, not end the turn, and compact the thread before the step's next call, whatever the size estimate. |
 | BR-47 | While LiteLLM's list has not yet been read, the loop shall use the provider compaction for Anthropic API and Bedrock Anthropic models. |
 | BR-34 | The Bedrock client shall read an InvokeModel response as the Anthropic provider reads one: content blocks, stop reason and usage, cache tokens included. |
 
@@ -108,14 +109,14 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-36 | The Bedrock client shall send Converse each tool as `toolConfig.tools[].toolSpec` with its name, description and `inputSchema.json`, and always set `inferenceConfig.maxTokens`. |
 | BR-37 | When a call to a Converse model compacts, the Bedrock client shall append the handoff prompt as a user message. |
 | BR-38 | The Bedrock client shall read a Converse reply's `text` and `toolUse` blocks as content and its `reasoningContent` text as the reply's reasoning. |
-| BR-39 | The Bedrock client shall map Converse's `stopReason` `end_turn`, `tool_use` and `max_tokens` to their stop kinds, and any other value to the end of the turn, logging the value at INFO. |
+| BR-39 | The Bedrock client shall map Converse's `stopReason` `end_turn`, `tool_use`, `max_tokens` and `model_context_window_exceeded` to their stop kinds, and any other value to the end of the turn, logging the value at INFO. |
 | BR-40 | The Bedrock client shall read Converse usage from `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheWriteInputTokens`. |
 
 ## Errors (D23)
 
 | ID | Requirement |
 |---|---|
-| BR-41 | If Bedrock answers `ThrottlingException`, `ModelNotReadyException`, `ServiceQuotaExceededException`, `ModelTimeoutException`, `InternalServerException`, `ServiceUnavailableException`, `ExpiredTokenException`, `RequestTimeoutException`, `overloaded_error` or a clock-skew code, or the SDK returns `DispatchFailure` or a `ResponseError` whose body read failed, then the Bedrock client shall return a retryable model error, honouring `retry-after` or `x-amz-retry-after` when present. |
+| BR-41 | If Bedrock answers `ThrottlingException`, `ModelNotReadyException`, `ServiceQuotaExceededException`, `ModelTimeoutException`, `InternalServerException`, `ServiceUnavailableException`, `ExpiredTokenException`, `RequestTimeoutException`, `overloaded_error` or a clock-skew code, or the SDK returns `DispatchFailure`, `TimeoutError` or a `ResponseError` whose body read failed, then the Bedrock client shall return a retryable model error, honouring `retry-after` or `x-amz-retry-after` when present. |
 | BR-42 | If Bedrock answers any other named error code, or the SDK returns `ConstructionFailure` or a 2xx it cannot parse, then the Bedrock client shall return a fatal model error that carries the status and Bedrock's message; an error with no code shall map through `ModelError::from_status` on its status. |
 
 ## Deployment (D25 to D27)

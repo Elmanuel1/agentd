@@ -27,7 +27,7 @@ served with tool calls through Converse, and only some through Chat Completions 
    Converse with a new body mapping.
 3. Requests go through AWS's `aws-sdk-bedrockruntime` crate, as agentd's other AWS clients do, with credentials from
    `aws_common::sdk_config` (the AWS default chain: static keys, IRSA, EKS Pod Identity, an optional assumed role). It
-   sends through a `reqwest` client agentd gives it, which keeps TCP keepalive on.
+   sends through AWS's pooled HTTP client, which keeps TCP keepalive on.
 4. Limits and per-token prices come from LiteLLM's public model list, read at start and once a day, keyed by the
    exact Bedrock id. The same list is the Anthropic API's price list, so agentd reads one list;
    Anthropic and OpenRouter limits are read from their own APIs.

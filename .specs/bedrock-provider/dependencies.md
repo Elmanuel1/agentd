@@ -140,31 +140,33 @@ returns (D22, D23). Read 2026-12-20.
 
 | # | Response | HTTP | SDK surfaces | agentd returns | A retry can succeed | Source |
 |---|---|---|---|---|---|---|
-| T1 | InvokeModel 200, Anthropic `stop_reason` `end_turn`, `tool_use`, `max_tokens`, `stop_sequence`, `refusal`, `model_context_window_exceeded` | 200 | `Ok(InvokeModelOutput)`, body a JSON `Blob` | the Anthropic parser's reply, as on the direct API | n/a | https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-anthropic-claude-messages-request-response.html |
+| T1 | InvokeModel 200, Anthropic `stop_reason` `end_turn`, `tool_use`, `max_tokens`, `stop_sequence`, `refusal` | 200 | `Ok(InvokeModelOutput)`, body a JSON `Blob` | the Anthropic parser's reply, as on the direct API | n/a | https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-anthropic-claude-messages-request-response.html |
 | T2 | Converse 200, `stopReason` `end_turn`, `tool_use`, `max_tokens` | 200 | `Ok(ConverseOutput)`, `StopReason::{EndTurn,ToolUse,MaxTokens}` | the reply with that stop kind | n/a | https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html |
-| T3 | Converse 200, `stopReason` `stop_sequence`, `guardrail_intervened`, `content_filtered`, `malformed_model_output`, `malformed_tool_use`, `model_context_window_exceeded`, or a new value | 200 | `Ok(ConverseOutput)`, the matching `StopReason` or `Unknown` | the reply, ending the turn; the value logged at INFO | no | https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html; aws-sdk-bedrockruntime `types/_stop_reason.rs:53-72` |
-| T4 | `ThrottlingException` | 429 | `ServiceError`, `ThrottlingException` | retryable | yes | https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html |
-| T5 | `ModelNotReadyException` | 429 | `ServiceError`, `ModelNotReadyException` | retryable | yes | https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html |
-| T6 | `ServiceQuotaExceededException` (InvokeModel only) | 400 | `ServiceError`, `ServiceQuotaExceededException` | retryable | later | https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html |
-| T7 | `ModelTimeoutException` | 408 | `ServiceError`, `ModelTimeoutException` | retryable | likely (not stated) | https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html |
-| T8 | `InternalServerException` | 500 | `ServiceError`, `InternalServerException` | retryable | yes | https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html |
-| T9 | `ServiceUnavailableException` | 503 | `ServiceError`, `ServiceUnavailableException` | retryable | yes | https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html |
-| T10 | `overloaded_error` | 529 | `ServiceError`, `Unhandled` | retryable, honouring `Retry-After` | yes | https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html |
-| T11 | `ExpiredTokenException` | 403 | `ServiceError`, `Unhandled`; the SDK drops the cached credentials | retryable | yes, after refresh | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
-| T12 | `RequestTimeoutException` | 408 | `ServiceError`, `Unhandled` | retryable | yes | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
-| T13 | Clock skew (`RequestExpired`, `InvalidSignatureException` from skew) | 400 or 403 | `ServiceError`, `Unhandled`; the SDK learns the skew | retryable | yes | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
-| T14 | `AccessDeniedException` | 403 | `ServiceError`, `AccessDeniedException` | fatal | no (a pending Marketplace agreement clears in about 15 minutes) | https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html |
-| T15 | `ResourceNotFoundException`, `FTUFormNotFilled` | 404 | `ServiceError`, `ResourceNotFoundException` or `Unhandled` | fatal | no | https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html |
-| T16 | `ValidationException`, `MalformedHttpRequestException`, `RequestAbortedException` | 400 | `ServiceError`, `ValidationException` or `Unhandled` | fatal | no | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
-| T17 | `ModelErrorException` | 424 | `ServiceError`, `ModelErrorException` | fatal | not stated | https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html |
-| T18 | `RequestEntityTooLargeException` | 413 | `ServiceError`, `Unhandled` | fatal | no | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
-| T19 | `UnrecognizedClientException`, `InvalidClientTokenId`, `NotAuthorized`, `OptInRequired` | 401, 403 or 400 | `ServiceError`, `Unhandled` | fatal | no | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
-| T20 | A non-2xx with no code (a proxy's page) | any | `ServiceError`, `Unhandled`, raw status kept | `ModelError::from_status` | by status | aws-smithy-runtime-api `result.rs:462-468` |
-| T21 | Connection, TLS or reset before a response; the 600-second deadline | none | `DispatchFailure` (io or timeout) | retryable | yes | aws-smithy-runtime-api `orchestrator.rs:176-275` |
-| T22 | Credential lookup failure | none | `DispatchFailure` (other) | retryable (BR-15) | when the provider recovers | same |
-| T23 | Body read failure | 2xx | `ResponseError` | retryable | yes | same |
-| T24 | A 2xx that does not parse | 2xx | `ResponseError` | fatal | no | same |
-| T25 | Bad input before sending | none | `ConstructionFailure` | fatal | no | same |
+| T3 | InvokeModel or Converse 200, `model_context_window_exceeded` | 200 | `Ok`, `stop_reason` in the body or `StopReason::ModelContextWindowExceeded` | the reply with stop kind `ContextFull`: the turn continues after a compaction (D31) | yes, after compacting | https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html |
+| T4 | Converse 200, `stopReason` `stop_sequence`, `guardrail_intervened`, `content_filtered`, `malformed_model_output`, `malformed_tool_use`, or a new value | 200 | `Ok(ConverseOutput)`, the matching `StopReason` or `Unknown` | the reply, ending the turn; the value logged at INFO | no | https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html; aws-sdk-bedrockruntime `types/_stop_reason.rs:53-72` |
+| T5 | `ThrottlingException` | 429 | `ServiceError`, `ThrottlingException` | retryable | yes | https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html |
+| T6 | `ModelNotReadyException` | 429 | `ServiceError`, `ModelNotReadyException` | retryable | yes | https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html |
+| T7 | `ServiceQuotaExceededException` (InvokeModel only) | 400 | `ServiceError`, `ServiceQuotaExceededException` | retryable | later | https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html |
+| T8 | `ModelTimeoutException` | 408 | `ServiceError`, `ModelTimeoutException` | retryable | likely (not stated) | https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html |
+| T9 | `InternalServerException` | 500 | `ServiceError`, `InternalServerException` | retryable | yes | https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html |
+| T10 | `ServiceUnavailableException` | 503 | `ServiceError`, `ServiceUnavailableException` | retryable | yes | https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html |
+| T11 | `overloaded_error` | 529 | `ServiceError`, `Unhandled` | retryable, honouring `Retry-After` | yes | https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html |
+| T12 | `ExpiredTokenException` | 403 | `ServiceError`, `Unhandled`; the SDK drops the cached credentials | retryable | yes, after refresh | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
+| T13 | `RequestTimeoutException` | 408 | `ServiceError`, `Unhandled` | retryable | yes | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
+| T14 | Clock skew (`RequestExpired`, `InvalidSignatureException` from skew) | 400 or 403 | `ServiceError`, `Unhandled`; the SDK learns the skew | retryable | yes | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
+| T15 | `AccessDeniedException` | 403 | `ServiceError`, `AccessDeniedException` | fatal | no (a pending Marketplace agreement clears in about 15 minutes) | https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html |
+| T16 | `ResourceNotFoundException`, `FTUFormNotFilled` | 404 | `ServiceError`, `ResourceNotFoundException` or `Unhandled` | fatal | no | https://docs.aws.amazon.com/bedrock/latest/userguide/troubleshooting-api-error-codes.html |
+| T17 | `ValidationException`, `MalformedHttpRequestException`, `RequestAbortedException` | 400 | `ServiceError`, `ValidationException` or `Unhandled` | fatal | no | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
+| T18 | `ModelErrorException` | 424 | `ServiceError`, `ModelErrorException` | fatal | not stated | https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html |
+| T19 | `RequestEntityTooLargeException` | 413 | `ServiceError`, `Unhandled` | fatal | no | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
+| T20 | `UnrecognizedClientException`, `InvalidClientTokenId`, `NotAuthorized`, `OptInRequired` | 401, 403 or 400 | `ServiceError`, `Unhandled` | fatal | no | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
+| T21 | A non-2xx with no code (a proxy's page) | any | `ServiceError`, `Unhandled`, raw status kept | `ModelError::from_status` | by status | aws-smithy-runtime-api `result.rs:462-468` |
+| T22 | Connection, TLS or reset before a response | none | `DispatchFailure` (io) | retryable | yes | aws-smithy-runtime-api `orchestrator.rs:176-275` |
+| T23 | The 600-second attempt timeout or the 3.1-second connect timeout | none | `TimeoutError` or `DispatchFailure` (timeout) | retryable | yes | aws-smithy-runtime-api `orchestrator.rs:176-275` |
+| T24 | Credential lookup failure | none | `DispatchFailure` (other) | retryable (BR-15) | when the provider recovers | same |
+| T25 | Body read failure | 2xx | `ResponseError` | retryable | yes | same |
+| T26 | A 2xx that does not parse | 2xx | `ResponseError` | fatal | no | same |
+| T27 | Bad input before sending | none | `ConstructionFailure` | fatal | no | same |
 
 ## R. Our own code (reuse audit)
 
