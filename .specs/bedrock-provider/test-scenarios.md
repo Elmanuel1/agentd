@@ -839,7 +839,7 @@ Rules no factor above varies, one scenario each.
 | E12 | an Anthropic API call with a 250k-token prompt on a model with `_above_200k_tokens` rates | priced at the `_above_200k_tokens` rates, never `_batches` | BR-23 |
 | E13 | a Bedrock call with a 250k-token prompt on an entry with `_above_200k_tokens` rates and no cache rates | input and cache tokens at `input_cost_per_token_above_200k_tokens`, output at `output_cost_per_token_above_200k_tokens` | BR-28 |
 | E14 | a `bedrock/` id the list lacks reaches a step (list read after the agent was made) | fatal model error naming the model; Bedrock not called | BR-26 |
-| E15 | OpenRouter's `/models` read fails | the last OpenRouter list kept; read again the next day | BR-45 |
+| E15 | OpenRouter's `/models` read fails | the last OpenRouter list kept; read again after 1 minute, doubling to 1 hour until a read succeeds | BR-45, BR-53 |
 | E16 | a Bedrock call completes | counted in the account-wide budget and metrics with `provider=bedrock` | BR-6 |
 | E17 | the Bedrock client is built | it uses the SDK pool client with TCP keepalive at 30 seconds, SDK retries off, connect timeout 3.1 seconds, and no attempt or operation timeout | BR-16, BR-52, BR-17 |
 | E18 | the Bedrock client is printed with `{:?}` and a call fails | the `Debug` output shows region and endpoint only; no output or log line holds a credential, session token or signature | BR-58 |
@@ -1018,7 +1018,7 @@ Rules no factor above varies, one scenario each.
 | BR-50 | A10, A11, A12, A16, A25, A26, A27, A28 and 17 more |
 | BR-51 | E5, E97 |
 | BR-52 | D81, D82, E17, E59 |
-| BR-53 | E9, E72 |
+| BR-53 | E9, E15, E72 |
 | BR-54 | C10, C27, C76, C113, C147, C213, C251, C314 and 2 more |
 | BR-55 | C14, C89, C150, C186, C205, C266, C324, C347 and 2 more |
 | BR-56 | B25, B26, B28, B29, B30, B32, B33, B34 and 83 more |
