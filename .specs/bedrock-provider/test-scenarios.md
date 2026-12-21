@@ -112,30 +112,30 @@ Strength: 4-way over AGENTD_BEDROCK_REGION, credentials, AGENTD_BEDROCK_ROLE_ARN
 | B22 | set | none | set | http://bedrock.localhost:4566 | set | starts; the start line names the credential source `none`; each call returns a retryable model error (no credentials); one WARN that the bearer token is ignored | BR-15, BR-41, BR-62, BR-63 |
 | B23 | set | none | unset | http://[::1]:4566 | set | starts; the start line names the credential source `none`; each call returns a retryable model error (no credentials); one WARN that the bearer token is ignored | BR-15, BR-41, BR-62, BR-63 |
 | B24 | set | none | unset | http://bedrock.localhost:4566 | unset | starts; the start line names the credential source `none`; each call returns a retryable model error (no credentials) | BR-15, BR-41, BR-62 |
-| B25 | unset | static env keys | set | unset | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B26 | unset | static env keys | set | https VPC endpoint | set | start refused, naming the Bedrock setting set without a region | BR-56 |
+| B25 | unset | static env keys | set | unset | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B26 | unset | static env keys | set | https VPC endpoint | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
 | B27 | unset | static env keys | unset | unset | set | starts with no Bedrock client; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
-| B28 | unset | static env keys | unset | https VPC endpoint | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B29 | unset | shared profile | set | unset | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B30 | unset | shared profile | set | https VPC endpoint | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
+| B28 | unset | static env keys | unset | https VPC endpoint | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B29 | unset | shared profile | set | unset | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B30 | unset | shared profile | set | https VPC endpoint | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
 | B31 | unset | shared profile | unset | unset | unset | starts with no Bedrock client; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
-| B32 | unset | shared profile | unset | https VPC endpoint | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B33 | unset | IRSA | set | http://localhost:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B34 | unset | IRSA | set | http://127.0.0.1:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B35 | unset | IRSA | unset | http://localhost:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B36 | unset | IRSA | unset | http://127.0.0.1:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B37 | unset | Pod Identity | set | http://localhost:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B38 | unset | Pod Identity | set | http://127.0.0.1:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B39 | unset | Pod Identity | unset | http://localhost:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B40 | unset | Pod Identity | unset | http://127.0.0.1:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B41 | unset | ECS container | set | http://[::1]:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B42 | unset | ECS container | set | http://bedrock.localhost:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B43 | unset | ECS container | unset | http://[::1]:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B44 | unset | ECS container | unset | http://bedrock.localhost:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B45 | unset | none | set | http://[::1]:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B46 | unset | none | set | http://bedrock.localhost:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B47 | unset | none | unset | http://[::1]:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B48 | unset | none | unset | http://bedrock.localhost:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
+| B32 | unset | shared profile | unset | https VPC endpoint | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B33 | unset | IRSA | set | http://localhost:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B34 | unset | IRSA | set | http://127.0.0.1:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B35 | unset | IRSA | unset | http://localhost:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B36 | unset | IRSA | unset | http://127.0.0.1:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B37 | unset | Pod Identity | set | http://localhost:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B38 | unset | Pod Identity | set | http://127.0.0.1:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B39 | unset | Pod Identity | unset | http://localhost:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B40 | unset | Pod Identity | unset | http://127.0.0.1:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B41 | unset | ECS container | set | http://[::1]:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B42 | unset | ECS container | set | http://bedrock.localhost:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B43 | unset | ECS container | unset | http://[::1]:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B44 | unset | ECS container | unset | http://bedrock.localhost:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B45 | unset | none | set | http://[::1]:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B46 | unset | none | set | http://bedrock.localhost:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B47 | unset | none | unset | http://[::1]:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B48 | unset | none | unset | http://bedrock.localhost:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
 | B49 | set | static env keys | set | http://localstack:4566 | set | start refused, naming `AGENTD_BEDROCK_ENDPOINT` and plain HTTP to a host that is not loopback | BR-14 |
 | B50 | set | static env keys | set | http://bedrock.internal | set | start refused by `aws_common::endpoint_problem`, naming `AGENTD_BEDROCK_ENDPOINT` | BR-14 |
 | B51 | set | static env keys | unset | http://localstack:4566 | unset | start refused, naming `AGENTD_BEDROCK_ENDPOINT` and plain HTTP to a host that is not loopback | BR-14 |
@@ -144,14 +144,14 @@ Strength: 4-way over AGENTD_BEDROCK_REGION, credentials, AGENTD_BEDROCK_ROLE_ARN
 | B54 | set | shared profile | set | http://bedrock.internal | unset | start refused by `aws_common::endpoint_problem`, naming `AGENTD_BEDROCK_ENDPOINT` | BR-14 |
 | B55 | set | shared profile | unset | http://localstack:4566 | set | start refused, naming `AGENTD_BEDROCK_ENDPOINT` and plain HTTP to a host that is not loopback | BR-14 |
 | B56 | set | shared profile | unset | http://bedrock.internal | set | start refused by `aws_common::endpoint_problem`, naming `AGENTD_BEDROCK_ENDPOINT` | BR-14 |
-| B57 | unset | static env keys | set | http://localstack:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B58 | unset | static env keys | set | http://bedrock.internal | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B59 | unset | static env keys | unset | http://localstack:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B60 | unset | static env keys | unset | http://bedrock.internal | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B61 | unset | shared profile | set | http://localstack:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B62 | unset | shared profile | set | http://bedrock.internal | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B63 | unset | shared profile | unset | http://localstack:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B64 | unset | shared profile | unset | http://bedrock.internal | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
+| B57 | unset | static env keys | set | http://localstack:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B58 | unset | static env keys | set | http://bedrock.internal | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B59 | unset | static env keys | unset | http://localstack:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B60 | unset | static env keys | unset | http://bedrock.internal | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B61 | unset | shared profile | set | http://localstack:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B62 | unset | shared profile | set | http://bedrock.internal | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B63 | unset | shared profile | unset | http://localstack:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B64 | unset | shared profile | unset | http://bedrock.internal | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
 | B65 | set | static env keys | set | http://localhost:4566 | set | starts; calls go to `http://localhost:4566`, signed SigV4 only, the bearer token ignored, as the assumed role; one WARN that the bearer token is ignored | BR-10, BR-11, BR-12, BR-13, BR-57, BR-63 |
 | B66 | set | static env keys | set | http://127.0.0.1:4566 | set | starts; calls go to `http://127.0.0.1:4566`, signed SigV4 only, the bearer token ignored, as the assumed role; one WARN that the bearer token is ignored | BR-10, BR-11, BR-12, BR-13, BR-57, BR-63 |
 | B67 | set | static env keys | set | http://[::1]:4566 | set | starts; calls go to `http://[::1]:4566`, signed SigV4 only, the bearer token ignored, as the assumed role; one WARN that the bearer token is ignored | BR-10, BR-11, BR-12, BR-13, BR-57, BR-63 |
@@ -216,70 +216,70 @@ Strength: 4-way over AGENTD_BEDROCK_REGION, credentials, AGENTD_BEDROCK_ROLE_ARN
 | B126 | set | none | unset | http://127.0.0.1:4566 | unset | starts; the start line names the credential source `none`; each call returns a retryable model error (no credentials) | BR-15, BR-41, BR-62 |
 | B127 | set | none | unset | http://localstack:4566 | unset | start refused, naming `AGENTD_BEDROCK_ENDPOINT` and plain HTTP to a host that is not loopback | BR-14 |
 | B128 | set | none | unset | http://bedrock.internal | unset | start refused by `aws_common::endpoint_problem`, naming `AGENTD_BEDROCK_ENDPOINT` | BR-14 |
-| B129 | unset | static env keys | set | http://localhost:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B130 | unset | static env keys | set | http://127.0.0.1:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B131 | unset | static env keys | set | http://[::1]:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B132 | unset | static env keys | set | http://bedrock.localhost:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B133 | unset | static env keys | unset | http://localhost:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B134 | unset | static env keys | unset | http://127.0.0.1:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B135 | unset | static env keys | unset | http://[::1]:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B136 | unset | static env keys | unset | http://bedrock.localhost:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B137 | unset | shared profile | set | http://localhost:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B138 | unset | shared profile | set | http://127.0.0.1:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B139 | unset | shared profile | set | http://[::1]:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B140 | unset | shared profile | set | http://bedrock.localhost:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B141 | unset | shared profile | unset | http://localhost:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B142 | unset | shared profile | unset | http://127.0.0.1:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B143 | unset | shared profile | unset | http://[::1]:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B144 | unset | shared profile | unset | http://bedrock.localhost:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B145 | unset | IRSA | set | unset | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B146 | unset | IRSA | set | https VPC endpoint | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B147 | unset | IRSA | set | http://[::1]:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B148 | unset | IRSA | set | http://bedrock.localhost:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B149 | unset | IRSA | set | http://localstack:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B150 | unset | IRSA | set | http://bedrock.internal | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
+| B129 | unset | static env keys | set | http://localhost:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B130 | unset | static env keys | set | http://127.0.0.1:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B131 | unset | static env keys | set | http://[::1]:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B132 | unset | static env keys | set | http://bedrock.localhost:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B133 | unset | static env keys | unset | http://localhost:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B134 | unset | static env keys | unset | http://127.0.0.1:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B135 | unset | static env keys | unset | http://[::1]:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B136 | unset | static env keys | unset | http://bedrock.localhost:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B137 | unset | shared profile | set | http://localhost:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B138 | unset | shared profile | set | http://127.0.0.1:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B139 | unset | shared profile | set | http://[::1]:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B140 | unset | shared profile | set | http://bedrock.localhost:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B141 | unset | shared profile | unset | http://localhost:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B142 | unset | shared profile | unset | http://127.0.0.1:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B143 | unset | shared profile | unset | http://[::1]:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B144 | unset | shared profile | unset | http://bedrock.localhost:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B145 | unset | IRSA | set | unset | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B146 | unset | IRSA | set | https VPC endpoint | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B147 | unset | IRSA | set | http://[::1]:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B148 | unset | IRSA | set | http://bedrock.localhost:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B149 | unset | IRSA | set | http://localstack:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B150 | unset | IRSA | set | http://bedrock.internal | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
 | B151 | unset | IRSA | unset | unset | set | starts with no Bedrock client; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
-| B152 | unset | IRSA | unset | https VPC endpoint | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B153 | unset | IRSA | unset | http://[::1]:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B154 | unset | IRSA | unset | http://bedrock.localhost:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B155 | unset | IRSA | unset | http://localstack:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B156 | unset | IRSA | unset | http://bedrock.internal | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B157 | unset | Pod Identity | set | unset | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B158 | unset | Pod Identity | set | https VPC endpoint | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B159 | unset | Pod Identity | set | http://[::1]:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B160 | unset | Pod Identity | set | http://bedrock.localhost:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B161 | unset | Pod Identity | set | http://localstack:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B162 | unset | Pod Identity | set | http://bedrock.internal | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
+| B152 | unset | IRSA | unset | https VPC endpoint | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B153 | unset | IRSA | unset | http://[::1]:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B154 | unset | IRSA | unset | http://bedrock.localhost:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B155 | unset | IRSA | unset | http://localstack:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B156 | unset | IRSA | unset | http://bedrock.internal | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B157 | unset | Pod Identity | set | unset | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B158 | unset | Pod Identity | set | https VPC endpoint | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B159 | unset | Pod Identity | set | http://[::1]:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B160 | unset | Pod Identity | set | http://bedrock.localhost:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B161 | unset | Pod Identity | set | http://localstack:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B162 | unset | Pod Identity | set | http://bedrock.internal | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
 | B163 | unset | Pod Identity | unset | unset | set | starts with no Bedrock client; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
-| B164 | unset | Pod Identity | unset | https VPC endpoint | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B165 | unset | Pod Identity | unset | http://[::1]:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B166 | unset | Pod Identity | unset | http://bedrock.localhost:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B167 | unset | Pod Identity | unset | http://localstack:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B168 | unset | Pod Identity | unset | http://bedrock.internal | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B169 | unset | ECS container | set | unset | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B170 | unset | ECS container | set | https VPC endpoint | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B171 | unset | ECS container | set | http://localhost:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B172 | unset | ECS container | set | http://127.0.0.1:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B173 | unset | ECS container | set | http://localstack:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B174 | unset | ECS container | set | http://bedrock.internal | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
+| B164 | unset | Pod Identity | unset | https VPC endpoint | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B165 | unset | Pod Identity | unset | http://[::1]:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B166 | unset | Pod Identity | unset | http://bedrock.localhost:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B167 | unset | Pod Identity | unset | http://localstack:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B168 | unset | Pod Identity | unset | http://bedrock.internal | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B169 | unset | ECS container | set | unset | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B170 | unset | ECS container | set | https VPC endpoint | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B171 | unset | ECS container | set | http://localhost:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B172 | unset | ECS container | set | http://127.0.0.1:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B173 | unset | ECS container | set | http://localstack:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B174 | unset | ECS container | set | http://bedrock.internal | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
 | B175 | unset | ECS container | unset | unset | set | starts with no Bedrock client; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
-| B176 | unset | ECS container | unset | https VPC endpoint | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B177 | unset | ECS container | unset | http://localhost:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B178 | unset | ECS container | unset | http://127.0.0.1:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B179 | unset | ECS container | unset | http://localstack:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B180 | unset | ECS container | unset | http://bedrock.internal | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B181 | unset | none | set | unset | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B182 | unset | none | set | https VPC endpoint | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B183 | unset | none | set | http://localhost:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B184 | unset | none | set | http://127.0.0.1:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B185 | unset | none | set | http://localstack:4566 | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B186 | unset | none | set | http://bedrock.internal | unset | start refused, naming the Bedrock setting set without a region | BR-56 |
+| B176 | unset | ECS container | unset | https VPC endpoint | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B177 | unset | ECS container | unset | http://localhost:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B178 | unset | ECS container | unset | http://127.0.0.1:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B179 | unset | ECS container | unset | http://localstack:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B180 | unset | ECS container | unset | http://bedrock.internal | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B181 | unset | none | set | unset | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B182 | unset | none | set | https VPC endpoint | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B183 | unset | none | set | http://localhost:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B184 | unset | none | set | http://127.0.0.1:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B185 | unset | none | set | http://localstack:4566 | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B186 | unset | none | set | http://bedrock.internal | unset | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
 | B187 | unset | none | unset | unset | set | starts with no Bedrock client; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
-| B188 | unset | none | unset | https VPC endpoint | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B189 | unset | none | unset | http://localhost:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B190 | unset | none | unset | http://127.0.0.1:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B191 | unset | none | unset | http://localstack:4566 | set | start refused, naming the Bedrock setting set without a region | BR-56 |
-| B192 | unset | none | unset | http://bedrock.internal | set | start refused, naming the Bedrock setting set without a region | BR-56 |
+| B188 | unset | none | unset | https VPC endpoint | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B189 | unset | none | unset | http://localhost:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B190 | unset | none | unset | http://127.0.0.1:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B191 | unset | none | unset | http://localstack:4566 | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
+| B192 | unset | none | unset | http://bedrock.internal | set | starts with no Bedrock client; the role ARN and endpoint are not read; a `bedrock/` step fails fatal naming the provider | BR-4, BR-49, BR-50 |
 
 ## C. Model call, compaction and reply
 
@@ -815,7 +815,7 @@ Rules no factor above varies, one scenario each.
 |---|---|---|---|
 | E1 | agent names `openai/gpt-6-luna` (a `/` without a known prefix) | 400 `model is not supported` | BR-48, BR-44 |
 | E2 | agent names `foo/bar` | 400 `model is not supported` | BR-48 |
-| E3 | `AGENTD_BEDROCK_REGION` set, `AGENTD_MODEL_PRICES_URL` set to empty | agentd starts and reads LiteLLM's GitHub URL, as unset | BR-18 |
+| E3 | `AGENTD_BEDROCK_REGION` set, `AGENTD_MODEL_PRICES_URL` set to empty | agentd starts and reads LiteLLM's GitHub URL, as unset | BR-110, BR-18 |
 | E4 | no provider key and no region set | agentd starts; every model step fails fatal naming its provider | BR-49, BR-50 |
 | E5 | an API pod with no provider key validates a `bedrock/` agent | accepted from the lists alone; no key, credential or setting read | BR-51 |
 | E6 | `AGENTD_MODEL_PRICES_URL` unset | the list is read from LiteLLM's GitHub URL at start and then daily | BR-18 |
@@ -887,7 +887,7 @@ Rules no factor above varies, one scenario each.
 | E72 | the first list read fails at start | each limits attempt carries a retry-after of the time left until the next read, so a Bedrock turn is still retrying when the 1-minute re-read installs the list and calls Bedrock; a turn whose reads keep failing ends `retries_exhausted` | BR-27, BR-53 |
 | E73 | Pod Identity with a network policy that blocks the credential endpoint | the start line names the source `none` within 5 s and readiness is not delayed; calls return retryable model errors | BR-92, BR-15 |
 | E74 | credentials appear 30 s after start (the Pod Identity agent was not ready) | the next call after they appear succeeds | BR-15 |
-| E75 | `AGENTD_BEDROCK_REGION=""`; separately `AGENTD_BEDROCK_ROLE_ARN=""` with the region unset | no Bedrock client is built; agentd starts in both cases | BR-4, BR-56 |
+| E75 | `AGENTD_BEDROCK_REGION=""`; separately `AGENTD_BEDROCK_ROLE_ARN=""` with the region unset | no Bedrock client is built; agentd starts in both cases | BR-4, BR-110 |
 | E76 | a budgeted session on `claude-haiku-4-5-20251001`, named by its dated id | the session is accepted and each call is priced at that dated `anthropic` entry | BR-22, BR-70 |
 | E77 | a 250k-token Bedrock call on an entry with `_above_128k_tokens` and `_above_200k_tokens` input rates but only a base output rate | input at the `_above_200k_tokens` rate, output at the base rate | BR-28 |
 | E78 | a failed tool's result on `bedrock/amazon.nova-pro-v1:0` | the `toolResult` carries `status: "error"`; Bedrock answers 200 | BR-35 |
@@ -969,7 +969,7 @@ Rules no factor above varies, one scenario each.
 | BR-1 | A27, A28, A39, A40 |
 | BR-2 | A2, A3, A4 |
 | BR-3 | A13, A14, A15, A16, E120 |
-| BR-4 | B27, B31, B151, B163, B175, B187, E75 |
+| BR-4 | B25, B26, B27, B28, B29, B30, B31, B32 and 89 more |
 | BR-6 | A27, A28, A39, A40, E15 |
 | BR-7 | A27, A28, C20, C21, C22, C23, C24, C25 and 85 more |
 | BR-8 | A39, A40, C32, C33, C34, C35, C36, C37 and 111 more |
@@ -1012,14 +1012,13 @@ Rules no factor above varies, one scenario each.
 | BR-46 | A1, A2, A7, A8, A13, A14, A19, A20 and 12 more |
 | BR-47 | C17, C52, C97, C106, C121, C123, C186, C220 and 8 more |
 | BR-48 | E1, E2 |
-| BR-49 | A8, A9, A10, A19, A20, A21, A22, A32 and 12 more |
-| BR-50 | A8, A9, A10, A19, A20, A21, A22, A32 and 12 more |
+| BR-49 | A8, A9, A10, A19, A20, A21, A22, A32 and 102 more |
+| BR-50 | A8, A9, A10, A19, A20, A21, A22, A32 and 102 more |
 | BR-51 | E5, E109 |
 | BR-52 | D81, D82, E16, E59 |
 | BR-53 | E8, E14, E41, E72 |
 | BR-54 | C10, C27, C76, C113, C147, C213, C251, C314 and 2 more |
 | BR-55 | C14, C89, C150, C186, C205, C266, C324, C347 and 2 more |
-| BR-56 | B25, B26, B28, B29, B30, B32, B33, B34 and 83 more |
 | BR-57 | B1, B4, B6, B7, B9, B12, B14, B15 and 23 more |
 | BR-58 | E17, E24 |
 | BR-59 | C22, C27, C63, C76, C99, C113, C127, C147 and 10 more |
@@ -1073,3 +1072,4 @@ Rules no factor above varies, one scenario each.
 | BR-107 | E120, E124 |
 | BR-108 | E81, E82, E83, E84, E85, E86, E89 |
 | BR-109 | E87, E88 |
+| BR-110 | E3, E75 |

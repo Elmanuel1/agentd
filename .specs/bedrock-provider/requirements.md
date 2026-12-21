@@ -33,7 +33,8 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-1 | When a model call names an id that starts with `bedrock/`, the loop shall send it to Amazon Bedrock with the Bedrock id unchanged. |
 | BR-2 | When a model call names an id with no `/`, the loop shall send it to the Anthropic API. |
 | BR-3 | When a model call names an id that starts with `openrouter/`, the loop shall send it to the OpenAI-compatible provider with the rest of the id unchanged. |
-| BR-4 | While `AGENTD_BEDROCK_REGION` is unset or empty, agentd shall build no Bedrock client. |
+| BR-4 | While `AGENTD_BEDROCK_REGION` is unset, agentd shall build no Bedrock client and read no other Bedrock setting. |
+| BR-110 | agentd shall treat `AGENTD_BEDROCK_REGION`, `AGENTD_BEDROCK_ROLE_ARN`, `AGENTD_BEDROCK_ENDPOINT` and `AGENTD_MODEL_PRICES_URL` set to an empty value as unset. |
 | BR-6 | The loop shall count a Bedrock call in the account-wide budget and the `provider` metric label as `bedrock`. |
 
 ## Model catalog (D2, D4, D4a, D4b, D29)
@@ -66,7 +67,6 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-12 | The Bedrock client shall call the region `AGENTD_BEDROCK_REGION` names, for its requests, their signing and the role's STS calls, whatever `AWS_REGION`, `AWS_DEFAULT_REGION` or the profile says. |
 | BR-13 | While `AGENTD_BEDROCK_ENDPOINT` is set, the Bedrock client shall call that base URL instead of `https://bedrock-runtime.<region>.amazonaws.com`. |
 | BR-14 | If `AGENTD_BEDROCK_ENDPOINT` fails `aws_common::endpoint_problem`, or is `http://` to a host other than a loopback address (`127.0.0.0/8`, `::1`), `localhost` or a `*.localhost` name, then agentd shall refuse to start with an error that names the variable and the problem. |
-| BR-56 | If `AGENTD_BEDROCK_ROLE_ARN` or `AGENTD_BEDROCK_ENDPOINT` is set to a non-empty value while `AGENTD_BEDROCK_REGION` is unset or empty, then agentd shall refuse to start with an error that names the variable. |
 | BR-95 | While a replica runs no loop, agentd shall check the `AGENTD_BEDROCK_*` settings as at any start, but shall build no Bedrock client, resolve no credentials and log no Bedrock start or bearer-token line. |
 | BR-96 | The model list shall read each LiteLLM rate as a JSON number, exponent form included, rounded half up to the nearest billionth of a dollar per token as today's prices are; if an entry's rate does not parse, then the model list shall keep the entry's limits and leave the entry unpriced. |
 | BR-97 | When a call to an Anthropic model whose compaction is the handoff prompt carries a compaction block, the Anthropic body, on the Anthropic API and on InvokeModel, shall send the block's content as user text, with no compaction beta. |
@@ -91,7 +91,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 
 | ID | Requirement |
 |---|---|
-| BR-18 | agentd shall read the model list from `AGENTD_MODEL_PRICES_URL` (unset or empty: LiteLLM's `model_prices_and_context_window.json` on GitHub) at start and once a day. |
+| BR-18 | agentd shall read the model list from `AGENTD_MODEL_PRICES_URL` (unset: LiteLLM's `model_prices_and_context_window.json` on GitHub) at start and once a day. |
 | BR-20 | The model list shall hold the entries whose `litellm_provider` is `anthropic`, and the entries whose `litellm_provider` starts with `bedrock` (not `bedrock_mantle`) whose `mode` is `chat` and whose key holds no `/`, keyed by their id, shall read a `bedrock/<id>` chat key (one `/`, after `bedrock`) as `<id>`'s plain entry when `<id>` has no key of its own, and shall keep the `bedrock/<AGENTD_BEDROCK_REGION>/<id>` chat entries for the deployment's region as that id's regional entry. |
 | BR-21 | If a read of the model list fails, takes over 30 seconds, is over 16 MiB or holds no priced `anthropic` entry and no priced `bedrock*` chat entry (an operator's Bedrock-only copy is kept), then agentd shall keep the list last read and log one `WARN` naming the URL. |
 | BR-53 | If a read of the model list fails, then agentd shall read it again after 1 minute, doubling the wait to at most 1 hour until a read succeeds, and read it once a day after a successful read. |
