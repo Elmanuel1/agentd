@@ -105,7 +105,7 @@ https://docs.aws.amazon.com/bedrock/latest/userguide/tool-use-client-side.html.
 | F7 | No Bedrock API returns a call's cost or a model's context window. | VERIFIED | https://docs.aws.amazon.com/bedrock/latest/userguide/cost-management.html; https://docs.aws.amazon.com/bedrock/latest/APIReference/API_GetFoundationModel.html |
 | F8 | Request: `messages`, `system`, `inferenceConfig{maxTokens}`, `toolConfig{tools, toolChoice}`, `additionalModelRequestFields`; inference profile ids are valid `modelId`s. | VERIFIED | AWS-CVAPI |
 | F9 | Unset `maxTokens` falls back to the model's default, often below its maximum. | VERIFIED | AWS-CV |
-| F10 | Blocks: `text`, `toolUse{toolUseId, name, input}`, `toolResult{toolUseId, content, status}`, `reasoningContent`, `cachePoint`. | VERIFIED | AWS-TOOLS; AWS-CV |
+| F10 | Blocks: `text`, `toolUse{toolUseId, name, input}`, `toolResult{toolUseId, content, status}` (`status` is supported only by Amazon Nova and Anthropic Claude 3 and 4 models, per https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ToolResultBlock.html, read 2026-12-21), `reasoningContent`, `cachePoint`. | VERIFIED | AWS-TOOLS; AWS-CV |
 | F11 | `stopReason` is one of `end_turn`, `tool_use`, `max_tokens`, `stop_sequence`, `guardrail_intervened`, `content_filtered`, `malformed_model_output`, `malformed_tool_use`, `model_context_window_exceeded`. | VERIFIED | AWS-CVAPI |
 | F12 | Usage has `inputTokens` (uncached only), `outputTokens`, `cacheReadInputTokens`, `cacheWriteInputTokens`. | VERIFIED | AWS-CVAPI; https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html |
 | F13 | Converse's errors are InvokeModel's: 400, 403, 404, 408, 424, 429, 500, 503. | VERIFIED | AWS-CVAPI; AWS-IM |
@@ -163,7 +163,7 @@ returns (D22, D23). Read 2026-12-20.
 | T20 | `UnrecognizedClientException`, `InvalidClientTokenId`, `InvalidSignatureException` (a wrong secret key), `NotAuthorized`, `OptInRequired` | 401, 403 or 400 | `ServiceError`, `Unhandled` | fatal | no | https://docs.aws.amazon.com/bedrock/latest/APIReference/CommonErrors.html |
 | T21 | A non-2xx with no code (a proxy's page) | any | `ServiceError`, `Unhandled`, raw status kept | `ModelError::from_status` | by status | aws-smithy-runtime-api `result.rs:462-468` |
 | T22 | Connection, TLS or reset before a response | none | `DispatchFailure` (io) | retryable | yes | aws-smithy-runtime-api `orchestrator.rs:176-275` |
-| T23 | The 600-second attempt timeout or the 3.1-second connect timeout | none | `TimeoutError` or `DispatchFailure` (timeout) | retryable | yes | aws-smithy-runtime-api `orchestrator.rs:176-275` |
+| T23 | The 3.1-second connect timeout (the SDK sets no attempt timeout; the loop's 600-second deadline cancels the call, BR-90) | none | `TimeoutError` or `DispatchFailure` (timeout) | retryable | yes | aws-smithy-runtime-api `orchestrator.rs:176-275` |
 | T24 | Credential lookup failure | none | `DispatchFailure` (other) | retryable (BR-15) | when the provider recovers | same |
 | T25 | Body read failure | 2xx | `ResponseError` | retryable | yes | same |
 | T26 | A 2xx that does not parse | 2xx | `ResponseError` | retryable, as the Anthropic provider treats an unparsable body today (D38) | yes | same |

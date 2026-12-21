@@ -799,7 +799,7 @@ Rules no factor above varies, one scenario each.
 | E13 | a `bedrock/` id the list lacks reaches a step (list read after the agent was made) | fatal model error naming the model; Bedrock not called | BR-26 |
 | E14 | OpenRouter's `/models` read fails | the last OpenRouter list kept; read again the next day | BR-45 |
 | E15 | a Bedrock call completes | counted in the account-wide budget and metrics with `provider=bedrock` | BR-6 |
-| E16 | the Bedrock client is built | it uses the SDK pool client with TCP keepalive at 30 seconds, SDK retries off, connect timeout 3.1 seconds | BR-16, BR-52 |
+| E16 | the Bedrock client is built | it uses the SDK pool client with TCP keepalive at 30 seconds, SDK retries off, connect timeout 3.1 seconds, and no attempt or operation timeout | BR-16, BR-52, BR-17 |
 | E17 | the Bedrock client is printed with `{:?}` and a call fails | the `Debug` output shows region and endpoint only; no output or log line holds a credential, session token or signature | BR-58 |
 | E18 | `bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0` compacts | looked up as `claude-haiku-4-5-20251001`: no compaction flag, so the handoff prompt | BR-59, BR-32, BR-54 |
 | E19 | a Converse tool schema with nested objects, arrays, integers and floats | converted to the SDK `Document` and back without change | BR-36 |
@@ -853,12 +853,23 @@ Rules no factor above varies, one scenario each.
 | E67 | the first list read is refused for 27 hours after start; separately, `AGENTD_MODEL_PRICES_URL` empty | `agentd.model.list_age` reads about 97,200 s; with the URL empty no `list_age` is exported | BR-74 |
 | E68 | a call throttled twice, then answered (attempt metric) | `agentd.model.attempt_errors` counts 2 with `error.type=ThrottlingException`, class `retryable`, `gen_ai.provider.name=aws.bedrock` | BR-91 |
 | E69 | the model list installs during a Bedrock step's third limits attempt | the next attempt gets the limits and InvokeModel is called | BR-27 |
-| E70 | the first list read fails at start | Bedrock turns in the next 60 s end `retries_exhausted`; the read after 1 minute fixes later turns | BR-27, BR-53 |
+| E70 | the first list read fails at start | a Bedrock turn whose limits retries all end before the next successful read ends `retries_exhausted`; one still retrying when the 1-minute re-read installs the list calls Bedrock | BR-27, BR-53 |
 | E71 | Pod Identity with a network policy that blocks the credential endpoint | the start line names the source `none` within 5 s and readiness is not delayed; calls return retryable model errors | BR-92, BR-15 |
 | E72 | credentials appear 30 s after start (the Pod Identity agent was not ready) | the next call after they appear succeeds | BR-15 |
 | E73 | `AGENTD_BEDROCK_REGION=""`; separately `AGENTD_BEDROCK_ROLE_ARN=""` with the region unset | no Bedrock client is built; agentd starts in both cases | BR-4, BR-56 |
-| E74 | a budgeted session on `claude-3-5-haiku-20241022`, which LiteLLM keys only with its date | the session is accepted and each call is priced at that `anthropic` entry | BR-22, BR-70 |
+| E74 | a budgeted session on `claude-haiku-4-5-20251001`, named by its dated id | the session is accepted and each call is priced at that dated `anthropic` entry | BR-22, BR-70 |
 | E75 | a 250k-token Bedrock call on an entry with `_above_128k_tokens` and `_above_200k_tokens` input rates but only a base output rate | input at the `_above_200k_tokens` rate, output at the base rate | BR-28 |
+| E76 | a failed tool's result on `bedrock/amazon.nova-pro-v1:0` | the `toolResult` carries `status: "error"`; Bedrock answers 200 | BR-35 |
+| E77 | a failed tool's result on `bedrock/us.meta.llama4-maverick-17b-instruct-v1:0` | the `toolResult` carries no `status` and its text starts with `Error: `; Bedrock answers 200 | BR-35 |
+| E78 | an agent names `claude-3-5-haiku-20241022`, or `bedrock/anthropic.claude-3-haiku-20240307-v1:0` | 400 `model is not supported`: Claude before 4.5 is not served | BR-43 |
+| E79 | a budgeted session on `openrouter/openai/gpt-6-luna` while LiteLLM's list is unread | the step calls OpenRouter; its cost comes from OpenRouter | BR-80 |
+| E80 | Anthropic API, then Converse: a reply stops context-full after the turn has used every continuation `AGENTD_MAX_CONTINUATIONS` allows | the turn stops with a session error and `retries_exhausted`; no compaction runs | BR-93 |
+| E81 | a Bedrock thread over 80% with the compaction flag set; Bedrock answers the provider compaction 400 `ValidationException` (`Extra inputs are not permitted`) | the same compaction runs again at once with the handoff prompt and its text becomes the checkpoint; the next turn call is not preceded by another refused compaction | BR-94, BR-88 |
+| E82 | a user interrupt arrives during a Bedrock InvokeModel attempt | one span ended and one duration recorded with `error.type=cancelled`; no WARN line and no attempt-error count | BR-84 |
+| E83 | a budgeted multiagent session: coordinator `claude-opus-5-5`, a roster member on a `bedrock/` id the list does not price | the session is refused, naming that id | BR-29 |
+| E84 | a budgeted multiagent session with an advisor on `bedrock/amazon.nova-pro-v1:0`, which the list prices | the session is accepted; the advisor's steps are priced at the list's rates | BR-28, BR-29 |
+| E85 | an `api` replica with `AGENTD_BEDROCK_REGION` and `AGENTD_BEDROCK_ROLE_ARN` set and no AWS credentials | it starts, checks the settings, builds no Bedrock client, looks up no credentials and logs no Bedrock start line | BR-95 |
+| E86 | Bedrock answers `ThrottlingException` with `x-amz-retry-after: 500` and `retry-after: 3` | waits at least 3 s, the longer of the two | BR-41 |
 
 ## Requirement trace
 
@@ -880,7 +891,7 @@ Rules no factor above varies, one scenario each.
 | BR-14 | B49, B50, B51, B52, B53, B54, B55, B56 and 16 more |
 | BR-15 | B21, B22, B23, B24, B117, B118, B119, B120 and 8 more |
 | BR-16 | E16 |
-| BR-17 | E57 |
+| BR-17 | E16, E57 |
 | BR-18 | E6 |
 | BR-19 | E7 |
 | BR-20 | E8, E50 |
@@ -891,22 +902,22 @@ Rules no factor above varies, one scenario each.
 | BR-25 | A35, A36, A49, A50 |
 | BR-26 | E13, E65 |
 | BR-27 | A34, A48, E69, E70 |
-| BR-28 | A35, A36, A49, A50, C20, C21, C22, C23 and 189 more |
-| BR-29 | A33, A39, A45, A47, A53, A59 |
+| BR-28 | A35, A36, A49, A50, C20, C21, C22, C23 and 190 more |
+| BR-29 | A33, A39, A45, A47, A53, A59, E83, E84 |
 | BR-30 | C20, C21, C22, C23, C24, C25, C26, C27 and 72 more |
 | BR-31 | C22, C25, C30, C44, C58, C59, C68, C69 and 20 more |
 | BR-32 | C5, C11, C16, C19, C22, C58, C68, C75 and 34 more |
 | BR-33 | C34, C35, C38, C82, C83, C84, C96, C131 and 18 more |
 | BR-34 | C20, C21, C22, C23, C24, C25, C26, C27 and 72 more |
-| BR-35 | C31, C32, C33, C34, C35, C36, C37, C45 and 101 more |
+| BR-35 | C31, C32, C33, C34, C35, C36, C37, C45 and 103 more |
 | BR-36 | C32, C35, C47, C61, C62, C91, C94, C145 and 19 more |
 | BR-37 | C34, C35, C82, C83, C131, C162, C188, C189 and 10 more |
 | BR-38 | C31, C32, C33, C34, C35, C36, C37, C45 and 102 more |
 | BR-39 | C31, C32, C33, C34, C35, C36, C37, C45 and 103 more |
 | BR-40 | C31, C32, C33, C34, C35, C36, C37, C45 and 101 more |
-| BR-41 | B21, B22, B23, B24, B117, B118, B119, B120 and 66 more |
+| BR-41 | B21, B22, B23, B24, B117, B118, B119, B120 and 67 more |
 | BR-42 | D47, D48, D49, D50, D51, D52, D53, D54 and 28 more |
-| BR-43 | A3, A4, A5, A6, A11, A12, A13, A14 and 31 more |
+| BR-43 | A3, A4, A5, A6, A11, A12, A13, A14 and 32 more |
 | BR-44 | A5, A6, A13, A14, A21, A22, A29, A30 and 9 more |
 | BR-45 | E14 |
 | BR-46 | A1, A2, A7, A8, A9, A10, A15, A16 and 21 more |
@@ -943,16 +954,19 @@ Rules no factor above varies, one scenario each.
 | BR-77 | C31, C33, C37, C45, C46, C82, C83, C84 and 50 more |
 | BR-78 | C19, C34, C79, C115, C119, C127, C139, C170 and 12 more |
 | BR-79 | C75, C84, C142, C148, C178, C206, C261, C298 and 2 more |
-| BR-80 | E39, E65 |
+| BR-80 | E39, E65, E79 |
 | BR-81 | C84, C322, E46 |
 | BR-82 | E44 |
 | BR-83 | E45 |
-| BR-84 | C1, C2, C3, C4, C5, C6, C7, C8 and 453 more |
+| BR-84 | C1, C2, C3, C4, C5, C6, C7, C8 and 454 more |
 | BR-85 | C14, C15, C19, C23, C32, C34, C46, C51 and 66 more |
 | BR-86 | E51, E52 |
 | BR-87 | C14, C15, C19, C23, C32, C34, C46, C51 and 67 more |
-| BR-88 | C11, C34, C35, C38, C79, C80, C82, C83 and 24 more |
+| BR-88 | C11, C34, C35, C38, C79, C80, C82, C83 and 25 more |
 | BR-89 | C36, C37, C47, C72, C84, C94, C95, C132 and 20 more |
 | BR-90 | E57 |
 | BR-91 | E68 |
 | BR-92 | E71 |
+| BR-93 | E80 |
+| BR-94 | E81 |
+| BR-95 | E85 |
