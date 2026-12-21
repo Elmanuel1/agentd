@@ -136,10 +136,19 @@ fn the_text_so_far_is_the_continued_calls_the_log_ends_with() {
 #[test]
 fn a_compaction_inside_a_continued_reply_keeps_the_text_before_it() {
     let mut kept = Kept::new();
-    let (s1, compaction, s2) = (start(), start(), start());
+    let (s0, s1, compaction, s2) = (start(), start(), start(), start());
+    kept.insert(compaction.id.clone(), crate::turn::compact::checkpoint::attempt());
     let (e1, e2) = (continued(&s1, &mut kept), continued(&s2, &mut kept));
+    let failed = ev(SpanEvent::ModelRequestEnd {
+        model_request_start_id: compaction.id.clone(),
+        is_error: true,
+        model_usage: SpanModelUsage::default(),
+    });
     let events = [
         user("go"),
+        s0.clone(),
+        said("finished"),
+        end(&s0),
         s1,
         said("{\"result\": \"satis"),
         e1,
@@ -151,10 +160,18 @@ fn a_compaction_inside_a_continued_reply_keeps_the_text_before_it() {
         e2,
     ];
     let all: Vec<&Event> = events.iter().collect();
+    assert_eq!(continued_text(&all, &kept), "{\"result\": \"satisfied\"", "the compaction is passed over");
     assert_eq!(
-        continued_text(&all, &kept),
-        "{\"result\": \"satisfied\"",
-        "the compaction call wrote nothing"
+        continued_text(&all[..10], &kept),
+        "{\"result\": \"satis",
+        "the next call continues the reply"
     );
-    assert_eq!(continued_text(&all[..7], &kept), "{\"result\": \"satis", "the next call continues the reply");
+    let after_failed: Vec<&Event> = all[..8].iter().copied().chain([&failed]).collect();
+    assert_eq!(
+        continued_text(&after_failed, &kept),
+        "{\"result\": \"satis",
+        "a failed compaction keeps it too"
+    );
+    let after_finished: Vec<&Event> = all[..4].iter().copied().chain(all[7..10].iter().copied()).collect();
+    assert_eq!(continued_text(&after_finished, &kept), "", "a finished reply is not continued");
 }

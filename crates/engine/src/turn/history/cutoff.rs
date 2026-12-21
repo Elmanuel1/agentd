@@ -3,6 +3,7 @@
 use sessions::events::{AgentEvent, Event, EventPayload, SpanEvent, UserEvent};
 
 use super::{Kept, continued, texts};
+use crate::turn::compact::checkpoint::is_compaction;
 
 /// Whether `ev` starts a turn of its thread: an input from the client, a
 /// message from another thread, or a grader's feedback. Tool calls, their
@@ -39,20 +40,14 @@ pub fn continuations(events: &[&Event], kept: &Kept) -> u32 {
 /// The text so far of the reply the next call continues: the text of the
 /// continued calls `events` (one thread's, oldest first) ends with, in order
 /// and joined as written, since each goes on where the last stopped. Empty
-/// when the last call was not continued. A call between them that wrote
-/// nothing, such as a compaction, is passed over.
+/// when the last call was not continued. A compaction between them is
+/// passed over.
 pub fn continued_text(events: &[&Event], kept: &Kept) -> String {
     let mut chunks = Vec::new();
-    let mut back = events.iter().rev().peekable();
-    while let Some(ev) = back.next() {
+    for ev in events.iter().rev() {
         match &ev.payload {
+            _ if is_compaction(ev, kept) => {}
             EventPayload::Span(SpanEvent::ModelRequestEnd { .. }) if continued(kept, &ev.id) => {}
-            EventPayload::Span(SpanEvent::ModelRequestEnd { model_request_start_id, .. })
-                if back.peek().is_some_and(|s| s.id == *model_request_start_id) =>
-            {
-                back.next();
-            }
-            EventPayload::Agent(AgentEvent::ThreadContextCompacted {}) => {}
             EventPayload::Agent(AgentEvent::Message { content }) => chunks.push(texts(content)),
             EventPayload::Span(SpanEvent::ModelRequestStart {})
             | EventPayload::Agent(AgentEvent::Thinking { .. }) => {}
