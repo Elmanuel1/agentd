@@ -9,29 +9,31 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use futures::stream::BoxStream;
-use redis::aio::{ConnectionLike, ConnectionManager, ConnectionManagerConfig, MultiplexedConnection};
+use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use redis::cluster::{ClusterClientBuilder, ClusterConfig};
-use redis::cluster_async::ClusterConnection;
 use redis::{
-    AsyncConnectionConfig, Client, Cmd, Pipeline, ProtocolVersion, PushKind, RedisError, RedisFuture,
-    RedisResult, TlsCertificates, Value,
+    AsyncConnectionConfig, Client, ErrorKind, ProtocolVersion, PushKind, RedisError, RedisResult,
+    TlsCertificates,
 };
 
 mod cluster;
+mod conn;
 mod pubsub;
 use cluster::Cluster;
+pub(crate) use conn::{Conn, Shared, SharedConn};
 pub(crate) use pubsub::{Heard, Listener};
 
 /// How long a blocking read's connection waits for an answer: longer than any
 /// block (a change stream's 5 s), so only a hung Valkey times out, not a quiet stream.
 const READ_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// A standalone Valkey or a cluster.
+/// A standalone Valkey or a cluster; its clones share its one connection for short commands.
 #[derive(Clone)]
 pub struct Valkey {
     url: String,
     root_cert: Option<Vec<u8>>,
     node: Node,
+    shared: Shared,
 }
 
 #[derive(Clone)]
@@ -48,8 +50,9 @@ impl std::fmt::Debug for Valkey {
 }
 
 impl Valkey {
-    /// The Valkey at `url`, a cluster's configuration endpoint when `cluster`.
-    /// Nothing connects until first used, so a replica starts while Valkey is down.
+    /// The Valkey at `url`, a cluster's configuration endpoint when `cluster`. The shared
+    /// connection opens in the background and nothing waits on it, so a replica starts while
+    /// Valkey is down. Outside a Tokio runtime it is an error.
     pub fn open(url: &str, cluster: bool) -> Result<Self, RedisError> {
         Self::open_trusting(url, cluster, None)
     }
@@ -57,6 +60,9 @@ impl Valkey {
     /// [`Self::open`], a `rediss://` server's certificate chaining to the PEM
     /// file `ca` when one is given, else to the operating system's roots.
     pub fn open_trusting(url: &str, cluster: bool, ca: Option<&str>) -> Result<Self, RedisError> {
+        let runtime = tokio::runtime::Handle::try_current().map_err(|e| {
+            RedisError::from((ErrorKind::Client, "Valkey opens inside a Tokio runtime", e.to_string()))
+        })?;
         let root_cert = ca.map(std::fs::read).transpose()?;
         let node = match (cluster, &root_cert) {
             (true, _) => Node::Cluster(Arc::new(Cluster::new(cluster_builder(url, &root_cert).build()?))),
@@ -66,7 +72,15 @@ impl Valkey {
             }
             (false, None) => Node::Single(Box::new(Client::open(url)?)),
         };
-        Ok(Self { url: url.to_owned(), root_cert, node })
+        let shared = match &node {
+            Node::Single(client) => Shared::Single(ConnectionManager::new_lazy_with_config(
+                client.as_ref().clone(),
+                ConnectionManagerConfig::new(),
+            )?),
+            Node::Cluster(cluster) => Shared::Cluster(cluster.clone()),
+        };
+        drop(runtime.spawn(shared.clone().open()));
+        Ok(Self { url: url.to_owned(), root_cert, node, shared })
     }
 
     /// A connection of its own, for blocking reads.
@@ -83,15 +97,9 @@ impl Valkey {
         }
     }
 
-    /// A connection shared by short commands, which reconnects by itself.
-    pub(crate) fn shared(&self) -> Result<Shared, RedisError> {
-        Ok(match &self.node {
-            Node::Single(client) => Shared::Single(ConnectionManager::new_lazy_with_config(
-                client.as_ref().clone(),
-                ConnectionManagerConfig::new(),
-            )?),
-            Node::Cluster(cluster) => Shared::Cluster(cluster.clone()),
-        })
+    /// The connection short commands share, which reconnects by itself.
+    pub(crate) fn shared(&self) -> Shared {
+        self.shared.clone()
     }
 
     /// The payloads published on `channel`, until the subscription drops.
@@ -132,67 +140,3 @@ fn cluster_builder(url: &str, root_cert: &Option<Vec<u8>>) -> ClusterClientBuild
         None => builder,
     }
 }
-
-/// A connection the commands run on.
-pub(crate) enum Conn {
-    Single(MultiplexedConnection),
-    Cluster(ClusterConnection),
-}
-
-/// The connection short commands share.
-#[derive(Clone)]
-pub(crate) enum Shared {
-    Single(ConnectionManager),
-    Cluster(Arc<Cluster>),
-}
-
-impl Shared {
-    /// The connection, made in the background from the first use on.
-    pub(crate) async fn get(&self) -> RedisResult<SharedConn> {
-        match self {
-            Self::Single(manager) => Ok(SharedConn::Single(manager.clone())),
-            Self::Cluster(cluster) => cluster.shared().await.map(SharedConn::Cluster),
-        }
-    }
-}
-
-/// A clone of the shared connection.
-pub(crate) enum SharedConn {
-    Single(ConnectionManager),
-    Cluster(ClusterConnection),
-}
-
-macro_rules! delegate {
-    ($ty:ident, $a:ident, $b:ident) => {
-        impl ConnectionLike for $ty {
-            fn req_packed_command<'a>(&'a mut self, cmd: &'a Cmd) -> RedisFuture<'a, Value> {
-                match self {
-                    Self::$a(c) => c.req_packed_command(cmd),
-                    Self::$b(c) => c.req_packed_command(cmd),
-                }
-            }
-
-            fn req_packed_commands<'a>(
-                &'a mut self,
-                pipeline: &'a Pipeline,
-                offset: usize,
-                count: usize,
-            ) -> RedisFuture<'a, Vec<Value>> {
-                match self {
-                    Self::$a(c) => c.req_packed_commands(pipeline, offset, count),
-                    Self::$b(c) => c.req_packed_commands(pipeline, offset, count),
-                }
-            }
-
-            fn get_db(&self) -> i64 {
-                match self {
-                    Self::$a(c) => c.get_db(),
-                    Self::$b(c) => c.get_db(),
-                }
-            }
-        }
-    };
-}
-
-delegate!(Conn, Single, Cluster);
-delegate!(SharedConn, Single, Cluster);

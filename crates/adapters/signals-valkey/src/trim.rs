@@ -8,12 +8,14 @@
 use std::time::Duration;
 
 use redis::streams::{StreamInfoGroupsReply, StreamPendingReply, StreamTrimOptions, StreamTrimmingMode};
-use redis::{AsyncCommands, RedisResult};
+use redis::{AsyncCommands, ErrorKind, RedisError, RedisResult};
 
-use crate::valkey::{Conn, Valkey};
+use crate::valkey::{SharedConn, Valkey};
 
 /// How often a stream is trimmed.
 const EVERY: Duration = Duration::from_secs(60);
+/// The longest one scheduled trim may take.
+const LIMIT: Duration = Duration::from_secs(15);
 /// The heartbeat entries kept.
 const HEARTBEATS: usize = 100;
 /// How far back a stream no group reads is kept.
@@ -39,15 +41,26 @@ impl Keep {
 pub(crate) async fn every(valkey: Valkey, stream: String, keep: Keep) {
     loop {
         tokio::time::sleep(EVERY).await;
-        if let Err(e) = trim(&valkey, &stream, keep).await {
+        if let Err(e) = bounded(&valkey, &stream, keep, LIMIT).await {
             tracing::warn!(stream = %stream, error = %e, "changes: a stream trim failed; it runs again");
         }
     }
 }
 
-/// Trim `stream` once; the entries removed.
+/// [`trim`], given up after `limit`, so a node that does not answer stalls no later trim.
+pub(crate) async fn bounded(
+    valkey: &Valkey,
+    stream: &str,
+    keep: Keep,
+    limit: Duration,
+) -> RedisResult<usize> {
+    let trimmed = tokio::time::timeout(limit, trim(valkey, stream, keep)).await;
+    trimmed.map_err(|_| RedisError::from((ErrorKind::Io, "the stream trim timed out")))?
+}
+
+/// Trim `stream` once, on the shared connection; the entries removed.
 pub(crate) async fn trim(valkey: &Valkey, stream: &str, keep: Keep) -> RedisResult<usize> {
-    let mut conn = valkey.connection().await?;
+    let mut conn = valkey.shared().get().await?;
     let exists: bool = conn.exists(stream).await?;
     let options = match (exists, keep) {
         (false, _) => return Ok(0),
@@ -67,7 +80,7 @@ pub(crate) async fn trim(valkey: &Valkey, stream: &str, keep: Keep) -> RedisResu
 }
 
 /// The oldest entry some group of `stream` still needs; `None` when no group reads it.
-async fn needed(conn: &mut Conn, stream: &str) -> RedisResult<Option<(u64, u64)>> {
+async fn needed(conn: &mut SharedConn, stream: &str) -> RedisResult<Option<(u64, u64)>> {
     let info: StreamInfoGroupsReply = conn.xinfo_groups(stream).await?;
     let mut oldest = None;
     for group in info.groups {

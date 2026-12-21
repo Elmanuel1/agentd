@@ -22,10 +22,11 @@ mod mcp;
 
 pub use mcp::mcp;
 
-/// Start the loop workers `config` sets, over `stores`.
+/// Start the loop workers `config` sets, over `stores`, their budget on `valkey`.
 pub async fn spawn(
     config: &Config,
     stores: &Stores,
+    valkey: &Valkey,
     signals: Arc<dyn Signals>,
     system: &SystemKeys,
 ) -> Result<tokio::task::JoinHandle<()>, BootError> {
@@ -37,16 +38,7 @@ pub async fn spawn(
     };
     let client = ModelRouter::from_config(&providers).map_err(BootError::Loop)?;
     let budget: Arc<dyn ModelBudget> = match c.rpm.or(c.itpm) {
-        Some(_) => {
-            let streams = &config.streams;
-            let valkey = Valkey::open_trusting(
-                &streams.valkey_url,
-                streams.valkey_cluster,
-                streams.valkey_ca.as_deref(),
-            );
-            let budget = valkey.and_then(|v| ValkeyBudget::connect(&v, c.rpm, c.itpm));
-            Arc::new(budget.map_err(|e| BootError::Loop(e.to_string()))?)
-        }
+        Some(_) => Arc::new(ValkeyBudget::connect(valkey, c.rpm, c.itpm)),
         None => Arc::new(Unlimited),
     };
     let models = Models {
