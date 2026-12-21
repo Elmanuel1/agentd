@@ -2,9 +2,9 @@
 
 agentd's loop calls any chat model Amazon Bedrock serves when an agent names it as `bedrock/<Bedrock id>`. Anthropic
 models go to Bedrock's InvokeModel API with agentd's Anthropic request body; every other vendor's model goes to
-Bedrock's Converse API. Requests are signed with SigV4 from the AWS default credential chain, so static keys, IRSA
-and EKS Pod Identity all work without code per option. Limits and prices come from LiteLLM's public
-model list, which is also the price list for the Anthropic API ([ADR 0001](adr/0001-bedrock-provider.md)). Each row
+Bedrock's Converse API. Requests go through AWS's `aws-sdk-bedrockruntime` crate with credentials from the AWS
+default chain, so static keys, IRSA and EKS Pod Identity all work without code per option. Limits and prices come
+from LiteLLM's public model list, which is also the price list for the Anthropic API ([ADR 0001](adr/0001-bedrock-provider.md)). Each row
 names who decided and when.
 
 ## Routing
@@ -33,11 +33,11 @@ names who decided and when.
 | # | Decision | Source |
 |---|---|---|
 | D9 | Credentials come from `aws_common::sdk_config`, the AWS default chain: environment keys, shared profile, web identity (IRSA), container credentials (EKS Pod Identity, ECS), IMDSv2. `AGENTD_BEDROCK_ROLE_ARN`, when set, is assumed on top. No per-option code. | User asked for all three (2026-12-20, "option of irsa/pod identity or aws creds"); the chain covers them (dependencies C1 to C5). |
-| D10 | Each request is signed with SigV4 for service `bedrock` in headers, by a new `aws_common` function beside the existing presign. Bedrock API keys (bearer tokens) are not supported. | Design, 2026-12-20: least privilege; AWS ranks bearer tokens last (dependencies C6, A11). |
+| D10 | Requests go through AWS's `aws-sdk-bedrockruntime` crate (`invoke_model`, `converse`), which signs them with SigV4 using the credentials `aws_common::sdk_config` resolves, as agentd's S3, KMS, SSM and Secrets Manager clients do. The SDK's own retries are off (`RetryConfig::disabled()`): agentd's retry layer retries model calls (D23). Bedrock API keys (bearer tokens) are not supported. | User, 2026-12-20: "yes switch to aws-sdk-bedrockruntime"; least privilege, AWS ranks bearer tokens last (dependencies C6, A11, S1, S5) |
 | D11 | Region: `AGENTD_BEDROCK_REGION` (D4). The id's own profile prefix (`us.`, `eu.`, `global.`) picks where Bedrock routes it. | Design, 2026-12-20 (dependencies A5) |
-| D12 | `AGENTD_BEDROCK_ENDPOINT` overrides the base URL (a VPC endpoint DNS name or a gateway), checked by `aws_common::endpoint_problem` and, for Bedrock, also refused when it is `http://` to anything but a loopback address or `localhost`: requests carry prompts, signatures and session tokens, so a single-label host on plain HTTP is not accepted. A bad value refuses to start. | Design, 2026-12-20: the pattern of `AGENTD_SECRETS_ENDPOINT` (dependencies C9), narrowed by security T1 (TLS for credentials in transit); CodeRabbit review on PR 138 |
-| D13 | The id goes into the path percent-encoded, keeping `:`, as Anthropic's SDK encodes it. | Design, 2026-12-20 (dependencies A7) |
-| D14 | The Bedrock client keeps TCP keepalive on with a 60-second idle time, below the 350-second idle limit of NAT gateways and VPC endpoints, so a long unstreamed call is not dropped; the Linux default of 7,200 seconds would be too late. | Design, 2026-12-20 (dependencies A19) |
+| D12 | `AGENTD_BEDROCK_ENDPOINT` overrides the base URL (a VPC endpoint DNS name or a gateway) through the SDK's `endpoint_url`, checked by `aws_common::endpoint_problem` and, for Bedrock, also refused when it is `http://` to anything but a loopback address or `localhost`: requests carry prompts, signatures and session tokens, so a single-label host on plain HTTP is not accepted. A bad value refuses to start. | Design, 2026-12-20: the pattern of `AGENTD_SECRETS_ENDPOINT` (dependencies C9), narrowed by security T1 (TLS for credentials in transit); CodeRabbit review on PR 138 |
+| D13 | The SDK places and encodes the model id in the path. | Design, 2026-12-20 (dependencies S2) |
+| D14 | The SDK sends through an HTTP client agentd gives it (`http_client(...)`): an implementation of the SDK's `HttpClient` trait over `reqwest` with TCP keepalive at a 60-second idle time and the loop's 600-second deadline, so a long unstreamed call is not dropped at the 350-second idle limit of NAT gateways and VPC endpoints. The SDK's own HTTP client has no TCP keepalive setting, and the Linux default of 7,200 seconds is too late. The SDK's own timeouts are off, so the deadline is set once. | User, 2026-12-20: "yes use the reqwest client with keepalive"; dependencies A19, S7 |
 
 ## Limits and prices
 
@@ -56,14 +56,14 @@ names who decided and when.
 | # | Decision | Source |
 |---|---|---|
 | D20 | InvokeModel body: the Anthropic provider's (`anthropic::body`) built for the id's Anthropic part (`claude-opus-4-5-20251101-v1:0`, so the thinking rule still matches), without `model` and `metadata`, with `anthropic_version: "bedrock-2023-05-31"` and, when the call compacts or carries a compaction block, `anthropic_beta: ["compact-2026-09-04"]`. | Design, 2026-12-20 (dependencies A1 to A4). `metadata` is not in Bedrock's request schema. |
-| D21 | Converse body: `system` as one text block; messages as `text`, `toolUse` and `toolResult` blocks (`status: "error"` for a failed tool); tools as `toolConfig.tools[].toolSpec` with `inputSchema.json`; `inferenceConfig.maxTokens` always set. No cache points and no effort: neither is common across vendors. A compaction is the handoff prompt, as for OpenAI-compatible models. | Design, 2026-12-20, as the OpenAI-compatible body maps the same blocks (`engine/src/model/openai.rs:31`; dependencies F8 to F10) |
+| D21 | Converse body, built with the SDK's typed builders (`Message`, `ContentBlock`, `ToolConfiguration`, `InferenceConfiguration`); a tool's JSON schema is converted to the SDK's `Document` by agentd, since the SDK has no conversion from `serde_json` (dependencies S3, S4): `system` as one text block; messages as `text`, `toolUse` and `toolResult` blocks (`status: "error"` for a failed tool); tools as `toolConfig.tools[].toolSpec` with `inputSchema.json`; `inferenceConfig.maxTokens` always set. No cache points and no effort: neither is common across vendors. A compaction is the handoff prompt, as for OpenAI-compatible models. | Design, 2026-12-20, as the OpenAI-compatible body maps the same blocks (`engine/src/model/openai.rs:31`; dependencies F8 to F10) |
 | D22 | Converse reply: `text` and `toolUse` blocks become content; `reasoningContent` text becomes the reply's reasoning, as the OpenAI-compatible client reads `reasoning`; `stopReason` `end_turn`, `tool_use` and `max_tokens` map to their stop kinds and any other ends the turn; usage reads `inputTokens`, `outputTokens`, `cacheReadInputTokens` and `cacheWriteInputTokens`. | Design, 2026-12-20 (dependencies F11, F12) |
 
 ## Errors, budget, metrics
 
 | # | Decision | Source |
 |---|---|---|
-| D23 | Bedrock statuses map through `ModelError::from_status` unchanged: 408, 409, 429 and 5xx retry with backoff (honouring `retry-after`); 400, 403, 404 and 424 fail at once. A credential lookup failure is retryable. Both APIs share one error set. | Design, 2026-12-20 (dependencies A15, A16, F13) |
+| D23 | A Bedrock error maps through `ModelError::from_status` on the HTTP status of the SDK's raw response: 408, 409, 429 and 5xx retry with backoff (honouring `retry-after`); 400, 403, 404 and 424 fail at once. An SDK error with no response (dispatch failure, timeout) and a credential lookup failure are retryable. Both APIs share one error set. | Design, 2026-12-20 (dependencies A15, A16, F13, S9) |
 | D24 | The provider's name is `bedrock` in the account-wide budget (`AGENTD_MODEL_RPM`, `AGENTD_MODEL_ITPM`) and the `provider` metric label, given by its route's `name()` (D29). Whether a thread compacts with the provider compaction or the handoff prompt is the route's `compaction(id)`: an Anthropic API id, and a Bedrock Anthropic id mapped to its Anthropic name (drop the profile prefix, `anthropic.` and the `-v<N>[:<M>]` suffix), use the provider compaction when that name's `anthropic` entry in LiteLLM's list has `supports_anthropic_compaction`, and the handoff prompt otherwise; every other model uses the handoff prompt. Before the list is read, Anthropic models use the provider compaction, as today. `engine/src/worker/compact.rs:114` asks the route instead of comparing providers. | Design, 2026-12-20 (dependencies A3b, A17, A18, E12); CodeRabbit review on PR 138; User, 2026-12-20: "remove any managed list" (no built-in list of models without compaction) |
 
 ## Code shape

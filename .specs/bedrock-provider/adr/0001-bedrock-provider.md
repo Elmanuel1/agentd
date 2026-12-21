@@ -3,7 +3,7 @@
 Status: Accepted
 Date: 2026-12-20
 Deciders: the user (Elmanuel1)
-Scope: agentd's model router, a new `model-bedrock` adapter crate, `aws-common` SigV4 signing, the list-price parser
+Scope: agentd's model router, a new `model-bedrock` adapter crate on `aws-sdk-bedrockruntime`, the list-price parser
 and `AGENTD_MODEL_PRICES_URL`'s default; the wire does not change
 
 ## Context
@@ -25,8 +25,9 @@ served with tool calls through Converse, and only some through Chat Completions 
    `AGENTD_BEDROCK_REGION` is set.
 2. Ids whose model is Anthropic's go to InvokeModel with agentd's existing Anthropic body; every other id goes to
    Converse with a new body mapping.
-3. Requests are signed with SigV4 for `bedrock` with credentials from `aws_common::sdk_config`, the AWS default
-   chain, so static keys, IRSA and EKS Pod Identity need no code per option. An optional role is assumed on top.
+3. Requests go through AWS's `aws-sdk-bedrockruntime` crate, as agentd's other AWS clients do, with credentials from
+   `aws_common::sdk_config` (the AWS default chain: static keys, IRSA, EKS Pod Identity, an optional assumed role). It
+   sends through a `reqwest` client agentd gives it, which keeps TCP keepalive on.
 4. Limits and per-token prices come from LiteLLM's public model list, read at start and once a day, keyed by the
    exact Bedrock id. The same list is the Anthropic API's price list, so agentd reads one list;
    Anthropic and OpenRouter limits are read from their own APIs.
@@ -46,8 +47,8 @@ served with tool calls through Converse, and only some through Chat Completions 
   compaction depends on it.
 - **bedrock-mantle's OpenAI-compatible API, reusing the OpenRouter client:** rejected; no cross-region profiles
   (F2), Anthropic models only through Messages there, and AWS calls it a compatibility option.
-- **`aws-sdk-bedrockruntime`:** typed Converse, but a large generated crate and its own document type for tool
-  input. The request is one signed POST of JSON; `aws-sigv4` is already locked.
+- **Hand-signed `reqwest` requests with `aws-sigv4`:** no new crate, but agentd would own signing, endpoints and
+  Converse's wire format, where its other AWS clients use the SDK. Rejected by the user.
 - **Limits from operator config or a built-in table:** exact but manual or stale, and no prices, so budgets would
   refuse every Bedrock model. The user chose the LiteLLM list.
 - **Bedrock API keys:** AWS ranks long-term bearer keys last; least privilege keeps role credentials only.

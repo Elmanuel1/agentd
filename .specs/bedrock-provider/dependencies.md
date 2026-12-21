@@ -110,6 +110,20 @@ https://docs.aws.amazon.com/bedrock/latest/userguide/tool-use-client-side.html.
 | F13 | Converse's errors are InvokeModel's: 400, 403, 404, 408, 424, 429, 500, 503. | VERIFIED | AWS-CVAPI; AWS-IM |
 | F14 | One IAM action, `bedrock:InvokeModel`, allows both InvokeModel and Converse. | VERIFIED | https://docs.aws.amazon.com/bedrock/latest/userguide/inference-prereq.html |
 
+
+## S. AWS SDK for Rust, Bedrock runtime
+
+| # | Fact | Status | Source |
+|---|---|---|---|
+| S1 | `aws-sdk-bedrockruntime` is at 1.161.0. | VERIFIED | https://docs.rs/aws-sdk-bedrockruntime/latest/aws_sdk_bedrockruntime/ |
+| S2 | `invoke_model()` takes `model_id`, `body(Blob)`, `content_type` and `accept`; the body is JSON ("You must provide the body in JSON format"); the output's `body()` is the reply. | VERIFIED | https://docs.rs/aws-sdk-bedrockruntime/latest/aws_sdk_bedrockruntime/operation/invoke_model/builders/struct.InvokeModelFluentBuilder.html |
+| S3 | `converse()` takes `model_id`, `messages`, `system`, `inference_config`, `tool_config`; `ToolInputSchema::Json(Document)`; the output has `output` (`ConverseOutput::Message`), `stop_reason` and `usage` (`TokenUsage`: `input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_write_input_tokens`). | VERIFIED | https://docs.rs/aws-sdk-bedrockruntime/latest/aws_sdk_bedrockruntime/operation/converse/builders/struct.ConverseFluentBuilder.html; `.../types/struct.TokenUsage.html` |
+| S4 | `aws_smithy_types::Document` has no conversion from or to `serde_json::Value`; its `From` impls cover strings, numbers, bools, vectors and maps. | VERIFIED | https://docs.rs/aws-smithy-types/1.10.0/aws_smithy_types/document/enum.Document.html |
+| S5 | `RetryConfig::disabled()` "has retries disabled"; by default an operation retries a retryable failure twice. | VERIFIED | https://docs.rs/aws-smithy-types/1.10.0/aws_smithy_types/config/retry/struct.RetryConfig.html; the InvokeModel builder page |
+| S6 | `TimeoutConfig` sets `connect_timeout`, `read_timeout`, `operation_timeout` and `operation_attempt_timeout`, and `TimeoutConfig::disabled()` turns them off. | VERIFIED | https://docs.rs/aws-smithy-types/1.10.0/aws_smithy_types/config/timeout/struct.TimeoutConfig.html |
+| S7 | The SDK's HTTP client builder has no TCP keepalive setting (only `pool_idle_timeout` for pooled connections); the Bedrock config takes any client through `http_client(impl HttpClient)`. | VERIFIED | https://docs.rs/aws-smithy-http-client/latest/aws_smithy_http_client/struct.Builder.html; https://docs.rs/aws-sdk-bedrockruntime/latest/aws_sdk_bedrockruntime/config/struct.Builder.html |
+| S8 | The Bedrock config takes `endpoint_url`. | VERIFIED | https://docs.rs/aws-sdk-bedrockruntime/latest/aws_sdk_bedrockruntime/config/struct.Builder.html |
+| S9 | `SdkError::raw_response()` returns the raw response when there is one, and its `status()` is the HTTP status; `InvokeModelError` and `ConverseError` name `ThrottlingException`, `ModelTimeoutException`, `ServiceUnavailableException`, `ValidationException`, `AccessDeniedException` and others. | VERIFIED | https://docs.rs/aws-smithy-runtime-api/latest/aws_smithy_runtime_api/client/result/enum.SdkError.html; `.../operation/invoke_model/enum.InvokeModelError.html` |
 ## R. Our own code (reuse audit)
 
 | # | Fact | Status | Evidence |

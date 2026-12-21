@@ -54,20 +54,21 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 |---|---|
 | BR-7 | When a call names an Anthropic model, the Bedrock client shall call InvokeModel (`POST /model/{id}/invoke`). |
 | BR-8 | When a call names any other Bedrock id, the Bedrock client shall call Converse (`POST /model/{id}/converse`). |
-| BR-9 | The Bedrock client shall put the Bedrock id in the path percent-encoded, keeping `:`. |
+| BR-9 | The Bedrock client shall pass the Bedrock id to the SDK as `model_id`, unchanged. |
 
 ## Credentials and connection (D9 to D12, D14)
 
 | ID | Requirement |
 |---|---|
-| BR-10 | The Bedrock client shall sign each request with SigV4 for service `bedrock` in its headers, with credentials from the default chain. |
+| BR-10 | The Bedrock client shall send each request through `aws-sdk-bedrockruntime`, signed with credentials from the default chain. |
 | BR-11 | While `AGENTD_BEDROCK_ROLE_ARN` is set, the Bedrock client shall sign as that role, assumed with the default chain's credentials. |
 | BR-12 | The Bedrock client shall call the region `AGENTD_BEDROCK_REGION` names. |
 | BR-13 | While `AGENTD_BEDROCK_ENDPOINT` is set, the Bedrock client shall call that base URL instead of `https://bedrock-runtime.<region>.amazonaws.com`. |
 | BR-14 | If `AGENTD_BEDROCK_ENDPOINT` fails `aws_common::endpoint_problem`, or is `http://` to a host other than a loopback address or `localhost`, then agentd shall refuse to start with an error that names the variable and the problem. |
 | BR-15 | If the default chain yields no credentials for a call, then the Bedrock client shall return a retryable model error. |
-| BR-16 | The Bedrock client shall keep TCP keepalive on its connections with an idle time of 60 seconds. |
+| BR-16 | The Bedrock client shall send through a `reqwest` HTTP client that keeps TCP keepalive on with an idle time of 60 seconds. |
 | BR-17 | The Bedrock client shall allow each call the loop's 600-second deadline. |
+| BR-52 | The Bedrock client shall leave the SDK's own retries and timeouts off. |
 
 ## Model list, limits, cost (D15 to D19)
 
@@ -112,7 +113,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 
 | ID | Requirement |
 |---|---|
-| BR-41 | If Bedrock answers 408, 409, 429 or a 5xx status, then the Bedrock client shall return a retryable model error, honouring a `retry-after` header when present. |
+| BR-41 | If Bedrock answers 408, 409, 429 or a 5xx status, or the SDK returns an error with no response, then the Bedrock client shall return a retryable model error, honouring a `retry-after` header when present. |
 | BR-42 | If Bedrock answers any other non-2xx status, then the Bedrock client shall return a fatal model error that carries the status and Bedrock's message. |
 
 ## Deployment (D25 to D27)
