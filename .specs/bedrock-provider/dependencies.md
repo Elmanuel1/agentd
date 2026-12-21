@@ -168,6 +168,19 @@ returns (D22, D23). Read 2026-12-20.
 | T26 | A 2xx that does not parse | 2xx | `ResponseError` | fatal | no | same |
 | T27 | Bad input before sending | none | `ConstructionFailure` | fatal | no | same |
 
+## O. OpenTelemetry GenAI conventions
+
+Read 2026-12-20. The opentelemetry.io GenAI pages now say the conventions moved to the
+`open-telemetry/semantic-conventions-genai` repository; status Development.
+
+| # | Fact | Status | Source |
+|---|---|---|---|
+| O1 | A model call is a `gen_ai.client.inference` span, kind `CLIENT`, named `{gen_ai.operation.name} {gen_ai.request.model}`; a chat call's operation is `chat`. | VERIFIED | https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/client-inference.md |
+| O2 | `gen_ai.provider.name` is required: `aws.bedrock` for Bedrock, `anthropic` for Anthropic. | VERIFIED | https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/aws/README.md; https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/anthropic/README.md |
+| O3 | For Anthropic, `gen_ai.usage.input_tokens` is input plus cache read plus cache creation tokens; `error.type` is set when the call failed. | VERIFIED | https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/anthropic/README.md |
+| O4 | `gen_ai.client.inference.duration` is a histogram in seconds with buckets 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60; token usage is the counters `gen_ai.client.inference.usage.input_tokens` and `.output_tokens` with `gen_ai.token.modality`. | VERIFIED | https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/registry/metrics/gen_ai.client.inference.duration.md; `.../gen_ai.client.inference.usage.input_tokens.md` |
+| O5 | Instrumentations should not capture message content by default (`NO_CONTENT`); content attributes are opt-in. | VERIFIED | https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/client-inference.md |
+
 ## R. Our own code (reuse audit)
 
 | # | Fact | Status | Evidence |

@@ -139,9 +139,19 @@ Each line is one structured event with the fields named; no field holds content.
 | BR-64 | When a model list read succeeds, agentd shall log one INFO line with the URL host, the byte count and the number of `anthropic` and `bedrock` entries held; when one fails, the WARN line of BR-21 shall also name the failure kind and the time of the next read. |
 | BR-65 | When a thread compacts, the loop shall log one INFO line with the session and thread ids, the model id, the Anthropic name looked up (Anthropic models), the `supports_anthropic_compaction` value or `list not read`, the mode (`provider` or `handoff`) and the reason (`estimate` or `context_full`). |
 | BR-66 | When a reply stops with `model_context_window_exceeded`, the loop shall log one INFO line with the session and thread ids, the model id and the API, and BR-60's failure shall log at WARN. |
-| BR-67 | When a Bedrock call fails, the Bedrock client shall log one line with the model id, the API, the error code or SDK error kind, the HTTP status, the `x-amzn-requestid`, Bedrock's error message (at most 1,024 characters, control characters escaped), the class (`retryable` or `fatal`) and the `retry-after` used: WARN when retryable, ERROR for `AccessDeniedException`, INFO for any other fatal error. |
+| BR-67 | When a Bedrock call fails, the Bedrock client shall log one line with the model id, the API, the error code or SDK error kind, the HTTP status, the `x-amzn-requestid`, Bedrock's error message whole, as a structured field, the class (`retryable` or `fatal`) and the `retry-after` used: WARN when retryable, ERROR for `AccessDeniedException`, INFO for any other fatal error. |
 | BR-68 | For each Bedrock call, the Bedrock client shall log at DEBUG the route, the API, the model id and the count of blocks of each kind sent and left out. |
 | BR-69 | No log line, trace attribute or `Debug` output of the Bedrock client, the model list or compaction shall hold a prompt, message, system prompt, tool input or output, a credential, session token or signature. |
+
+## Traces and metrics (D37)
+
+| ID | Requirement |
+|---|---|
+| BR-71 | The loop shall trace each model call as a `CLIENT` span named `chat {model}` with `gen_ai.operation.name`, `gen_ai.provider.name` (`anthropic`, `aws.bedrock` or `openrouter`), `gen_ai.request.model`, `gen_ai.response.finish_reasons`, `gen_ai.usage.input_tokens` with cache tokens included, `gen_ai.usage.output_tokens`, and `error.type` when the call failed. |
+| BR-72 | The loop shall record each model call in the histogram `gen_ai.client.inference.duration` (seconds, buckets 0.01 to 60 as the GenAI conventions give) and its tokens in the counters `gen_ai.client.inference.usage.input_tokens` and `gen_ai.client.inference.usage.output_tokens`, with `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.token.modality=text`, and `error.type` when it failed. |
+| BR-73 | The loop shall count each compaction in `agentd.loop.compactions` with its `mode` (`provider` or `handoff`) and `reason` (`estimate` or `context_full`) as well as its outcome. |
+| BR-74 | agentd shall export `agentd.model.list_age`, the seconds since the last successful read, and count each read in `agentd.model.list_reads`, both by list (`litellm`, `openrouter`), the counter also by outcome. |
+| BR-75 | No span, span event or metric attribute shall hold prompt, message, system prompt, tool or reply content. |
 
 ## Deployment (D25 to D27)
 
