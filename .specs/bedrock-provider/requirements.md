@@ -39,12 +39,14 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 
 | ID | Requirement |
 |---|---|
-| BR-43 | When an agent or session names a model id, agentd shall accept it only if it is an id without `/` that LiteLLM's list has as an `anthropic` chat entry while `AGENTD_ANTHROPIC_API_KEY` is set, an `openrouter/` id whose rest is in the OpenAI-compatible provider's `/models` list while `AGENTD_OPENROUTER_API_KEY` is set, or a `bedrock/` id whose Bedrock id is a `bedrock*` chat entry in LiteLLM's list while `AGENTD_BEDROCK_REGION` is set. |
+| BR-43 | When an agent or session names a model id, agentd shall accept it only if it is an id without `/` that LiteLLM's list has as an `anthropic` chat entry, an `openrouter/` id whose rest is in the OpenAI-compatible provider's `/models` list, or a `bedrock/` id whose Bedrock id is a `bedrock*` chat entry in LiteLLM's list. |
 | BR-44 | If a named model id is not accepted, then agentd shall answer 400 with `` `model.id`: model "<id>": model is not supported ``. |
-| BR-45 | While `AGENTD_OPENROUTER_API_KEY` is set, every replica shall read the OpenAI-compatible provider's `/models` list at start and once a day, keeping the last list read when a read fails. |
+| BR-45 | Every replica shall read the OpenAI-compatible provider's `/models` list at `AGENTD_MODEL_BASE_URL` at start and once a day, keeping the last list read when a read fails. |
 | BR-46 | While a provider's list has not yet been read, or while `AGENTD_MODEL_PRICES_URL` is empty, agentd shall accept that provider's ids. |
 | BR-48 | If a named model id has a `/` and starts with neither `bedrock/` nor `openrouter/`, then agentd shall refuse it as not supported. |
 | BR-49 | agentd shall start with any combination of `AGENTD_ANTHROPIC_API_KEY`, `AGENTD_OPENROUTER_API_KEY` and `AGENTD_BEDROCK_REGION` set, none included. |
+| BR-50 | If a step names a model whose route's setting is unset on that replica, then the loop shall fail the step with a fatal model error naming the provider and the model. |
+| BR-51 | The model catalog shall read no provider key, AWS credential or provider setting. |
 
 ## Which API (D6 to D8, D13)
 
