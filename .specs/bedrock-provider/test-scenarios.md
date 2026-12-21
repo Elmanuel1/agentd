@@ -45,16 +45,16 @@ Strength: 4-way over id, route on loop, its list, session. 60 scenarios cover al
 | A20 | `openrouter/openai/gpt-6-luna` | on | has the id | unbudgeted | step calls OpenRouter with `openai/gpt-6-luna` | BR-3, BR-24, BR-43 |
 | A21 | `openrouter/openai/gpt-6-luna` | on | lacks the id | budgeted | agent refused: 400 `model is not supported` | BR-43, BR-44 |
 | A22 | `openrouter/openai/gpt-6-luna` | on | lacks the id | unbudgeted | agent refused: 400 `model is not supported` | BR-43, BR-44 |
-| A23 | `openrouter/openai/gpt-6-luna` | on | URL empty | budgeted | OpenRouter's own list is read and holds the id (E54 covers one that lacks it); step calls OpenRouter with `openai/gpt-6-luna` | BR-3, BR-24, BR-43, BR-46 |
-| A24 | `openrouter/openai/gpt-6-luna` | on | URL empty | unbudgeted | OpenRouter's own list is read and holds the id (E54 covers one that lacks it); step calls OpenRouter with `openai/gpt-6-luna` | BR-3, BR-24, BR-43, BR-46 |
+| A23 | `openrouter/openai/gpt-6-luna` | on | URL empty | budgeted | OpenRouter's own list is read and holds the id (the E check with OpenRouter's list lacking the id covers the other case); step calls OpenRouter with `openai/gpt-6-luna` | BR-3, BR-24, BR-43, BR-46 |
+| A24 | `openrouter/openai/gpt-6-luna` | on | URL empty | unbudgeted | OpenRouter's own list is read and holds the id (the E check with OpenRouter's list lacking the id covers the other case); step calls OpenRouter with `openai/gpt-6-luna` | BR-3, BR-24, BR-43, BR-46 |
 | A25 | `openrouter/openai/gpt-6-luna` | off | not read yet | budgeted | step fails: fatal model error naming the provider and the model | BR-46, BR-49, BR-50 |
 | A26 | `openrouter/openai/gpt-6-luna` | off | not read yet | unbudgeted | step fails: fatal model error naming the provider and the model | BR-46, BR-49, BR-50 |
 | A27 | `openrouter/openai/gpt-6-luna` | off | has the id | budgeted | step fails: fatal model error naming the provider and the model | BR-43, BR-49, BR-50 |
 | A28 | `openrouter/openai/gpt-6-luna` | off | has the id | unbudgeted | step fails: fatal model error naming the provider and the model | BR-43, BR-49, BR-50 |
 | A29 | `openrouter/openai/gpt-6-luna` | off | lacks the id | budgeted | agent refused: 400 `model is not supported` | BR-43, BR-44 |
 | A30 | `openrouter/openai/gpt-6-luna` | off | lacks the id | unbudgeted | agent refused: 400 `model is not supported` | BR-43, BR-44 |
-| A31 | `openrouter/openai/gpt-6-luna` | off | URL empty | budgeted | step fails: fatal model error naming the provider and the model | BR-43, BR-46, BR-49, BR-50 |
-| A32 | `openrouter/openai/gpt-6-luna` | off | URL empty | unbudgeted | step fails: fatal model error naming the provider and the model | BR-43, BR-46, BR-49, BR-50 |
+| A31 | `openrouter/openai/gpt-6-luna` | off | URL empty | budgeted | OpenRouter's own list is read and holds the id (the E check with OpenRouter's list lacking the id covers the other case); step fails: fatal model error naming the provider and the model | BR-43, BR-46, BR-49, BR-50 |
+| A32 | `openrouter/openai/gpt-6-luna` | off | URL empty | unbudgeted | OpenRouter's own list is read and holds the id (the E check with OpenRouter's list lacking the id covers the other case); step fails: fatal model error naming the provider and the model | BR-43, BR-46, BR-49, BR-50 |
 | A33 | `bedrock/global.anthropic.claude-opus-5-5` | on | not read yet | budgeted | agent accepted; budgeted session refused as unpriced | BR-29, BR-46 |
 | A34 | `bedrock/global.anthropic.claude-opus-5-5` | on | not read yet | unbudgeted | step's limits request: retryable model error; Bedrock not called; after the step's retries the turn ends `retries_exhausted` | BR-27, BR-46 |
 | A35 | `bedrock/global.anthropic.claude-opus-5-5` | on | has the id | budgeted | step calls Bedrock InvokeModel with model id `global.anthropic.claude-opus-5-5`, limits and cost from the list, counted as `provider=bedrock` | BR-1, BR-6, BR-7, BR-9, BR-25, BR-28, BR-43 |
