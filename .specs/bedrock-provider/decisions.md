@@ -12,6 +12,7 @@ names who decided and when.
 | # | Decision | Source |
 |---|---|---|
 | D1 | A model id that starts with `bedrock/` goes to Bedrock; the rest after the prefix is the Bedrock model id or inference profile id, unchanged (`bedrock/global.anthropic.claude-opus-5-5`, `bedrock/us.meta.llama4-maverick-17b-instruct-v1:0`). An id that starts with `openrouter/` goes to the OpenAI-compatible provider with the rest unchanged (`openrouter/openai/gpt-6-luna` is sent as `openai/gpt-6-luna`). An id with no provider prefix goes to the Anthropic API, as live names Anthropic models (`claude-opus-5-5`). Any other prefix is no provider's, so the catalog refuses it. Routing never guesses from a bare `/`. | User, 2026-12-20: "This is flaky. Didn't we agree to do openrouter/"; User, 2026-12-20: picked "Per-model prefix" over a deployment-wide switch. Id form as LiteLLM's `bedrock/<model-id>` (dependencies E1). |
+| D1a | OpenAI, Google, xAI and other vendors' models are reached through OpenRouter (`openrouter/openai/gpt-6-luna`); agentd has no direct route to their own APIs. | User, 2026-12-20: "OpenAI route should go through openrouter" |
 | D2 | agentd keeps no model list: `AGENTD_MODELS` and the built-in Anthropic ids (`ModelCatalog::default_catalog`) are removed. The catalog accepts an id without `/` that LiteLLM's list has as an `anthropic` chat entry; an `openrouter/` id whose rest is in the OpenAI-compatible provider's `/models` list (at `AGENTD_MODEL_BASE_URL`) while `AGENTD_OPENROUTER_API_KEY` is set; and a `bedrock/` id whose Bedrock id is a `bedrock*` chat entry in LiteLLM's list while Bedrock is on (D4). Any other id gets live's `model is not supported` error. | User, 2026-12-20: "We don't need that list. The source of truth is the openrouter list and the litellm list"; User, 2026-12-20: "use the litellm as the authoritative list for it and remove any managed list". |
 | D3 | Bedrock serves every vendor's chat models, not only Anthropic's. | User, 2026-12-20: "what of other models too not anthropic". |
 | D4 | The Bedrock provider is on when `AGENTD_BEDROCK_REGION` is set; no other switch. While it is unset, agentd builds no Bedrock client and the catalog refuses every `bedrock/` id. | Design, 2026-12-20: one setting; Bedrock model access is granted per region, so the operator names it. |
@@ -84,4 +85,5 @@ names who decided and when.
 
 - Bedrock API keys, bedrock-mantle, Chat Completions and Responses on Bedrock, and Claude Platform on AWS.
 - Application inference profile ARNs as ids: the list has no entry for them.
+- Direct routes to OpenAI's, Google's and other vendors' own APIs: their models go through OpenRouter (D1a).
 - Streaming, and embedding, image, video and speech models.

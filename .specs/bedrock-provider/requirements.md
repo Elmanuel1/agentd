@@ -122,4 +122,5 @@ documentation, listed under the code PR's `## Docs to reconcile`.
 
 - Bedrock API keys, bedrock-mantle, Chat Completions and Responses on Bedrock, and Claude Platform on AWS.
 - Application inference profile ARNs as ids.
+- Direct routes to OpenAI's, Google's and other vendors' own APIs: their models go through OpenRouter (D1a).
 - Streaming, and embedding, image, video and speech models.
