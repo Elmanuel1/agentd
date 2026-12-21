@@ -51,8 +51,9 @@ served with tool calls through Converse, and only some through Chat Completions 
 ## Consequences
 
 - Any Bedrock chat model with tool calls that LiteLLM's list has runs an agent, with limits, cost and session
-  budgets. Operators keep no model list: `AGENTD_MODELS` is removed, and the catalog is Anthropic's ids plus the
-  OpenAI-compatible provider's `/models` list and LiteLLM's Bedrock entries. Anthropic models keep signed thinking, and those Bedrock serves compaction for keep the provider
+  budgets. agentd keeps no model list: `AGENTD_MODELS`, the built-in Anthropic ids and the built-in
+  Anthropic prices are removed. The catalog is LiteLLM's `anthropic` and Bedrock entries plus the OpenAI-compatible
+  provider's `/models` list, so a new model needs no agentd release. Anthropic models keep signed thinking, and those Bedrock serves compaction for keep the provider
   compaction; the rest compact with the handoff prompt.
 - Limits and prices depend on a community-maintained list: a new model can be missing until the list adds it (its
   step fails, naming the model), and a wrong rate under- or over-counts a budget. Operators can point

@@ -39,10 +39,10 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 
 | ID | Requirement |
 |---|---|
-| BR-43 | When an agent or session names a model id, agentd shall accept it only if it is a built-in Anthropic id, an id in the OpenAI-compatible provider's `/models` list while `AGENTD_OPENROUTER_API_KEY` is set, or a `bedrock/` id whose Bedrock id is a `bedrock*` chat entry in LiteLLM's list while `AGENTD_BEDROCK_REGION` is set. |
+| BR-43 | When an agent or session names a model id, agentd shall accept it only if it is an id without `/` that LiteLLM's list has as an `anthropic` chat entry, an id in the OpenAI-compatible provider's `/models` list while `AGENTD_OPENROUTER_API_KEY` is set, or a `bedrock/` id whose Bedrock id is a `bedrock*` chat entry in LiteLLM's list while `AGENTD_BEDROCK_REGION` is set. |
 | BR-44 | If a named model id is not accepted, then agentd shall answer 400 with `` `model.id`: model "<id>": model is not supported ``. |
 | BR-45 | While `AGENTD_OPENROUTER_API_KEY` is set, every replica shall read the OpenAI-compatible provider's `/models` list at start and once a day, keeping the last list read when a read fails. |
-| BR-46 | While a provider's list has not yet been read, agentd shall accept that provider's ids. |
+| BR-46 | While a provider's list has not yet been read, or while `AGENTD_MODEL_PRICES_URL` is empty, agentd shall accept that provider's ids. |
 
 ## Which API (D6 to D8, D13)
 
@@ -72,7 +72,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | BR-18 | agentd shall read the model list from `AGENTD_MODEL_PRICES_URL` (unset: LiteLLM's `model_prices_and_context_window.json` on GitHub) at start and once a day. |
 | BR-19 | While `AGENTD_MODEL_PRICES_URL` is empty, agentd shall read no model list. |
 | BR-20 | The model list shall hold the entries whose `litellm_provider` is `anthropic`, and the entries whose `litellm_provider` starts with `bedrock` and whose `mode` is `chat`, keyed by their id. |
-| BR-21 | If a read of the model list fails, is over 16 MiB or prices no Anthropic model, then agentd shall keep the list last read, or the built-in Anthropic prices before any, and log one `WARN` naming the URL. |
+| BR-21 | If a read of the model list fails, is over 16 MiB or prices no Anthropic model, then agentd shall keep the list last read and log one `WARN` naming the URL. |
 | BR-22 | The loop shall price an Anthropic API call at its model's `anthropic` entry's rates. |
 | BR-23 | When an Anthropic API call's prompt is over N thousand tokens, the loop shall price it at its entry's `_above_<N>k_tokens` rates, never the `_batches` ones. |
 | BR-24 | The loop shall read the Anthropic API's limits from `GET /v1/models/{id}` and OpenRouter's from its `/models` list. |
