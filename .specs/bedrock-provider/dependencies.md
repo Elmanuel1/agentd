@@ -82,6 +82,7 @@ last changed 2026-12-20T05:47:18Z, 6,162,834 bytes); AISDK = https://ai-sdk.dev/
 | E9 | The `anthropic` entries carry the same rates as OpenRouter's `anthropic/` entries for all 18 models compared (input, output, cache write, cache read); only Opus 4.1 is missing, which the catalog does not offer. | VERIFIED | LL-JSON; https://openrouter.ai/api/v1/models (both read 2026-12-20) |
 | E10 | Haiku 5.5's long-prompt rates are `*_above_100k_tokens` fields (input 5e-07, output 2.5e-06), matching OpenRouter's `overrides` at `min_prompt_tokens` 100000; `*_batches` fields are batch rates. | VERIFIED | LL-JSON; OpenRouter list |
 | E11 | The list has 6 OpenRouter chat entries; OpenRouter's own list has 479 models. | VERIFIED | LL-JSON; OpenRouter list |
+| E12b | LiteLLM's rates are JSON numbers in US dollars per token, most in exponent form (`2e-07`, `1.5e-07`, `8.75e-09`); today's price parser (`crates/shared/src/prices/feed.rs` `nanos`) reads decimal strings only. Haiku 5.5 entries also carry `cache_creation_input_token_cost_above_1hr_above_100k_tokens`. | VERIFIED | LL-JSON, read 2026-12-21 |
 | E12 | LiteLLM's list carries `supports_anthropic_compaction: true` on the `anthropic` entries of Fable 5, 5.1, 5.2, Mythos 5, 5.1, 5.2 and Preview, Opus 5.5, 5, 4.8, 4.7, 4.6, Sonnet 5.5, 5, 4.6 and Haiku 5.5, and not on Opus 4.5, Sonnet 4.5 or Haiku 4.5. Bedrock runtime entries (`global.anthropic.claude-opus-5-5`) do not carry the flag; only `bedrock/claude_platform/*` entries do. | VERIFIED | LL-JSON, read 2026-12-20 |
 | E13 | LiteLLM's `get_llm_provider` takes the provider from the id's prefix ("model.split(\"/\", 1)[0]"), and each provider's chat config subclasses `BaseConfig`, whose abstract `transform_request` and `transform_response` hold the provider's body and reply mapping. | VERIFIED | https://github.com/BerriAI/litellm/blob/main/litellm/litellm_core_utils/get_llm_provider_logic.py; https://github.com/BerriAI/litellm/blob/main/litellm/llms/base_llm/chat/transformation.py ("class BaseConfig(ABC):") |
 | E14 | The Vercel AI SDK's `createProviderRegistry` resolves ids "in the format providerId:modelId" to the registered provider (`registry.languageModel('openai:...')`). | VERIFIED | https://ai-sdk.dev/docs/reference/ai-sdk-core/provider-registry |
@@ -110,6 +111,7 @@ https://docs.aws.amazon.com/bedrock/latest/userguide/tool-use-client-side.html.
 | F12 | Usage has `inputTokens` (uncached only), `outputTokens`, `cacheReadInputTokens`, `cacheWriteInputTokens`. | VERIFIED | AWS-CVAPI; https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html |
 | F13 | Converse's errors are InvokeModel's: 400, 403, 404, 408, 424, 429, 500, 503. | VERIFIED | AWS-CVAPI; AWS-IM |
 | F14 | One IAM action, `bedrock:InvokeModel`, allows both InvokeModel and Converse. | VERIFIED | https://docs.aws.amazon.com/bedrock/latest/userguide/inference-prereq.html |
+| F15 | Converse refuses a blank `text` block with `ValidationException`. | UNVERIFIED: reported by users, not probed; BR-98 avoids the case either way | AWS-CV |
 
 
 ## S. AWS SDK for Rust, Bedrock runtime
