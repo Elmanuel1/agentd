@@ -30,7 +30,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 |---|---|
 | BR-1 | When a model call names an id that starts with `bedrock/`, the loop shall send it to Amazon Bedrock with the Bedrock id unchanged. |
 | BR-2 | When a model call names an id with no `/`, the loop shall send it to the Anthropic API. |
-| BR-3 | When a model call names an id that has a `/` and does not start with `bedrock/`, the loop shall send it to the OpenAI-compatible provider. |
+| BR-3 | When a model call names an id that starts with `openrouter/`, the loop shall send it to the OpenAI-compatible provider with the rest of the id unchanged. |
 | BR-4 | While `AGENTD_BEDROCK_REGION` is unset, agentd shall build no Bedrock client. |
 | BR-5 | If `AGENTD_BEDROCK_REGION` is set and `AGENTD_MODEL_PRICES_URL` is empty, then agentd shall refuse to start with an error that names both variables. |
 | BR-6 | The loop shall count a Bedrock call in the account-wide budget and the `provider` metric label as `bedrock`. |
@@ -39,10 +39,11 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 
 | ID | Requirement |
 |---|---|
-| BR-43 | When an agent or session names a model id, agentd shall accept it only if it is an id without `/` that LiteLLM's list has as an `anthropic` chat entry, an id in the OpenAI-compatible provider's `/models` list while `AGENTD_OPENROUTER_API_KEY` is set, or a `bedrock/` id whose Bedrock id is a `bedrock*` chat entry in LiteLLM's list while `AGENTD_BEDROCK_REGION` is set. |
+| BR-43 | When an agent or session names a model id, agentd shall accept it only if it is an id without `/` that LiteLLM's list has as an `anthropic` chat entry, an `openrouter/` id whose rest is in the OpenAI-compatible provider's `/models` list while `AGENTD_OPENROUTER_API_KEY` is set, or a `bedrock/` id whose Bedrock id is a `bedrock*` chat entry in LiteLLM's list while `AGENTD_BEDROCK_REGION` is set. |
 | BR-44 | If a named model id is not accepted, then agentd shall answer 400 with `` `model.id`: model "<id>": model is not supported ``. |
 | BR-45 | While `AGENTD_OPENROUTER_API_KEY` is set, every replica shall read the OpenAI-compatible provider's `/models` list at start and once a day, keeping the last list read when a read fails. |
 | BR-46 | While a provider's list has not yet been read, or while `AGENTD_MODEL_PRICES_URL` is empty, agentd shall accept that provider's ids. |
+| BR-48 | If a named model id has a `/` and starts with neither `bedrock/` nor `openrouter/`, then agentd shall refuse it as not supported. |
 
 ## Which API (D6 to D8, D13)
 
