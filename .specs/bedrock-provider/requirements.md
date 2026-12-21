@@ -140,7 +140,9 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 |---|---|
 | BR-35 | The Bedrock client shall send Converse the system prompt as one `text` block, each message's text, tool calls and tool results as `text`, `toolUse` and `toolResult` blocks, and a failed tool's result with `status: "error"` only when the Bedrock id names an Amazon Nova model (`amazon.nova` starts it or follows its first `.`, as in `us.amazon.nova-pro-v1:0`); for any other model it shall send no `status` and start the result's text with `Error: `. |
 | BR-36 | The Bedrock client shall send Converse each tool as `toolConfig.tools[].toolSpec` with its name, description and `inputSchema.json`, leaving out an empty description (AWS requires at least one character, dependencies F16), and the tool's name unchanged, so a name Bedrock refuses (over 64 characters, or outside `[a-zA-Z0-9_-]`) ends the step with a fatal `ValidationException` as the Anthropic API's 400 does today, and always set `inferenceConfig.maxTokens`: the operator's cap or 16,000, lowered to the list's `max_output_tokens` when the entry has one, as today's limits do for every model. |
-| BR-61 | The Bedrock client shall send Converse no cache point, no effort setting, and no thinking, redacted thinking or compaction block. |
+| BR-61 | The Bedrock client shall send Converse no effort setting and no thinking, redacted thinking or compaction block, and a cache point only to the models BR-108 and BR-109 name. |
+| BR-108 | When the Bedrock id names an Amazon Nova model (BR-35) and the thread's previous model call went to the same Bedrock id and reported fewer than 20,000 input, cache-read and cache-write tokens together, the Bedrock client shall send Converse a `cachePoint` block of `type: "default"` with no `ttl` after the system `text` block when there is one, and one after the last message each of the thread's previous two calls to that id sent, when that message is in the request and that call did not compact; otherwise it shall send a Nova model no cache point. |
+| BR-109 | When the Bedrock id names an Amazon Ergo model (`amazon.ergo` starts it or follows its first `.`, as in `global.amazon.ergo-1.0`), the Bedrock client shall send Converse a `cachePoint` block of `type: "default"` with no `ttl` after the system `text` block when there is one and after the last tool when it offers tools, and none in a message. |
 | BR-37 | When a call to a Converse model compacts, the Bedrock client shall append the handoff prompt as a user message, merged into the last message by BR-76 when that message is the user's. |
 | BR-76 | When the Bedrock client builds a Converse request, it shall first leave out a message with no blocks left (BR-98's blank text and thinking-only messages included), then merge consecutive messages of one role into one message, start the list with a user message (when the first message left is an assistant message, as after CP-11 drops the oldest calls, a user message with the text `(earlier messages omitted)` goes before it, so its `toolUse` blocks keep their `toolResult`), and send no `system` when the system prompt is empty. |
 | BR-77 | If a Converse request carries `toolUse` or `toolResult` blocks and offers no tools, then the Bedrock client shall send those blocks as `text` blocks. |
@@ -190,6 +192,14 @@ Each line is one structured event with the fields named; no field holds content.
 The chart already serves per-role service account annotations (`serviceaccounts.yaml:12`) and `extraEgress`, so the
 code PR changes no chart file. The IRSA and Pod Identity setup, the Pod Identity egress rule and the IAM policy are
 documentation, listed under the code PR's `## Docs to reconcile`.
+
+## Docs to reconcile
+
+- The model docs: for a Bedrock model with no cache price in the list (Llama, Mistral, Qwen, DeepSeek, MiniMax, Gemma,
+  Cohere, NVIDIA), point to `openrouter/<vendor>/<model>`, where cache support depends on the OpenRouter model: its
+  `/api/v1/models` entry has a `pricing.input_cache_read` price when OpenRouter caches it, DeepSeek, Moonshot and Z.AI
+  cache without breakpoints, Alibaba Qwen needs `cache_control` breakpoints, and OpenRouter keeps a thread on one
+  provider after a cache hit (https://openrouter.ai/docs/features/prompt-caching, read 2026-12-21).
 
 ## Out of scope
 
