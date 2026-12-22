@@ -100,15 +100,22 @@ impl NativeModelClient for ModelRouter {
     async fn complete(&self, mut req: ModelRequest) -> Result<ModelResponse, ModelError> {
         let model = req.model.clone();
         let (route, client) = self.pick(&model)?;
+        let mut admitted = lists();
         if req.budgeted {
-            priced(route, &model, &lists())?;
+            if admitted.models.is_none() && !route.reports_cost() {
+                reads::due().await;
+                admitted = lists();
+            }
+            priced(route, &model, &admitted)?;
         }
         req.model = route.sent(&model).to_owned();
         let reply = client.complete(req).await?;
         if route.reports_cost() {
             return Ok(reply);
         }
-        let cost = list_cost::of(route, &model, &reply.usage, &lists());
+        // The list the call was admitted on prices it, even when a newer one dropped the model meanwhile.
+        let of = |lists: &Lists| list_cost::of(route, &model, &reply.usage, lists);
+        let cost = of(&admitted).or_else(|| of(&lists()));
         Ok(ModelResponse { cost, ..reply })
     }
 

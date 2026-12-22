@@ -152,3 +152,45 @@ pub fn install_prices() {
         shared::prices::install(shared::prices::Feed::parse(&list, None));
     }
 }
+
+/// The log lines this thread writes while the guard [`capture`](Self::capture) gives is held.
+#[derive(Clone, Debug, Default)]
+pub struct LogLines(std::sync::Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogLines {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl LogLines {
+    /// Keep this thread's lines at INFO and above.
+    pub fn capture() -> (Self, tracing::subscriber::DefaultGuard) {
+        let lines = Self::default();
+        let writer = lines.clone();
+        let subscriber = tracing_subscriber::fmt().json().with_writer(move || writer.clone()).finish();
+        (lines, tracing::subscriber::set_default(subscriber))
+    }
+
+    /// Everything written, as JSON lines.
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock()).into_owned()
+    }
+
+    /// The lines whose message holds `message`: each one's fields, with its `level` among them.
+    pub fn holding(&self, message: &str) -> Vec<serde_json::Value> {
+        let lines = self.text();
+        let parsed = lines.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok());
+        let fields = parsed.map(|mut line| {
+            let mut fields = line["fields"].take();
+            fields["level"] = line["level"].take();
+            fields
+        });
+        fields.filter(|f| f["message"].as_str().is_some_and(|m| m.contains(message))).collect()
+    }
+}

@@ -43,7 +43,8 @@ fn refused(lists: &Lists, ids: &[&str]) {
 #[test]
 fn a_scenarios() {
     let mut rows = 0;
-    for line in SCENARIOS.lines().filter(|l| l.starts_with("| A")) {
+    let row = |l: &&str| l.strip_prefix("| A").is_some_and(|rest| rest.starts_with(char::is_numeric));
+    for line in SCENARIOS.lines().filter(row) {
         let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
         let [scenario, id, _, list, session, expected, _] = cells.as_slice() else { panic!("{line}") };
         let id = id.trim_matches('`');

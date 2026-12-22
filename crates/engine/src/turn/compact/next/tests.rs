@@ -96,7 +96,8 @@ fn compacts(next: Next, why: &str) -> bool {
 #[test]
 fn c_scenarios() {
     let mut rows = 0;
-    for line in SCENARIOS.lines().filter(|l| l.starts_with("| C")) {
+    let row = |l: &&str| l.strip_prefix("| C").is_some_and(|rest| rest.starts_with(char::is_numeric));
+    for line in SCENARIOS.lines().filter(row) {
         let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
         let [scenario, _, _, size, stop, previous, _, expected, _] = cells.as_slice() else {
             panic!("{line}")

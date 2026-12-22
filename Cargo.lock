@@ -4430,6 +4430,8 @@ dependencies = [
  "shared",
  "tokio",
  "tokio-rustls",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

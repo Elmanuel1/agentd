@@ -108,13 +108,11 @@ async fn read(http: &reqwest::Client, url: &str) -> Result<Read, Failure> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use axum::Router;
     use axum::http::StatusCode;
     use axum::routing::get;
-    use parking_lot::Mutex;
     use serde_json::json;
+    use test_support::LogLines;
 
     use super::*;
 
@@ -125,45 +123,26 @@ mod tests {
         assert_eq!(retry_in(u32::MAX), LAST_RETRY);
     }
 
-    /// Keeps the log lines written to it.
-    #[derive(Clone, Default)]
-    struct Lines(Arc<Mutex<Vec<u8>>>);
-
-    impl std::io::Write for Lines {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
     #[tokio::test]
     async fn e22_a_failed_read_warns_with_its_kind_and_the_next_read() {
         let app = Router::new().route("/", get(|| async { StatusCode::SERVICE_UNAVAILABLE }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await.ok() });
-        let lines = Lines::default();
-        let writer = lines.clone();
-        let subscriber = tracing_subscriber::fmt().json().with_writer(move || writer.clone()).finish();
-        let _guard = tracing::subscriber::set_default(subscriber);
+        let (lines, _guard) = LogLines::capture();
         let reads = spawn("e22", url, |_| Ok(()), |_| {});
         let line = async {
             loop {
-                let text = String::from_utf8(lines.0.lock().clone()).unwrap();
-                if let Some(line) = text.lines().find(|l| l.contains("a model list cannot be read")) {
-                    return serde_json::from_str::<Value>(line).unwrap();
+                if let Some(line) = lines.holding("a model list cannot be read").pop() {
+                    return line;
                 }
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         };
         let line = tokio::time::timeout(Duration::from_secs(10), line).await.unwrap();
         reads.abort();
-        assert_eq!((&line["level"], &line["fields"]["kind"]), (&json!("WARN"), &json!("status")));
-        assert!(line["fields"]["next_read"].as_str().unwrap().contains('T'));
+        assert_eq!((&line["level"], &line["kind"]), (&json!("WARN"), &json!("status")));
+        assert!(line["next_read"].as_str().unwrap().contains('T'));
     }
 
     #[tokio::test]

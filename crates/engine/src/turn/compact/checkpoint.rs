@@ -141,7 +141,15 @@ pub fn view<'a>(events: &[&'a Event], kept: &Kept) -> View<'a> {
         |from: usize| events.iter().skip(from + 1).copied().filter(|e| !compaction(e)).collect::<Vec<_>>();
     // A checkpoint covers a prefix of the prompt as sent, so its cut is found
     // there: an input moved past it was not summarised.
-    let all = events.iter().copied().filter(|e| !compaction(e)).collect::<Vec<_>>();
+    // A read from the checkpoint still brings every client message: those numbered
+    // below where it starts are in the summary, and no call kept there took them.
+    let from = latest.as_ref().map_or(i64::MIN, |(_, cp)| cp.from_seq.unwrap_or(cp.through_seq));
+    let seq = |e: &Event| kept.get(&e.id).and_then(|k| k.get("seq")).and_then(Value::as_i64);
+    let all = events
+        .iter()
+        .copied()
+        .filter(|e| !compaction(e) && seq(e).is_none_or(|seq| seq >= from))
+        .collect::<Vec<_>>();
     let mut sent = as_sent(&all, kept);
     let Some((at, cp)) = latest else {
         return View {

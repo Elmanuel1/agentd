@@ -120,6 +120,44 @@ fn inputs_no_call_took_yet_stay_at_the_end_in_their_order() {
 }
 
 #[test]
+fn a_message_the_summary_covers_does_not_come_back_as_a_new_one() {
+    let (first, second, s2, m2) = (
+        user("first"),
+        user("second"),
+        start(),
+        ev(AgentEvent::Message { content: vec![ContentBlock::text("two")] }),
+    );
+    let (e2, third, s3, e3) = (end(&s2), user("third"), start(), end(&s2));
+    let compacted = ev(AgentEvent::ThreadContextCompacted {});
+    let cp = Checkpoint {
+        through: second.id.clone(),
+        through_seq: 5,
+        from_seq: Some(5),
+        model: "m".into(),
+        block: None,
+        summary: None,
+    };
+    let numbered = |mut kept: serde_json::Value, seq: i64| {
+        kept["seq"] = seq.into();
+        kept
+    };
+    let took = |e: &Event| beside(std::slice::from_ref(&e.id), "m");
+    let kept: Kept = HashMap::from([
+        (first.id.clone(), numbered(serde_json::json!({}), 1)),
+        (second.id.clone(), numbered(serde_json::json!({}), 5)),
+        (s2.id.clone(), numbered(took(&second), 6)),
+        (third.id.clone(), numbered(serde_json::json!({}), 9)),
+        (s3.id.clone(), numbered(took(&third), 10)),
+        (compacted.id.clone(), cp.kept()),
+    ]);
+    // A read from the checkpoint still brings every message of the client.
+    let log =
+        [first, second, s2.clone(), m2.clone(), e2.clone(), third.clone(), s3.clone(), e3.clone(), compacted];
+    let prompt = view(&log.iter().collect::<Vec<_>>(), &kept).prompt;
+    assert_eq!(ids(&prompt), ids(&[&s2, &m2, &e2, &third, &s3, &e3]));
+}
+
+#[test]
 fn an_input_moved_past_a_checkpoint_s_cut_stays_in_the_prompt() {
     let (go, s1, s2) = (user("go"), start(), start());
     let (e1, late, read, e2) = (end(&s1), report("late"), user("read"), end(&s2));

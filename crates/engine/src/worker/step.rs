@@ -19,7 +19,7 @@ use super::reply::{Call, Prior, led};
 use super::rubrics;
 use super::settle::settle;
 use super::stall::abandoned;
-use super::status::{arrived_for, busy};
+use super::status::{arrived_for, busy, held};
 use super::take::{Taken, take};
 use super::turn::{batch, opening, thread_idle};
 use super::usage::{over_budget, provider, spent};
@@ -71,9 +71,10 @@ impl Loop {
         }
         let Taken { taken, arrived, answers, thread, history, took, read, .. } = step;
         let turn = thread.turn();
-        // Nothing for this thread now (its work is done, or it is gone, as a
+        // Nothing for this thread now (its work is done, its turn stopped, or it is gone, as a
         // grader after its round): the session's step decides what follows.
-        if !mine || !history.awaits_model() || session.status != SessionStatus::Running {
+        let over = !history.awaits_model() || held(&read, &thread);
+        if !mine || over || session.status != SessionStatus::Running {
             // A session step that read the log before this thread's last
             // commit may have started it again: it idles once more.
             let again = (mine && busy(&read, &thread.id)).then(|| {
