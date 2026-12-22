@@ -21,6 +21,8 @@ use crate::{PgBackend, blob_be, diesel_be, parse_doc, pool_be, to_doc};
 struct FileDoc {
     meta: FileMetadata,
     scope_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
 }
 
 /// Postgres metadata + S3 bytes.
@@ -62,14 +64,14 @@ struct NewFile {
 /// A file's row as the store hands it out, without its bytes.
 fn stored(doc: serde_json::Value) -> Result<StoredFile, StoreError> {
     let doc: FileDoc = parse_doc(doc)?;
-    Ok(StoredFile { meta: doc.meta, bytes: Bytes::new(), scope_id: doc.scope_id })
+    Ok(StoredFile { meta: doc.meta, bytes: Bytes::new(), scope_id: doc.scope_id, path: doc.path })
 }
 
 impl NativeFilesStore for PgFilesStore {
     async fn insert(&self, ws: &WorkspaceId, f: StoredFile) -> Result<(), StoreError> {
         // Bytes → S3 first, then metadata → Postgres.
         self.blobs.put(&Self::key(ws, &f.meta.id), f.bytes.clone()).await.map_err(blob_be)?;
-        let doc = FileDoc { meta: f.meta.clone(), scope_id: f.scope_id.clone() };
+        let doc = FileDoc { meta: f.meta.clone(), scope_id: f.scope_id.clone(), path: f.path.clone() };
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         diesel::insert_into(files::table)
             .values(NewFile {
