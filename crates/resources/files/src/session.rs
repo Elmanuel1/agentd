@@ -123,7 +123,7 @@ impl FilesService {
 
 /// Whether `path` names a file below the directory it is relative to.
 fn stays_inside(path: &str) -> bool {
-    !path.contains(['\\', '\0']) && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+    !path.contains('\0') && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
 #[cfg(test)]
@@ -132,10 +132,10 @@ mod tests {
 
     #[test]
     fn an_output_s_path_stays_inside_the_outputs_directory() {
-        for path in ["result.json", "u0/result.json", "u0/verify/a..b.json"] {
+        for path in ["result.json", "u0/result.json", "u0/verify/a..b.json", "u0/a\\b"] {
             assert!(stays_inside(path), "{path}");
         }
-        for path in ["", "/etc/x", "../x", "u0/../../x", "u0//x", "u0/", "./x", "u0\\x", "a\0b"] {
+        for path in ["", "/etc/x", "../x", "u0/../../x", "u0//x", "u0/", "./x", "a\0b"] {
             assert!(!stays_inside(path), "{path:?}");
         }
     }
