@@ -139,7 +139,7 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         };
-        let line = tokio::time::timeout(Duration::from_secs(10), line).await.unwrap();
+        let line = tokio::time::timeout(Duration::from_secs(5), line).await.unwrap();
         reads.abort();
         assert_eq!((&line["level"], &line["kind"]), (&json!("WARN"), &json!("status")));
         assert!(line["next_read"].as_str().unwrap().contains('T'));
