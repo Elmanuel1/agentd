@@ -69,5 +69,12 @@ pub async fn spawn(
         per_workspace: c.per_workspace,
         memory_target: f64::from(c.memory_target) / 1000.0,
     };
-    Ok(Loop::new(loop_stores, models, signals, settings).spawn())
+    let agent_loop = Loop::new(loop_stores, models, signals, settings);
+    // No built-in price or limit covers a model until the first list read ends.
+    Ok(tokio::spawn(async move {
+        shared::prices::reads::first().await;
+        if let Err(e) = agent_loop.spawn().await {
+            tracing::error!(error = %e, "loop: the workers stopped");
+        }
+    }))
 }

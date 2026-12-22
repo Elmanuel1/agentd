@@ -143,3 +143,12 @@ pub async fn all_pages(store: &(impl SecretStore + ?Sized)) -> Result<Vec<Stored
         }
     }
 }
+
+/// Price every model from the pinned copy of LiteLLM's list, as a replica that
+/// has read it does.
+pub fn install_prices() {
+    let list = include_str!("../../../conformance/fixtures/model-prices.json");
+    if let Ok(list) = serde_json::from_str(list) {
+        shared::prices::install(shared::prices::Feed::parse(&list, None));
+    }
+}

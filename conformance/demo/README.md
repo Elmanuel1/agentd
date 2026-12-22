@@ -27,10 +27,10 @@ AGENTD_TEST_DEMO=1 AGENTD_TEST_KEY=<key> pytest conformance/demo
 ```
 
 Live, on the full inputs under `~/tosspaper-eval-data`, with
-`openai/gpt-6-luna` through OpenRouter:
+`openrouter/openai/gpt-6-luna`:
 
 ```bash
-AGENTD_OPENROUTER_API_KEY="$(cat openrouter-key)" AGENTD_MODELS=openai/gpt-6-luna agentd &
+AGENTD_OPENROUTER_API_KEY="$(cat openrouter-key)" agentd &
 OPENROUTER_API_KEY=<same key, read only for its spend> AGENTD_API_KEY=<key> \
   python conformance/demo/run_demo.py --out runs/agentd-2025-45-r1
 python conformance/demo/compare.py runs/agentd-2025-45-r1

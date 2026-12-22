@@ -14,7 +14,7 @@ use shared::ContentBlock;
 pub use super::prompt::{feedback_prompt, outcome_prompt};
 use crate::model::{Block, Message, Role};
 use builder::Builder;
-pub use cutoff::{continuations, continued_text, continues_across_compaction};
+pub use cutoff::{continuations, continued_text, continues_across_compaction, cut_marker, filled_context};
 pub use unanswered::Unanswered;
 
 use super::delegation;

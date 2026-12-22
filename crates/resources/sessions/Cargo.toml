@@ -23,6 +23,7 @@ rand = { workspace = true }
 opentelemetry = { workspace = true }
 
 [dev-dependencies]
+test-support = { workspace = true }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tower = { workspace = true }
 http-body-util = { workspace = true }

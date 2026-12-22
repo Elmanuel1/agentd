@@ -26,8 +26,7 @@ fn tool_results_become_tool_messages_and_text_follows_them() {
         tools: vec![],
         max_tokens: 10,
         effort: Some("max".into()),
-        compact: None,
-        summarized_thinking: false,
+        ..ModelRequest::default()
     };
     let b = body(&req);
     let m = b["messages"].as_array().unwrap();
@@ -85,4 +84,14 @@ fn a_response_cut_off_mid_call_stopped_at_the_output_cap() {
     }))
     .unwrap();
     assert_eq!(r.stop, StopKind::MaxTokens, "not ToolUse: the call may be incomplete");
+}
+
+#[test]
+fn e130_a_checkpoint_from_another_provider_goes_as_the_user_s_text() {
+    let block = Block::Compaction { content: "so far".into(), signature: "sig".into() };
+    let req = ModelRequest {
+        messages: vec![Message { role: Role::Assistant, content: vec![block] }],
+        ..ModelRequest::default()
+    };
+    assert_eq!(body(&req)["messages"][1], json!({"role": "user", "content": "so far"}));
 }

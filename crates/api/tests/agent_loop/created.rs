@@ -14,7 +14,7 @@ async fn a_session_created_with_events_is_running_and_its_first_turn_starts_the_
     hooks(&rig).await;
     let (app, _worker) = worker(&rig, model, Tune::default()).await;
     let env = rig.environment("cloud").await;
-    let agent = json!({"name": format!("created-{}", stamp()), "model": "claude-haiku-4-5"});
+    let agent = json!({"name": format!("created-{}", stamp()), "model": "claude-haiku-5-5"});
     let (st, agent) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(agent))).await;
     assert_eq!(st, StatusCode::OK, "{agent}");
     let hi = json!({"type": "user.message", "content": [{"type": "text", "text": "hi"}]});

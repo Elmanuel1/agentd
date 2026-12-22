@@ -8,7 +8,7 @@ use shared::ContentBlock;
 
 use super::BYTES_PER_TOKEN;
 use super::checkpoint::Checkpoint;
-use crate::model::{Block, ModelResponse};
+use crate::model::{Block, CompactionMode, ModelResponse};
 
 /// What the summary must carry.
 const ASK: &str = "Summarize the conversation so far for the model that will continue it. Keep the goal, \
@@ -40,14 +40,14 @@ pub fn cut(prompt: &[&Event]) -> Option<usize> {
 /// prompt where the provider has no compaction, and the user's messages
 /// verbatim newest first, the one that overflows cut; at most `limit`
 /// characters.
-pub fn instructions(prompt: &[&Event], anthropic: bool) -> String {
-    let mut out = match anthropic {
-        true => ASK.to_owned(),
-        false => format!("{HANDOFF} {ASK}"),
+pub fn instructions(prompt: &[&Event], mode: CompactionMode) -> String {
+    let mut out = match mode {
+        CompactionMode::Provider => ASK.to_owned(),
+        CompactionMode::Handoff => format!("{HANDOFF} {ASK}"),
     };
-    let limit = match anthropic {
-        true => ANTHROPIC_LIMIT,
-        false => USER_TOKENS * 4 + out.len() + 64,
+    let limit = match mode {
+        CompactionMode::Provider => ANTHROPIC_LIMIT,
+        CompactionMode::Handoff => USER_TOKENS * 4 + out.len() + 64,
     };
     let mut budget = (USER_TOKENS * usize::try_from(BYTES_PER_TOKEN).unwrap_or(4))
         .min(limit.saturating_sub(out.len() + 64));
@@ -89,16 +89,21 @@ pub struct Through {
 }
 
 /// The checkpoint `reply` makes, covering up to `through`, the next read
-/// starting at `from_seq`; `None` when it carries no summary (CP-10).
+/// starting at `from_seq`; `None` when it carries no whole summary (CP-10).
 pub fn checkpoint(
     reply: &ModelResponse,
     model: &str,
-    anthropic: bool,
+    mode: CompactionMode,
     Through { id: through, seq: through_seq, from_seq }: Through,
 ) -> Option<Checkpoint> {
-    let (block, summary) = match anthropic {
-        true => (reply.content.iter().find(|b| matches!(b, Block::Compaction { .. })).cloned(), None),
-        false => {
+    if reply.cut_off() {
+        return None;
+    }
+    let (block, summary) = match mode {
+        CompactionMode::Provider => {
+            (reply.content.iter().find(|b| matches!(b, Block::Compaction { .. })).cloned(), None)
+        }
+        CompactionMode::Handoff => {
             let text: Vec<&str> = reply
                 .content
                 .iter()
@@ -131,15 +136,23 @@ mod tests {
         let through = EventId::generate();
         let reply = ModelResponse::text("the goal is X");
         let at = Through { id: through, seq: 7, from_seq: 5 };
-        let cp = checkpoint(&reply, "openai/gpt-x", false, at.clone()).unwrap();
+        let cp = checkpoint(&reply, "openrouter/openai/gpt-x", CompactionMode::Handoff, at.clone()).unwrap();
         assert_eq!((cp.summary.as_deref(), cp.block.as_ref()), (Some("the goal is X"), None));
         assert_eq!((cp.through_seq, cp.from_seq), (7, Some(5)), "covers 7, the next read starts at 5");
         let m = cp.message();
         assert_eq!(m.role, Role::User);
         assert_eq!(m.content, [Block::text("A summary of the conversation so far:\n\nthe goal is X")]);
-        assert!(instructions(&[], false).starts_with(HANDOFF));
-        let empty = ModelResponse { content: Vec::new(), stop: StopKind::EndTurn, ..ModelResponse::text("") };
-        assert!(checkpoint(&empty, "claude-haiku-4-5", true, at).is_none(), "no summary, no checkpoint");
+        assert!(instructions(&[], CompactionMode::Handoff).starts_with(HANDOFF));
+        let provider = CompactionMode::Provider;
+        let empty = ModelResponse::default();
+        assert!(checkpoint(&empty, "m", provider, at.clone()).is_none(), "no summary, no checkpoint");
+        for stop in [StopKind::MaxTokens, StopKind::ContextFull] {
+            let block = Block::Compaction { content: "half".into(), signature: "s".into() };
+            let cut = ModelResponse { content: vec![block], stop, ..ModelResponse::default() };
+            assert!(checkpoint(&cut, "m", provider, at.clone()).is_none(), "E47: a cut summary");
+            let cut = ModelResponse { stop, ..ModelResponse::text("half") };
+            assert!(checkpoint(&cut, "m", CompactionMode::Handoff, at.clone()).is_none(), "E47");
+        }
     }
 
     #[test]
@@ -148,10 +161,10 @@ mod tests {
             Event::new(EventPayload::User(UserEvent::Message { content: vec![ContentBlock::text(t)] }))
         };
         let (old, new) = (msg("first ask"), msg(&"y".repeat(20_000)));
-        let text = instructions(&[&old, &new], true);
+        let text = instructions(&[&old, &new], CompactionMode::Provider);
         assert!(text.len() <= ANTHROPIC_LIMIT);
         assert!(text.contains("yyyy") && !text.contains("first ask"), "the newest fills the room first");
-        let short = instructions(&[&old, &msg("second ask")], true);
+        let short = instructions(&[&old, &msg("second ask")], CompactionMode::Provider);
         assert!(short.find("second ask") < short.find("first ask"));
     }
 }

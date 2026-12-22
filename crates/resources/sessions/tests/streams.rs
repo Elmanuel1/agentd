@@ -303,9 +303,8 @@ fn rig(archived: bool) -> Rig {
     let live: Arc<dyn LiveStreams> = test_live.clone();
     let streams =
         Streams::new(live, Arc::new(LocalSignals::default()), Arc::new(Quiet), &meters.meter("test"));
-    let service =
-        SessionsService::new(store.clone(), log.clone(), Arc::new(NoDeps), ModelCatalog::default_catalog())
-            .with_streams(streams);
+    let service = SessionsService::new(store.clone(), log.clone(), Arc::new(NoDeps), ModelCatalog::default())
+        .with_streams(streams);
     let ctx = AuthContext {
         org: OrgId::new("org_t"),
         workspace: WorkspaceId::new("wrkspc_t"),

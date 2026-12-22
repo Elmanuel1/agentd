@@ -6,9 +6,15 @@
 use std::time::Duration;
 
 use rand::RngExt;
+use shared::route::route;
 use tokio::time::Instant;
+use tracing::Instrument;
 
-use super::{Limits, ModelClient, ModelError, ModelRequest, ModelResponse};
+use super::{ErrorClass, Limits, ModelClient, ModelError, ModelRequest, ModelResponse};
+use crate::genai::Call;
+
+/// `error.type` of a call the step's deadline cancelled.
+const TIMEOUT: &str = "timeout";
 
 /// How a step retries its model call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,20 +42,31 @@ impl Retry {
         req: ModelRequest,
     ) -> Result<ModelResponse, ModelError> {
         let started = Instant::now();
-        let provider = super::ModelProvider::of(&req.model).name();
-        let answer = self.attempts(|| client.complete(req.clone())).await;
+        let call = Call::start(&req.model);
+        let failed = |e: &ModelError| {
+            call.attempt_failed(e);
+            if e.kind == TIMEOUT {
+                let api = route(&req.model).map_or("none", |r| r.api(&req.model));
+                tracing::warn!(model = %req.model, api, "loop: the step's deadline cancelled a model call");
+            }
+        };
+        let answer = self.attempts(|| client.complete(req.clone()), failed).instrument(call.span()).await;
         let outcome = if answer.is_ok() { "ok" } else { "error" };
+        let provider = route(&req.model).map_or("unknown", |r| r.name());
         crate::metrics::model_call(provider, started.elapsed().as_secs_f64(), outcome);
+        call.end(&answer);
         answer
     }
 
     /// `model`'s limits, read with the same retries as a call, so a
     /// transient failure of the provider's model list does not fail a turn.
     pub async fn limits(&self, client: &dyn ModelClient, model: &str) -> Result<Limits, ModelError> {
-        self.attempts(|| client.limits(model)).await
+        self.attempts(|| client.limits(model), |_| {}).await
     }
 
-    async fn attempts<T, F, Fut>(&self, try_once: F) -> Result<T, ModelError>
+    /// Try until an answer, a fatal error, or the last try; `failed` hears
+    /// of each try that failed.
+    async fn attempts<T, F, Fut>(&self, try_once: F, failed: impl Fn(&ModelError)) -> Result<T, ModelError>
     where
         F: Fn() -> Fut,
         Fut: std::future::Future<Output = Result<T, ModelError>>,
@@ -60,20 +77,16 @@ impl Retry {
         loop {
             tried += 1;
             let left = end.saturating_duration_since(Instant::now());
-            let answer = tokio::time::timeout(left, try_once()).await;
-            let error = match answer {
-                Ok(Ok(response)) => return Ok(response),
-                Ok(Err(e @ ModelError::Fatal(_))) => return Err(e),
-                Ok(Err(e)) => e,
-                Err(_) => return Err(ModelError::Retryable("the step's deadline passed".into())),
+            let late = || Err(ModelError::retryable(TIMEOUT, "the step's deadline passed"));
+            let error = match tokio::time::timeout(left, try_once()).await.unwrap_or_else(|_| late()) {
+                Ok(response) => return Ok(response),
+                Err(e) => e,
             };
-            let floor = match &error {
-                ModelError::RetryAfter(_, after) => *after,
-                _ => Duration::ZERO,
-            };
+            failed(&error);
             let jitter = Duration::from_millis(rand::rng().random_range(0..=millis(backoff)));
-            let wait = jitter.max(floor);
-            if tried >= self.attempts || Instant::now() + wait >= end {
+            let wait = jitter.max(error.after.unwrap_or_default());
+            let last = tried >= self.attempts || Instant::now() + wait >= end;
+            if error.class == ErrorClass::Fatal || last {
                 return Err(error);
             }
             tokio::time::sleep(wait).await;
@@ -85,3 +98,6 @@ impl Retry {
 fn millis(d: Duration) -> u64 {
     u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
 }
+
+#[cfg(test)]
+mod tests;
