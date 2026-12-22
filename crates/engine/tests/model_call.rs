@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
+use engine::model::price_feed;
 use engine::model::retry::Retry;
 use engine::model::{
     Limits, ModelClient, ModelError, ModelRequest, ModelResponse, ModelRouter, NativeModelClient,
@@ -19,7 +20,8 @@ use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData, ResourceMe
 use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
 use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider};
 use sessions::events::ModelUsage;
-use shared::prices::reads;
+use shared::prices::{Feed, install, reads};
+use test_support::LogLines;
 use tracing_subscriber::layer::SubscriberExt;
 
 const NOVA: &str = "bedrock/amazon.nova-pro-v1:0";
@@ -55,6 +57,45 @@ impl NativeModelClient for Throttled {
 
 fn request(budgeted: bool) -> ModelRequest {
     ModelRequest { model: NOVA.into(), budgeted, ..ModelRequest::default() }
+}
+
+/// Answers once the model list has been read again without its model.
+struct Relisted;
+
+impl NativeModelClient for Relisted {
+    async fn complete(&self, _: ModelRequest) -> Result<ModelResponse, ModelError> {
+        install(Feed::default());
+        let usage = ModelUsage { input_tokens: 1_000, output_tokens: 100, ..ModelUsage::default() };
+        Ok(ModelResponse { usage, ..ModelResponse::text("ok") })
+    }
+
+    async fn limits(&self, _: &str) -> Result<Limits, ModelError> {
+        Err(ModelError::fatal("no_window", "none"))
+    }
+}
+
+/// Reads the list at `path` of a server that has one at `/ok` alone, until
+/// `line` is logged, and gives that line.
+async fn read_list(path: &str, line: &str) -> serde_json::Value {
+    let list = include_str!("../../../conformance/fixtures/model-prices.json");
+    let app = axum::Router::new().route("/ok", axum::routing::get(move || async move { list }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}{path}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.ok() });
+    let (lines, _guard) = LogLines::capture();
+    let reading = price_feed::spawn(url, None);
+    let logged = async {
+        loop {
+            if let Some(line) = lines.holding(line).pop() {
+                return line;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let logged = tokio::time::timeout(Duration::from_secs(20), logged).await.unwrap();
+    reading.abort();
+    server.abort();
+    logged
 }
 
 /// The value of counter `name` whose attributes hold every one of `with`.
@@ -114,20 +155,55 @@ async fn e15_e40_e51_e70_a_call_with_its_retries_is_one_call_whose_failed_attemp
     let throttled = KeyValue::new("error.type", "ThrottlingException");
     let failed = [bedrock.clone(), throttled, KeyValue::new("class", "retryable")];
     assert_eq!(counted(&exported, "agentd.model.attempt_errors", &failed), 2, "E70");
-    assert_eq!(sampled(&exported, "gen_ai.client.inference.duration", &[bedrock]), (1, false), "E51");
+    assert_eq!(
+        sampled(&exported, "gen_ai.client.inference.duration", std::slice::from_ref(&bedrock)),
+        (1, false),
+        "E51"
+    );
+    let sent = [
+        KeyValue::new("gen_ai.operation.name", "chat"),
+        bedrock,
+        KeyValue::new("gen_ai.request.model", "amazon.nova-pro-v1:0"),
+        KeyValue::new("gen_ai.token.modality", "text"),
+    ];
+    assert_eq!(counted(&exported, "gen_ai.client.inference.usage.input_tokens", &sent), 1_000, "BR-72");
+    assert_eq!(counted(&exported, "gen_ai.client.inference.usage.output_tokens", &sent), 100, "BR-72");
     let provider = [KeyValue::new("provider", "bedrock"), KeyValue::new("outcome", "ok")];
     assert_eq!(sampled(&exported, "agentd.loop.model_call_duration", &provider).0, 1, "E15");
 
-    // E40: a budgeted call waits, uncalled, until the list that prices it is read.
+    // E40: a budgeted call waits, uncalled, until the list that prices it is
+    // read, however long that read takes, and spends no other attempt on it.
     let (router, client) = Throttled::router(0);
     reads::ended(Duration::from_secs(60));
     let installs = async {
-        tokio::time::sleep(Duration::from_secs(30)).await;
+        tokio::time::sleep(Duration::from_secs(85)).await;
         assert_eq!(client.calls.load(Ordering::SeqCst), 0, "no list prices the model yet");
         test_support::install_prices();
+        reads::ended(Duration::from_secs(24 * 60 * 60));
     };
-    let retry = Retry::default();
+    let retry = Retry { attempts: 2, ..Retry::default() };
     let (answer, ()) = tokio::join!(retry.call(&router, request(true)), installs);
     assert!(answer.unwrap().cost.is_some_and(|cost| cost > 0.0));
     assert_eq!(client.calls.load(Ordering::SeqCst), 1);
+
+    let router =
+        ModelRouter::from_config(&ProviderConfig::default()).unwrap().with_bedrock(Arc::new(Relisted));
+    let answer = retry.call(&router, request(true)).await.unwrap();
+    assert!(answer.cost.is_some_and(|cost| cost > 0.0), "the list it was admitted on prices the call");
+
+    // BR-64 and BR-74: each read of the list is logged and counted.
+    tokio::time::resume();
+    let failed = read_list("/missing", "a model list cannot be read").await;
+    assert_eq!((&failed["level"], &failed["kind"]), (&"WARN".into(), &"status".into()));
+    let read = read_list("/ok", "the model list is read").await;
+    assert_eq!((&read["level"], &read["host"]), (&"INFO".into(), &"127.0.0.1".into()));
+    for count in ["bytes", "anthropic", "bedrock"] {
+        assert!(read[count].as_u64().is_some_and(|n| n > 0), "{count}: {read}");
+    }
+    meters.force_flush().unwrap();
+    let exported = metric_out.get_finished_metrics().unwrap();
+    for outcome in ["ok", "error"] {
+        let reads = [KeyValue::new("list", "litellm"), KeyValue::new("outcome", outcome)];
+        assert_eq!(counted(&exported, "agentd.model.list_reads", &reads), 1, "{outcome}");
+    }
 }

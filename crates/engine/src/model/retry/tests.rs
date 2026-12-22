@@ -2,6 +2,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
 
+const NOVA: &str = "bedrock/amazon.nova-pro-v1:0";
+
 /// Fails `failures` times with `error`, then answers; `None` never answers.
 struct Flaky {
     calls: AtomicU32,
@@ -32,7 +34,8 @@ impl crate::model::NativeModelClient for Flaky {
 
 async fn call(client: &Flaky) -> (Result<ModelResponse, ModelError>, Duration) {
     let started = Instant::now();
-    let answer = Retry::default().call(client, ModelRequest::default()).await;
+    let request = ModelRequest { model: NOVA.into(), ..ModelRequest::default() };
+    let answer = Retry::default().call(client, request).await;
     (answer, started.elapsed())
 }
 
@@ -55,9 +58,14 @@ async fn e50_a_wait_past_the_deadline_fails_at_once() {
 #[tokio::test(start_paused = true)]
 async fn e59_a_call_past_the_deadline_is_a_timeout_and_is_not_retried() {
     let client = Flaky::new(0, None);
+    let (lines, _guard) = test_support::LogLines::capture();
     let (answer, took) = call(&client).await;
     assert_eq!(answer.unwrap_err().kind, "timeout");
     assert_eq!((client.calls.load(Ordering::SeqCst), took), (1, Duration::from_secs(600)));
+    let logged = lines.holding("the step's deadline cancelled a model call");
+    assert_eq!(logged.len(), 1);
+    let logged = [&logged[0]["level"], &logged[0]["model"], &logged[0]["api"]];
+    assert_eq!(logged, ["WARN", NOVA, "converse"]);
 }
 
 #[tokio::test(start_paused = true)]

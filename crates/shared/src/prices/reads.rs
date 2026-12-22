@@ -1,14 +1,14 @@
 //! When this replica reads LiteLLM's list: whether its first read is still
 //! under way, and how long until the next one.
 
-use std::sync::{LazyLock, RwLock};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use tokio::sync::watch;
 use tokio::time::Instant;
 
 static FIRST: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::Sender::new(false));
-static NEXT: RwLock<Option<Instant>> = RwLock::new(None);
+static NEXT: LazyLock<watch::Sender<Option<Instant>>> = LazyLock::new(|| watch::Sender::new(None));
 
 /// The replica's first read starts.
 pub fn started() {
@@ -17,9 +17,7 @@ pub fn started() {
 
 /// A read finished or failed; the next one starts in `next`.
 pub fn ended(next: Duration) {
-    if let Ok(mut at) = NEXT.write() {
-        *at = Some(Instant::now() + next);
-    }
+    NEXT.send_replace(Some(Instant::now() + next));
     FIRST.send_replace(false);
 }
 
@@ -31,10 +29,18 @@ pub async fn first() {
     let _ = reading.wait_for(|reading| !reading).await;
 }
 
+/// Wait for a read that is due or under way to finish or fail. Returns at
+/// once between reads, and in a process that reads no list.
+pub async fn due() {
+    let mut next = NEXT.subscribe();
+    let _ = next.wait_for(|at| at.is_none_or(|at| at > Instant::now())).await;
+    first().await;
+}
+
 /// How long until the next read starts.
 #[must_use]
 pub fn next() -> Duration {
-    let at = NEXT.read().ok().and_then(|at| *at);
+    let at = *NEXT.borrow();
     at.map(|at| at.saturating_duration_since(Instant::now())).unwrap_or_default()
 }
 
@@ -54,5 +60,8 @@ mod tests {
         assert_eq!(next(), Duration::from_secs(15), "E41: what is left until the read");
         tokio::time::advance(Duration::from_secs(45)).await;
         assert_eq!(next(), Duration::ZERO);
+        assert!(tokio::time::timeout(Duration::from_secs(20), due()).await.is_err(), "the read is under way");
+        ended(Duration::from_secs(60));
+        due().await;
     }
 }

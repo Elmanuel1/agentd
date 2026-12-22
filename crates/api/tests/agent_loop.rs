@@ -23,7 +23,7 @@ mod stream;
 mod threads;
 
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use api::config::Role;
@@ -337,6 +337,7 @@ async fn worker(rig: &Rig, model: Arc<Scripted>, tune: Tune) -> (Router, Worker)
         continuations,
     } = tune;
     let turn = SERIAL.lock().await;
+    LazyLock::force(&context_full::METRICS);
     let pg = db().await;
     let mut conn = pg.diesel.get().await.unwrap();
     // Earlier runs' steps, and the runtime queue's items other tests poll for.
