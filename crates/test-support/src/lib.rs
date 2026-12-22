@@ -190,11 +190,13 @@ impl LogLines {
     pub fn holding(&self, message: &str) -> Vec<serde_json::Value> {
         let lines = self.text();
         let parsed = lines.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok());
-        let fields = parsed.map(|mut line| {
-            let mut fields = line["fields"].take();
-            fields["level"] = line["level"].take();
-            fields
+        let fields = parsed.filter_map(|mut line| {
+            let level = line.get_mut("level")?.take();
+            let mut fields = line.get_mut("fields")?.take();
+            fields.as_object_mut()?.insert("level".into(), level);
+            Some(fields)
         });
-        fields.filter(|f| f["message"].as_str().is_some_and(|m| m.contains(message))).collect()
+        let said = |f: &serde_json::Value| f.get("message")?.as_str().map(|m| m.contains(message));
+        fields.filter(|f| said(f).unwrap_or_default()).collect()
     }
 }
