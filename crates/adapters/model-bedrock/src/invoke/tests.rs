@@ -51,3 +51,25 @@ fn a_provider_compaction_or_a_block_sent_as_one_carries_the_beta_and_a_handoff_n
     assert_eq!(with(true)["anthropic_beta"], json!([COMPACTION_BETA]));
     assert!(with(false).get("anthropic_beta").is_none());
 }
+
+#[test]
+fn e132_past_tool_calls_go_as_anthropic_blocks_when_no_tool_is_offered() {
+    let call = Block::ToolUse { id: "t".into(), name: "read".into(), input: json!({"path": "/a"}) };
+    let result = Block::ToolResult { tool_use_id: "t".into(), content: "x".into(), is_error: false };
+    let messages = vec![
+        Message { role: Role::User, content: vec![Block::text("go")] },
+        Message { role: Role::Assistant, content: vec![call] },
+        Message { role: Role::User, content: vec![result] },
+    ];
+    let b = body(&ModelRequest { messages, ..request("us.anthropic.claude-haiku-4-5-20251001-v1:0") });
+    assert!(b.get("tools").is_none());
+    assert_eq!(b["messages"][1]["content"][0]["type"], "tool_use");
+    assert_eq!(b["messages"][2]["content"][0]["type"], "tool_result");
+}
+
+#[test]
+fn e56_a_reply_with_no_content_is_an_empty_turn() {
+    let usage = json!({"input_tokens": 3, "output_tokens": 1});
+    let reply = anthropic::parse(&json!({"content": [], "stop_reason": "end_turn", "usage": usage}));
+    assert_eq!((reply.content, reply.stop), (Vec::new(), engine::model::StopKind::EndTurn));
+}

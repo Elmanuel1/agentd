@@ -164,7 +164,7 @@ fn after(model: &str, previous: Option<(u64, usize)>) -> ModelRequest {
 }
 
 #[test]
-fn e81_e82_e86_nova_caches_the_system_prompt_and_what_its_last_calls_sent() {
+fn e81_e82_e86_e89_nova_caches_the_system_prompt_and_what_its_last_calls_sent() {
     let both = after(NOVA, Some((12_000, 2)));
     let expected =
         ["user: 1 | <cache>", "assistant: <use t>", "user: <result t> | <cache>", "assistant: 2", "user: 3"];
@@ -175,6 +175,8 @@ fn e81_e82_e86_nova_caches_the_system_prompt_and_what_its_last_calls_sent() {
     assert_eq!(point.ttl(), None);
     assert_eq!(tools(&both.tools, &points).unwrap().unwrap().tools().len(), 1, "no tool carries one");
     assert_eq!(CachePoints::of(&after(NOVA, Some((9_000, 1)))).messages, [2]);
+    let micro = CachePoints::of(&after("amazon.nova-micro-v1:0", Some((600, 1))));
+    assert!(micro.system, "E89: sent below the model's minimum too");
     let compacted = CachePoints::of(&after(NOVA, Some((15_000, 0))));
     assert_eq!((compacted.system, compacted.messages.len()), (true, 0));
 }

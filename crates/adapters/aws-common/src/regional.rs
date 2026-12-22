@@ -35,9 +35,7 @@ impl LoadServiceConfig for NoServiceConfig {
 pub async fn regional_config(region: &str, role_arn: Option<&str>) -> RegionalConfig {
     let region = Region::new(region.to_owned());
     let loaded = aws_config::defaults(BehaviorVersion::latest()).region(region).load().await;
-    let mut builder = loaded.into_builder().service_config(NoServiceConfig);
-    builder.set_endpoint_url(None);
-    let shared = builder.build();
+    let shared = without_endpoints(loaded);
     let base = shared.credentials_provider();
     let client = match role_arn {
         None => shared,
@@ -48,6 +46,13 @@ pub async fn regional_config(region: &str, role_arn: Option<&str>) -> RegionalCo
         }
     };
     RegionalConfig { client, base }
+}
+
+/// `loaded` with AWS's own endpoints for every service, STS included.
+fn without_endpoints(loaded: SdkConfig) -> SdkConfig {
+    let mut builder = loaded.into_builder().service_config(NoServiceConfig);
+    builder.set_endpoint_url(None);
+    builder.build()
 }
 
 /// STS's refusal to assume a role, which someone must fix.
@@ -94,6 +99,27 @@ mod tests {
         assert_eq!((refusal.code.as_str(), refusal.message.as_str()), ("AccessDenied", "not allowed"));
         assert_eq!(role_refusal(&refused("ServiceUnavailable")), None, "E117");
         assert_eq!(role_refusal(&CredentialsError::not_loaded("none")), None, "E116");
+    }
+
+    #[test]
+    fn e101_e102_an_endpoint_the_environment_names_reaches_no_client() {
+        #[derive(Debug)]
+        struct Localstack;
+        impl LoadServiceConfig for Localstack {
+            fn load_config(&self, _: ServiceConfigKey<'_>) -> Option<String> {
+                Some("http://localstack:4566".into())
+            }
+        }
+        let loaded = SdkConfig::builder().endpoint_url("http://localstack:4566").service_config(Localstack);
+        let config = without_endpoints(loaded.build());
+        assert_eq!(config.endpoint_url(), None);
+        let key = ServiceConfigKey::builder()
+            .service_id("Bedrock Runtime")
+            .env("AWS_ENDPOINT_URL")
+            .profile("endpoint_url")
+            .build()
+            .unwrap();
+        assert_eq!(config.service_config().unwrap().load_config(key), None);
     }
 
     #[tokio::test]

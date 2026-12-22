@@ -7,6 +7,7 @@ use std::time::Duration;
 use aws_common::{RegionalConfig, regional_config};
 use aws_credential_types::Credentials;
 use aws_credential_types::provider::SharedCredentialsProvider;
+use engine::model::retry::Retry;
 use engine::model::{Block, ErrorClass, Message, Role};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -276,6 +277,31 @@ async fn d83_e74_missing_credentials_are_retryable_and_found_once_they_appear() 
 }
 
 #[tokio::test]
+async fn e16_the_client_leaves_the_retries_and_the_deadline_to_the_loop() {
+    let model = Bedrock::answering(Vec::new()).await.model().await;
+    let config = model.client.config();
+    assert_eq!(config.retry_config().unwrap().max_attempts(), 1);
+    let timeouts = config.timeout_config().unwrap();
+    assert_eq!(timeouts.connect_timeout(), Some(Duration::from_millis(3_100)));
+    assert_eq!((timeouts.operation_timeout(), timeouts.operation_attempt_timeout()), (None, None));
+}
+
+#[tokio::test]
+async fn e21_a_bearer_token_in_the_environment_is_one_warning() {
+    let config =
+        BedrockConfig { region: "eu-west-2".into(), role_arn: None, endpoint: None, bearer_token_set: true };
+    let mut regional = regional_config(&config.region, None).await;
+    regional.base = None;
+    let (lines, _guard) = Lines::capture();
+    crate::start::announce(config, regional).await;
+    let text = lines.text();
+    let warned: Vec<&str> = text.lines().filter(|l| l.contains("\"WARN\"")).collect();
+    assert_eq!(warned.len(), 1, "{text}");
+    assert!(warned[0].contains("AWS_BEARER_TOKEN_BEDROCK is ignored"));
+    assert!(text.contains("\"endpoint\":\"regional\""), "E101");
+}
+
+#[tokio::test]
 async fn e115_a_checkpoint_block_the_model_refuses_goes_again_once_as_text() {
     let refused = response(400, "x-amzn-errortype: ValidationException\r\n", "{\"message\":\"no\"}");
     let bedrock = Bedrock::answering(vec![refused, ok(HAIKU)]).await;
@@ -316,16 +342,26 @@ async fn e17_e24_e25_no_line_or_debug_output_holds_a_prompt_or_a_credential() {
 }
 
 #[tokio::test]
-async fn e13_a_model_the_list_lacks_has_no_limits_and_a_listed_one_has_the_list_s() {
-    let list = json!({NOVA: {"litellm_provider": "bedrock_converse", "mode": "chat",
-        "max_input_tokens": 300_000, "max_output_tokens": 10_000,
-        "input_cost_per_token": 8e-07, "output_cost_per_token": 3.2e-06}});
+async fn e13_e46_e71_a_model_s_limits_are_the_list_last_read_s_and_a_model_it_lacks_has_none() {
+    let list = |window: u64| {
+        json!({NOVA: {"litellm_provider": "bedrock_converse", "mode": "chat",
+        "max_input_tokens": window, "max_output_tokens": 10_000,
+        "input_cost_per_token": 8e-07, "output_cost_per_token": 3.2e-06}})
+    };
     let bedrock = Bedrock::answering(Vec::new()).await;
     let model = bedrock.model().await;
     let unread = NativeModelClient::limits(&model, NOVA).await.unwrap_err();
     assert_eq!(unread.class, ErrorClass::Retryable, "E72: before the first read");
     assert!(unread.after.is_some());
-    shared::prices::install(shared::prices::Feed::parse(&list, None));
+    let install = |window| shared::prices::install(shared::prices::Feed::parse(&list(window), None));
+    let retry = Retry { attempts: 100, first: Duration::from_millis(1), deadline: Duration::from_secs(10) };
+    let installs = async {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        install(200_000);
+    };
+    let (read, ()) = tokio::join!(retry.limits(&model, NOVA), installs);
+    assert_eq!(read.unwrap().window, 200_000, "E71: an attempt after the read finds them");
+    install(300_000);
     let limits = NativeModelClient::limits(&model, NOVA).await.unwrap();
     assert_eq!((limits.window, limits.max_tokens(None)), (300_000, 10_000), "E112");
     let error = NativeModelClient::limits(&model, "amazon.unlisted-v1:0").await.unwrap_err();
