@@ -86,6 +86,8 @@ pub struct Through {
     pub seq: i64,
     /// The lowest `seq` the prompt sends from it on, so at most `seq`.
     pub from_seq: i64,
+    /// The current turn's continued calls that read leaves out.
+    pub continued: u32,
 }
 
 /// The checkpoint `reply` makes, covering up to `through`, the next read
@@ -94,7 +96,7 @@ pub fn checkpoint(
     reply: &ModelResponse,
     model: &str,
     mode: CompactionMode,
-    Through { id: through, seq: through_seq, from_seq }: Through,
+    Through { id: through, seq: through_seq, from_seq, continued }: Through,
 ) -> Option<Checkpoint> {
     if reply.cut_off() {
         return None;
@@ -119,6 +121,7 @@ pub fn checkpoint(
         through,
         through_seq,
         from_seq: Some(from_seq),
+        continued,
         model: model.to_owned(),
         block,
         summary,
@@ -135,10 +138,14 @@ mod tests {
         // CP-8.
         let through = EventId::generate();
         let reply = ModelResponse::text("the goal is X");
-        let at = Through { id: through, seq: 7, from_seq: 5 };
+        let at = Through { id: through, seq: 7, from_seq: 5, continued: 2 };
         let cp = checkpoint(&reply, "openrouter/openai/gpt-x", CompactionMode::Handoff, at.clone()).unwrap();
         assert_eq!((cp.summary.as_deref(), cp.block.as_ref()), (Some("the goal is X"), None));
-        assert_eq!((cp.through_seq, cp.from_seq), (7, Some(5)), "covers 7, the next read starts at 5");
+        assert_eq!(
+            (cp.through_seq, cp.from_seq, cp.continued),
+            (7, Some(5), 2),
+            "covers 7, the next read starts at 5"
+        );
         let m = cp.message();
         assert_eq!(m.role, Role::User);
         assert_eq!(m.content, [Block::text("A summary of the conversation so far:\n\nthe goal is X")]);

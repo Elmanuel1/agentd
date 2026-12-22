@@ -193,6 +193,7 @@ fn br_93_a_checkpoint_inside_a_turn_keeps_the_count_of_its_continuations() {
         through: third.id.clone(),
         through_seq: 6,
         from_seq: Some(6),
+        continued: 0,
         model: "m".into(),
         block: None,
         summary: None,
@@ -230,4 +231,40 @@ fn br_93_a_checkpoint_inside_a_turn_keeps_the_count_of_its_continuations() {
         let own = uncovered(&read.iter().collect::<Vec<_>>(), &kept);
         assert_eq!(continuations(&as_sent(&own, &kept), &kept), 1);
     }
+}
+
+#[test]
+fn br_93_a_checkpoint_carries_the_continuations_the_next_read_leaves_out() {
+    use crate::turn::compact::checkpoint::Checkpoint;
+    use crate::turn::history::cutoff::continuations_below;
+
+    let mut kept = Kept::new();
+    let (s1, s2, s3) = (start(), start(), start());
+    let (e1, e2) = (continued(&s1, &mut kept), continued(&s2, &mut kept));
+    let compacted = ev(AgentEvent::ThreadContextCompacted {});
+    let checkpoint = |continued| Checkpoint {
+        through: s1.id.clone(),
+        through_seq: 4,
+        from_seq: Some(4),
+        continued,
+        model: "m".into(),
+        block: None,
+        summary: None,
+    };
+    let whole = [user("go"), s1.clone(), e1, s2.clone(), e2, compacted.clone(), s3.clone(), end(&s3)];
+    kept.insert(compacted.id.clone(), checkpoint(3).kept());
+    for (e, seq) in whole.iter().zip(1_i64..) {
+        kept.entry(e.id.clone()).or_insert_with(|| json!({}))["seq"] = seq.into();
+    }
+    let all: Vec<&Event> = whole.iter().collect();
+    assert_eq!(
+        continuations_below(&all[..5], &kept, 4),
+        1,
+        "the first call's, which a read from 4 leaves out"
+    );
+    assert_eq!(continuations(&all, &kept), 2, "a thread read whole counts its own");
+    assert_eq!(continuations(&all[3..], &kept), 4, "the read's one and the checkpoint's three");
+    assert_eq!(continuations_below(&all[3..], &kept, 7), 4, "the next checkpoint carries them on");
+    let next = user("next");
+    assert_eq!(continuations(&[&all[3..], &[&next]].concat(), &kept), 0, "a new turn starts at none");
 }

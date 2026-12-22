@@ -59,6 +59,7 @@ impl Log {
             through,
             through_seq: 1,
             from_seq: None,
+            continued: 0,
             model: model.into(),
             block: None,
             summary: Some("so far".into()),

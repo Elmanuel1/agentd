@@ -210,7 +210,7 @@ pub fn rebuild(events: &[&Event], rubrics: &HashMap<String, String>, kept: &Kept
 }
 
 mod builder;
-mod cutoff;
+pub mod cutoff;
 mod unanswered;
 
 #[cfg(test)]
