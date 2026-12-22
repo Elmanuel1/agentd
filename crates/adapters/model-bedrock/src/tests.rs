@@ -16,6 +16,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::*;
 
+mod converse_request;
 mod role;
 
 const SCENARIOS: &str = include_str!("../../../../.specs/bedrock-provider/test-scenarios.md");

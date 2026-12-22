@@ -272,6 +272,17 @@ fn e29_e30_e53_each_stop_reason_means_what_the_loop_does_next() {
 }
 
 #[test]
+fn br_86_a_usage_count_the_reply_leaves_out_is_zero() {
+    let counts = |usage| {
+        let u = reply::read(NOVA, &reply(StopReason::EndTurn, Vec::new(), usage)).unwrap().usage;
+        [u.input_tokens, u.output_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens]
+    };
+    assert_eq!(counts(None), [0; 4]);
+    let uncached = TokenUsage::builder().input_tokens(1).output_tokens(2).total_tokens(3).build().unwrap();
+    assert_eq!(counts(Some(uncached)), [1, 2, 0, 0]);
+}
+
+#[test]
 fn e54_an_output_the_sdk_does_not_know_fails_naming_the_model() {
     let reply = Reply::builder().stop_reason(StopReason::EndTurn).build().unwrap();
     let error = reply::read(NOVA, &reply).unwrap_err();

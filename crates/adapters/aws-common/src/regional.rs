@@ -34,6 +34,10 @@ impl LoadServiceConfig for NoServiceConfig {
 pub async fn regional_config(region: &str, role_arn: Option<&str>) -> RegionalConfig {
     let region = Region::new(region.to_owned());
     let loaded = aws_config::defaults(BehaviorVersion::latest()).region(region).load().await;
+    over(loaded, role_arn).await
+}
+
+async fn over(loaded: SdkConfig, role_arn: Option<&str>) -> RegionalConfig {
     let shared = without_inherited(loaded);
     let base = shared.credentials_provider();
     RegionalConfig { client: crate::as_role(shared, role_arn).await, base }
@@ -73,6 +77,9 @@ pub fn role_refusal(error: &(dyn Error + 'static)) -> Option<RoleRefusal> {
     let code = refused.code().filter(|code| REFUSALS.contains(code))?;
     Some(RoleRefusal { code: code.to_owned(), message: refused.message().unwrap_or_default().to_owned() })
 }
+
+#[cfg(test)]
+mod role_tests;
 
 #[cfg(test)]
 mod tests {
