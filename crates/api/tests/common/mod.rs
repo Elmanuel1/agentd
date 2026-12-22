@@ -100,7 +100,6 @@ fn app(
         },
         fires: Arc::new(FireRegistry::new(Arc::new(PgFireClaims::new(pg.clone())))),
         fire_sources: None,
-        extra_models: Vec::new(),
         metrics: Arc::new(api::telemetry::Metrics::global()),
         signals: streaming.signals,
         live: streaming.live,
@@ -140,6 +139,7 @@ impl Rig {
         if !enabled() {
             return None;
         }
+        test_support::install_prices();
         let url = std::env::var("DATABASE_URL")
             .unwrap_or_else(|_| "postgres://agentd:agentd@localhost:5432/agentd".into());
         let backend = PgBackend::connect(&url).await.unwrap();

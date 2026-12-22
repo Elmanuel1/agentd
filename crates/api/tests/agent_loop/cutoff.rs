@@ -145,10 +145,10 @@ async fn a_helper_s_continued_reply_reaches_its_coordinator_whole() {
         (name.clone(), vec![Say::Cut("rows 1-40, ", None), Say::Text("rows 41-80")]),
     ]);
     let (app, _worker) = on_loop(&rig, model.clone()).await;
-    let helper = json!({"name": name, "model": "claude-haiku-4-5"});
+    let helper = json!({"name": name, "model": "claude-haiku-5-5"});
     let (_, helper) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(helper))).await;
     let coord = json!({
-        "name": coordinator, "model": "claude-haiku-4-5",
+        "name": coordinator, "model": "claude-haiku-5-5",
         "multiagent": {"type": "coordinator", "agents": [{"type": "agent", "id": helper["id"], "version": helper["version"]}]},
     });
     let (_, coord) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(coord))).await;
@@ -197,10 +197,10 @@ async fn a_helper_s_reply_continued_across_a_compaction_reaches_its_coordinator_
     *model.window.lock() = 2_000;
     *model.input.lock() = 1_700;
     let (app, _worker) = on_loop(&rig, model.clone()).await;
-    let helper = json!({"name": name, "model": "claude-haiku-4-5"});
+    let helper = json!({"name": name, "model": "claude-haiku-5-5"});
     let (_, helper) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(helper))).await;
     let coord = json!({
-        "name": coordinator, "model": "claude-haiku-4-5",
+        "name": coordinator, "model": "claude-haiku-5-5",
         "multiagent": {"type": "coordinator", "agents": [{"type": "agent", "id": helper["id"], "version": helper["version"]}]},
     });
     let (_, coord) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(coord))).await;

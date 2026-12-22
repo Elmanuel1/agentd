@@ -3,6 +3,11 @@
 //! [`Config::from_lookup`]; nothing else in agentd reads the environment.
 
 use blobs_s3::S3Config;
+use model_bedrock::BedrockConfig;
+
+/// LiteLLM's model list.
+const MODEL_LIST: &str =
+    "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
 
 /// Everything the binary needs to boot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,12 +24,11 @@ pub struct Config {
     pub keys: KeysConfig,
     /// Where logs, traces and metrics go.
     pub telemetry: TelemetryConfig,
-    /// `AGENTD_MODELS`: model ids agents may name beyond the built-in
-    /// Anthropic ones, comma-separated.
-    pub extra_models: Vec<String>,
-    /// `AGENTD_MODEL_PRICES_URL`: the model list Anthropic's list prices are
-    /// read from, OpenRouter's when unset; empty, the built-in table alone.
-    pub model_prices_url: Option<String>,
+    /// `AGENTD_MODEL_PRICES_URL`: the list of the Anthropic API's and
+    /// Bedrock's models, LiteLLM's unless set.
+    pub model_prices_url: String,
+    /// Amazon Bedrock, when `AGENTD_BEDROCK_REGION` is set.
+    pub bedrock: Option<BedrockConfig>,
     /// How workers reach agentd.
     pub work: WorkConfig,
     /// Session streams across replicas, and event retention.
@@ -66,17 +70,9 @@ impl Config {
         let keys = KeysConfig::from_lookup(&get)?;
         let addr = get("AGENTD_ADDR").unwrap_or_else(|| "0.0.0.0:8080".into());
         let telemetry = TelemetryConfig::from_lookup(&get)?;
-        let extra_models = get("AGENTD_MODELS")
-            .unwrap_or_default()
-            .split(',')
-            .map(str::trim)
-            .filter(|m| !m.is_empty())
-            .map(str::to_owned)
-            .collect();
-        let model_prices_url = get("AGENTD_MODEL_PRICES_URL").map_or_else(
-            || Some("https://openrouter.ai/api/v1/models".into()),
-            |u| Some(u).filter(|u| !u.is_empty()),
-        );
+        let model_prices_url = get("AGENTD_MODEL_PRICES_URL").filter(|u| !u.is_empty());
+        let model_prices_url = model_prices_url.unwrap_or_else(|| MODEL_LIST.into());
+        let bedrock = bedrock::from_lookup(&get)?;
         let work = WorkConfig::from_lookup(&get)?;
         let streams = StreamsConfig::from_lookup(&get)?;
         let agent_loop = LoopConfig::from_lookup(&get)?;
@@ -89,8 +85,8 @@ impl Config {
             secrets,
             keys,
             telemetry,
-            extra_models,
             model_prices_url,
+            bedrock,
             work,
             streams,
             agent_loop,
@@ -170,6 +166,7 @@ fn s3_config(get: &impl Fn(&str) -> Option<String>) -> Result<S3Config, ConfigEr
     })
 }
 
+mod bedrock;
 mod hooks;
 mod kafka;
 mod keys;

@@ -24,6 +24,7 @@ sessions = { workspace = true }
 signals-valkey = { workspace = true }
 changes-kafka = { workspace = true }
 engine = { workspace = true }
+model-bedrock = { workspace = true }
 uuid = { workspace = true }
 deployments = { workspace = true }
 dreams = { workspace = true }
@@ -53,6 +54,7 @@ opentelemetry-otlp = { workspace = true }
 opentelemetry-appender-tracing = { workspace = true }
 tracing-opentelemetry = { workspace = true }
 chrono = { workspace = true }
+url = { workspace = true }
 
 [dev-dependencies]
 webhooks = { workspace = true }
