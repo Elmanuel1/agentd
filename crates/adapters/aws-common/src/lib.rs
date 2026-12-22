@@ -17,8 +17,10 @@ use aws_credential_types::provider::SharedCredentialsProvider;
 
 pub use aws_config::SdkConfig;
 pub use iam::{MskAuthToken, RdsAuthToken};
+pub use regional::{RegionalConfig, RoleRefusal, regional_config, role_refusal};
 
 mod iam;
+mod regional;
 
 /// The shared configuration in `region` (`None` takes `AWS_REGION`,
 /// `AWS_DEFAULT_REGION` or the profile's, else `us-east-1`), calling as
