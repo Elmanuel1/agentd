@@ -468,7 +468,8 @@ session (read, events, stream, and `POST …/events` with `user.tool_result`
 and `user.custom_tool_result` for the session's unanswered calls only), the
 files its session mounts (read and download, though no API key can download
 an upload), the outputs it saves (`POST /v1/files`, scoped to its session and
-downloadable, whatever `scope_id` says; it deletes only those), its agents'
+downloadable, whatever `scope_id` says; it lists its own session's files only,
+each output with the `path` its upload gave, and deletes only its outputs), its agents'
 skills, and the memory stores its session attaches (a write to one attached
 `read_only` is a 403). Anything else does not exist for it. Every token
 request reads its item, and a token whose item is `stopped` is a 401.
