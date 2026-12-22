@@ -6,7 +6,7 @@ use sessions::events::{AgentEvent, Event, EventId, EventPayload, SpanEvent, User
 
 use super::{CONTINUED, Kept, continued, texts};
 use crate::model::ModelResponse;
-use crate::turn::compact::checkpoint::is_compaction;
+use crate::turn::compact::checkpoint::{is_compaction, left_out, seq_of};
 
 /// Kept beside the end of a call whose reply filled the context window.
 const CONTEXT_FULL: &str = "context_full";
@@ -51,13 +51,22 @@ fn opens_turn(ev: &Event) -> bool {
 
 /// The calls of the thread's current turn that continued a reply the output
 /// cap cut off, in `events` (one thread's, oldest first): every such call
-/// since the input that opened the turn.
+/// since the input that opened the turn, those a checkpoint covers included.
 pub fn continuations(events: &[&Event], kept: &Kept) -> u32 {
-    let turn = events.iter().rev().take_while(|ev| !opens_turn(ev));
+    continuations_below(events, kept, i64::MAX)
+}
+
+/// The [`continuations`] whose end is numbered below `seq`.
+pub fn continuations_below(events: &[&Event], kept: &Kept, seq: i64) -> u32 {
+    let opened = events.iter().rposition(|ev| opens_turn(ev));
+    let turn = events.iter().skip(opened.map_or(0, |i| i + 1));
     let marked = turn.filter(|ev| {
-        matches!(ev.payload, EventPayload::Span(SpanEvent::ModelRequestEnd { .. })) && continued(kept, &ev.id)
+        matches!(ev.payload, EventPayload::Span(SpanEvent::ModelRequestEnd { .. }))
+            && continued(kept, &ev.id)
+            && seq_of(ev, kept).is_none_or(|at| at < seq)
     });
-    u32::try_from(marked.count()).unwrap_or(u32::MAX)
+    let earlier = opened.map_or_else(|| left_out(events, kept), |_| 0);
+    earlier.saturating_add(u32::try_from(marked.count()).unwrap_or(u32::MAX))
 }
 
 /// The events of the reply the next call continues, newest first: the

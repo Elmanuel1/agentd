@@ -22,6 +22,10 @@ pub struct Checkpoint {
     /// from the covered event on, an input moved past the cut included.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_seq: Option<i64>,
+    /// The current turn's continued calls below `from_seq`, which that read
+    /// leaves out.
+    #[serde(default)]
+    pub continued: u32,
     /// The model that wrote it.
     pub model: String,
     /// The Messages API's signed block, for an Anthropic model.
@@ -118,17 +122,34 @@ fn latest(events: &[&Event], kept: &Kept) -> Option<(usize, Checkpoint)> {
     })
 }
 
+/// `e`'s place in the log.
+pub fn seq_of(e: &Event, kept: &Kept) -> Option<i64> {
+    kept.get(&e.id)?.get("seq")?.as_i64()
+}
+
+/// The checkpoint `events` (one thread's) were read from, with the `seq` the
+/// read starts at; `None` when the thread was read whole.
+fn read_from(events: &[&Event], kept: &Kept) -> Option<(i64, Checkpoint)> {
+    let (_, cp) = latest(events, kept)?;
+    let from = cp.from_seq.unwrap_or(cp.through_seq);
+    let call = |e: &Event| matches!(e.payload, EventPayload::Span(SpanEvent::ModelRequestStart {}));
+    let whole = events.iter().any(|e| call(e) && seq_of(e, kept).is_some_and(|seq| seq < from));
+    (!whole).then_some((from, cp))
+}
+
+/// The continued calls of the current turn that a read from the latest
+/// checkpoint left out of `events` (one thread's), if no turn began since.
+pub fn left_out(events: &[&Event], kept: &Kept) -> u32 {
+    read_from(events, kept).map_or(0, |(_, cp)| cp.continued)
+}
+
 /// `events` (one thread's, oldest first) without the inputs its latest
 /// checkpoint covers whose calls were not read. A read from a checkpoint
 /// still brings every client message, and with no call to have taken it a
 /// covered one would pass for new. A thread read whole keeps every event.
 pub fn uncovered<'a>(events: &[&'a Event], kept: &Kept) -> Vec<&'a Event> {
-    let from = latest(events, kept).map_or(i64::MIN, |(_, cp)| cp.from_seq.unwrap_or(cp.through_seq));
-    let seq = |e: &Event| kept.get(&e.id).and_then(|k| k.get("seq")).and_then(Value::as_i64);
-    let covered = |e: &Event| seq(e).is_some_and(|seq| seq < from);
-    let call = |e: &Event| matches!(e.payload, EventPayload::Span(SpanEvent::ModelRequestStart {}));
-    let whole = events.iter().any(|e| call(e) && covered(e));
-    events.iter().copied().filter(|e| whole || !covered(e)).collect()
+    let from = read_from(events, kept).map_or(i64::MIN, |(from, _)| from);
+    events.iter().copied().filter(|e| seq_of(e, kept).is_none_or(|seq| seq >= from)).collect()
 }
 
 /// `events` (one thread's, oldest first) read from its latest checkpoint.

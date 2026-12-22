@@ -164,6 +164,26 @@ async fn e142_a_full_window_at_the_last_continuation_stops_the_turn_with_no_comp
 }
 
 #[tokio::test]
+async fn br_93_a_compaction_that_covers_a_continued_reply_keeps_it_in_the_turn_s_count() {
+    let Some(rig) = Rig::new().await else { return };
+    let call = || Say::Tool("unknown", json!({}));
+    let model = Scripted::new(vec![Say::Cut("the first part", None), call(), call(), call(), Say::Full("b")]);
+    *model.window.lock() = 2_000;
+    *model.input.lock() = 1_700;
+    let (app, _worker) = worker(&rig, model.clone(), Tune { continuations: 1, ..Tune::default() }).await;
+    let env = rig.environment("cloud").await;
+    let s = session(&app, &env, json!([])).await;
+    send(&app, &s, message("hello")).await;
+    let events = events_until(&app, &s, "session.status_idle", 1).await;
+    assert_eq!(events.last().unwrap()["stop_reason"], json!({"type": "retries_exhausted"}));
+    let asked = model.asked.lock();
+    assert_eq!(asked.iter().filter(|r| r.compact.is_none()).count(), 5, "no call follows the full window");
+    let last = asked.last().unwrap();
+    let sent = serde_json::to_string(&last.messages).unwrap();
+    assert!(last.compact.is_none() && !sent.contains("the first part"), "a checkpoint covers it: {sent}");
+}
+
+#[tokio::test]
 async fn e99_a_delegate_s_reply_that_filled_the_window_reaches_its_coordinator_whole() {
     let Some(rig) = Rig::new().await else { return };
     let name = format!("helper-{}", common::stamp());

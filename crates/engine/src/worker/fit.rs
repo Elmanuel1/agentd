@@ -18,7 +18,9 @@ use crate::turn::compact::estimate::estimate;
 use crate::turn::compact::next::{Next, next};
 use crate::turn::compact::prompt::cap;
 use crate::turn::compact::{BYTES_PER_TOKEN, summary};
+use crate::turn::history::cutoff::continuations_below;
 use crate::turn::history::{History, Kept, rebuild, thread_events};
+use crate::turn::sent::as_sent;
 
 /// A compaction the step runs instead of its turn.
 pub(super) struct Compacting {
@@ -101,12 +103,13 @@ impl Loop {
         cap(&mut messages, c.tool_output_limit);
         let Some(at) = cut.checked_sub(1) else { return Ok(None) };
         let Some(last) = view.prompt.get(at) else { return Ok(None) };
-        let seq_of =
-            |e: &&Event| log.kept.get(&e.id).and_then(|k| k.get("seq")).and_then(serde_json::Value::as_i64);
+        let seq_of = |e: &&Event| checkpoint::seq_of(e, log.kept);
         let seq = seq_of(last).unwrap_or_default();
         // An input the prompt moved past the cut can be numbered below `last`.
         let from_seq = view.prompt.iter().skip(at).filter_map(seq_of).min().unwrap_or(seq);
-        let through = summary::Through { id: last.id.clone(), seq, from_seq };
+        let own = as_sent(&checkpoint::uncovered(&events, log.kept), log.kept);
+        let continued = continuations_below(&own, log.kept, from_seq);
+        let through = summary::Through { id: last.id.clone(), seq, from_seq, continued };
         let mode = route(model).map_or(CompactionMode::Handoff, |r| r.compaction(model, &lists()));
         let ask = |mode| Compact { mode, instructions: summary::instructions(&view.prompt, mode) };
         let handoff = ask(CompactionMode::Handoff);
