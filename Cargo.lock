@@ -2542,20 +2542,19 @@ name = "model-bedrock"
 version = "0.1.0"
 dependencies = [
  "aws-common",
+ "aws-config",
  "aws-credential-types",
  "aws-sdk-bedrockruntime",
  "aws-smithy-http-client",
  "aws-smithy-runtime-api",
  "aws-smithy-types",
- "axum",
  "engine",
- "parking_lot 0.13.0",
  "serde_json",
  "sessions",
  "shared",
+ "test-support",
  "tokio",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]

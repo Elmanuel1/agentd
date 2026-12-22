@@ -2,13 +2,14 @@
 
 use std::time::Duration;
 
-use aws_common::{RegionalConfig, role_refusal};
+use aws_common::{RegionalConfig, authority, role_refusal};
 use aws_credential_types::Credentials;
 use aws_credential_types::credential_feature::AwsCredentialFeature as Feature;
 use aws_credential_types::provider::{ProvideCredentials, SharedCredentialsProvider};
 use tokio::time::timeout_at;
 
 use crate::BedrockConfig;
+use crate::connect::TCP_KEEPALIVE;
 
 /// How long finding the credentials' source may take.
 const LOOKUP: Duration = Duration::from_secs(5);
@@ -25,19 +26,13 @@ pub(crate) async fn announce(config: BedrockConfig, regional: RegionalConfig) {
         tracing::warn!("bedrock: AWS_BEARER_TOKEN_BEDROCK is ignored; requests are signed with SigV4");
     }
     let source = source(&config, &regional).await;
-    let host = config.endpoint.as_deref().map(host);
+    let host = config.endpoint.as_deref().map(authority);
     tracing::info!(
         region = %config.region, endpoint = host.unwrap_or("regional"), auth = "sigv4",
-        credentials = source.credentials, role = %source.role, tcp_keepalive_s = 30, sdk_retries = "off",
+        credentials = source.credentials, role = %source.role,
+        tcp_keepalive_s = TCP_KEEPALIVE.as_secs(), sdk_retries = "off",
         connect_timeout_s = 3.1, attempt_timeout = "none", "bedrock: the client is ready"
     );
-}
-
-/// The host and port of `endpoint`, without any user info or path.
-fn host(endpoint: &str) -> &str {
-    let rest = endpoint.split_once("://").map_or(endpoint, |(_, rest)| rest);
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    authority.rsplit('@').next().unwrap_or_default()
 }
 
 pub(crate) async fn source(config: &BedrockConfig, regional: &RegionalConfig) -> Source {

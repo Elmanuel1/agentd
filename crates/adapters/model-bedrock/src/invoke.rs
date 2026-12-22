@@ -29,13 +29,14 @@ impl BedrockApi for InvokeApi {
     ) -> BoxFuture<'a, Result<ModelResponse, ModelError>> {
         Box::pin(async move {
             let attempt = Attempt::new(&req.model, "invoke");
-            let sent: Kinds = req.messages.iter().flat_map(|m| &m.content).collect();
+            let body = body(req);
             tracing::debug!(
-                route = "bedrock", api = attempt.api, model = attempt.model, sent = %sent, left_out = "",
+                route = "bedrock", api = attempt.api, model = attempt.model, sent = %Kinds::sent_in(&body),
+                left_out = "",
                 "bedrock: a request"
             );
             let call = client.invoke_model().model_id(&req.model).content_type("application/json");
-            let call = call.accept("application/json").body(Blob::new(body(req).to_string()));
+            let call = call.accept("application/json").body(Blob::new(body.to_string()));
             let call = call.customize().interceptor(attempt.headers.clone());
             let reply = call.send().await.map_err(|e| attempt.failed(&e))?;
             let reply: Value = serde_json::from_slice(reply.body().as_ref())

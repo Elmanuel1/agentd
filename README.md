@@ -52,7 +52,7 @@ You need Git, Docker with Compose v2.20 or later, Python 3, and an Anthropic or 
    import anthropic
 
    client = anthropic.Anthropic(api_key=os.environ["AGENTD_API_KEY"], base_url="http://127.0.0.1:8080")
-   agent = client.beta.agents.create(name="hello", model="claude-opus-5-5")  # or an openrouter/ or bedrock/ id
+   agent = client.beta.agents.create(name="hello", model="claude-opus-5-5")  # or an openrouter/ id
    print(agent.id)
    ```
 

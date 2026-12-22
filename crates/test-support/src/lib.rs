@@ -169,11 +169,15 @@ impl std::io::Write for LogLines {
 }
 
 impl LogLines {
-    /// Keep this thread's lines at INFO and above.
+    /// Keep this thread's lines at DEBUG and above.
     pub fn capture() -> (Self, tracing::subscriber::DefaultGuard) {
         let lines = Self::default();
         let writer = lines.clone();
-        let subscriber = tracing_subscriber::fmt().json().with_writer(move || writer.clone()).finish();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_writer(move || writer.clone())
+            .finish();
         (lines, tracing::subscriber::set_default(subscriber))
     }
 

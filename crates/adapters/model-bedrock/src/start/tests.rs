@@ -80,8 +80,28 @@ async fn e20_e117_a_role_is_named_once_assumed_and_unresolved_otherwise() {
     assert_eq!(found(base(), Some(Chain::Nothing)).await, is("web identity", "unresolved"));
 }
 
-#[test]
-fn an_endpoint_is_logged_as_its_host_alone() {
-    assert_eq!(host("https://user:pass@vpce-1.example:443/path?q=1"), "vpce-1.example:443");
-    assert_eq!(host("http://[::1]:4566"), "[::1]:4566");
+#[tokio::test]
+async fn e20_the_start_line_says_how_bedrock_is_called_and_as_whom() {
+    let role = "arn:aws:iam::111122223333:role/r";
+    let config = BedrockConfig {
+        region: "us-east-1".into(),
+        role_arn: Some(role.into()),
+        endpoint: Some("https://user:pass@vpce-1.example/path".into()),
+        bearer_token_set: false,
+    };
+    assert!(!format!("{config:?}").contains("pass"), "BR-58");
+    let mut regional = regional_config("us-east-1", None).await;
+    let assumed = SharedCredentialsProvider::new(Chain::Gives(Feature::CredentialsStsAssumeRole));
+    regional.client = regional.client.into_builder().credentials_provider(assumed).build();
+    let base = Chain::Gives(Feature::CredentialsEnvVarsStsWebIdToken);
+    regional.base = Some(SharedCredentialsProvider::new(base));
+    let (lines, _guard) = test_support::LogLines::capture();
+    announce(config, regional).await;
+    let said = lines.holding("bedrock: the client is ready");
+    let expected = serde_json::json!([{
+        "level": "INFO", "message": "bedrock: the client is ready", "region": "us-east-1",
+        "endpoint": "vpce-1.example", "auth": "sigv4", "credentials": "web identity", "role": role,
+        "tcp_keepalive_s": 30, "sdk_retries": "off", "connect_timeout_s": 3.1, "attempt_timeout": "none",
+    }]);
+    assert_eq!(serde_json::Value::from(said), expected);
 }

@@ -3,22 +3,28 @@
 use std::collections::BTreeMap;
 
 use engine::model::Block;
+use serde_json::Value;
 
 /// How many blocks there are of each kind.
 #[derive(Debug, Default)]
-pub(crate) struct Kinds(BTreeMap<&'static str, usize>);
+pub(crate) struct Kinds(BTreeMap<String, usize>);
 
 impl Kinds {
     pub(crate) fn count(&mut self, block: &Block) {
-        *self.0.entry(kind(block)).or_default() += 1;
+        self.add(kind(block));
     }
-}
 
-impl<'a> FromIterator<&'a Block> for Kinds {
-    fn from_iter<I: IntoIterator<Item = &'a Block>>(blocks: I) -> Self {
+    /// The blocks of a Messages API `body`, as they are sent.
+    pub(crate) fn sent_in(body: &Value) -> Self {
         let mut kinds = Self::default();
-        blocks.into_iter().for_each(|block| kinds.count(block));
+        for block in list(body, "messages").iter().flat_map(|message| list(message, "content")) {
+            kinds.add(block.get("type").and_then(Value::as_str).unwrap_or_default());
+        }
         kinds
+    }
+
+    fn add(&mut self, kind: &str) {
+        *self.0.entry(kind.to_owned()).or_default() += 1;
     }
 }
 
@@ -27,6 +33,10 @@ impl std::fmt::Display for Kinds {
         let counts: Vec<String> = self.0.iter().map(|(kind, n)| format!("{kind}={n}")).collect();
         f.write_str(&counts.join(" "))
     }
+}
+
+fn list<'a>(of: &'a Value, field: &str) -> &'a [Value] {
+    of.get(field).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
 }
 
 fn kind(block: &Block) -> &'static str {

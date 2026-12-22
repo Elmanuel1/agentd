@@ -3,7 +3,6 @@
 
 use std::error::Error;
 
-use aws_config::sts::AssumeRoleProvider;
 use aws_config::{BehaviorVersion, Region, SdkConfig};
 use aws_credential_types::provider::SharedCredentialsProvider;
 use aws_sdk_sts::error::ProvideErrorMetadata;
@@ -35,23 +34,17 @@ impl LoadServiceConfig for NoServiceConfig {
 pub async fn regional_config(region: &str, role_arn: Option<&str>) -> RegionalConfig {
     let region = Region::new(region.to_owned());
     let loaded = aws_config::defaults(BehaviorVersion::latest()).region(region).load().await;
-    let shared = without_endpoints(loaded);
+    let shared = without_inherited(loaded);
     let base = shared.credentials_provider();
-    let client = match role_arn {
-        None => shared,
-        Some(role_arn) => {
-            let role = AssumeRoleProvider::builder(role_arn).session_name("agentd").configure(&shared);
-            let role = SharedCredentialsProvider::new(role.build().await);
-            shared.into_builder().credentials_provider(role).build()
-        }
-    };
-    RegionalConfig { client, base }
+    RegionalConfig { client: crate::as_role(shared, role_arn).await, base }
 }
 
-/// `loaded` with AWS's own endpoints for every service, STS included.
-fn without_endpoints(loaded: SdkConfig) -> SdkConfig {
+/// `loaded` with AWS's own endpoints for the clients built from it, the role's
+/// STS included, and no bearer token of a signed-in profile.
+fn without_inherited(loaded: SdkConfig) -> SdkConfig {
     let mut builder = loaded.into_builder().service_config(NoServiceConfig);
     builder.set_endpoint_url(None);
+    builder.set_token_provider(None);
     builder.build()
 }
 
@@ -83,7 +76,9 @@ pub fn role_refusal(error: &(dyn Error + 'static)) -> Option<RoleRefusal> {
 
 #[cfg(test)]
 mod tests {
+    use aws_credential_types::Token;
     use aws_credential_types::provider::error::CredentialsError;
+    use aws_credential_types::provider::token::SharedTokenProvider;
     use aws_sdk_sts::error::ErrorMetadata;
 
     use super::*;
@@ -102,7 +97,7 @@ mod tests {
     }
 
     #[test]
-    fn e101_e102_an_endpoint_the_environment_names_reaches_no_client() {
+    fn e101_e102_an_endpoint_or_token_the_environment_names_reaches_no_client() {
         #[derive(Debug)]
         struct Localstack;
         impl LoadServiceConfig for Localstack {
@@ -111,8 +106,10 @@ mod tests {
             }
         }
         let loaded = SdkConfig::builder().endpoint_url("http://localstack:4566").service_config(Localstack);
-        let config = without_endpoints(loaded.build());
+        let loaded = loaded.token_provider(SharedTokenProvider::new(Token::new("bearer", None)));
+        let config = without_inherited(loaded.build());
         assert_eq!(config.endpoint_url(), None);
+        assert!(config.token_provider().is_none());
         let key = ServiceConfigKey::builder()
             .service_id("Bedrock Runtime")
             .env("AWS_ENDPOINT_URL")

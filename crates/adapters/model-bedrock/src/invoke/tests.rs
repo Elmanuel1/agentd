@@ -73,3 +73,17 @@ fn e56_a_reply_with_no_content_is_an_empty_turn() {
     let reply = anthropic::parse(&json!({"content": [], "stop_reason": "end_turn", "usage": usage}));
     assert_eq!((reply.content, reply.stop), (Vec::new(), engine::model::StopKind::EndTurn));
 }
+
+#[test]
+fn br_68_a_summary_sent_as_text_counts_as_text() {
+    let block = Block::Compaction { content: "so far".into(), signature: "s".into() };
+    let messages = vec![
+        Message { role: Role::Assistant, content: vec![block] },
+        Message { role: Role::User, content: vec![Block::text("go on")] },
+    ];
+    let sent = |compaction_blocks| {
+        let req = ModelRequest { messages: messages.clone(), compaction_blocks, ..request(OPUS) };
+        Kinds::sent_in(&body(&req)).to_string()
+    };
+    assert_eq!((sent(true).as_str(), sent(false).as_str()), ("compaction=1 text=1", "text=2"));
+}

@@ -20,9 +20,8 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-axum = { workspace = true }
-parking_lot = { workspace = true }
-tracing-subscriber = { workspace = true }
+aws-config = { workspace = true }
+test-support = { workspace = true }
 
 [lints]
 workspace = true

@@ -1,18 +1,22 @@
 //! The client against a stand-in Bedrock on this machine.
 
-use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use aws_common::{RegionalConfig, regional_config};
-use aws_credential_types::Credentials;
 use aws_credential_types::provider::SharedCredentialsProvider;
+use aws_credential_types::provider::token::SharedTokenProvider;
+use aws_credential_types::{Credentials, Token};
+use aws_smithy_runtime_api::client::auth::AuthSchemeId;
 use engine::model::retry::Retry;
 use engine::model::{Block, ErrorClass, Message, Role};
 use serde_json::{Value, json};
+use test_support::LogLines;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::*;
+
+mod role;
 
 const SCENARIOS: &str = include_str!("../../../../.specs/bedrock-provider/test-scenarios.md");
 const HAIKU: &str = "us.anthropic.claude-haiku-4-5-20251001-v1:0";
@@ -55,18 +59,22 @@ impl Bedrock {
         self.asked.lock().unwrap().clone()
     }
 
+    fn config(&self) -> BedrockConfig {
+        BedrockConfig {
+            region: "eu-west-2".into(),
+            role_arn: None,
+            endpoint: Some(self.endpoint.clone()),
+            bearer_token_set: false,
+        }
+    }
+
     async fn model(&self) -> BedrockModel {
         let credentials = Credentials::new("AKID", SECRETS[0], Some(SECRETS[1].into()), None, "test");
         self.model_as(SharedCredentialsProvider::new(credentials)).await
     }
 
     async fn model_as(&self, credentials: SharedCredentialsProvider) -> BedrockModel {
-        let config = BedrockConfig {
-            region: "eu-west-2".into(),
-            role_arn: None,
-            endpoint: Some(self.endpoint.clone()),
-            bearer_token_set: false,
-        };
+        let config = self.config();
         let RegionalConfig { client, base } = regional_config(&config.region, None).await;
         let client = client.into_builder().credentials_provider(credentials).build();
         BedrockModel::over(&config, &RegionalConfig { client, base }).unwrap()
@@ -118,46 +126,9 @@ async fn complete(model: &BedrockModel, req: ModelRequest) -> Result<ModelRespon
     NativeModelClient::complete(model, req).await
 }
 
-/// The log lines written while it is held, as JSON.
-#[derive(Clone, Default)]
-struct Lines(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Lines {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Lines {
-    fn capture() -> (Self, tracing::subscriber::DefaultGuard) {
-        let lines = Self::default();
-        let writer = lines.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .json()
-            .with_max_level(tracing::Level::DEBUG)
-            .with_writer(move || writer.clone())
-            .finish();
-        (lines, tracing::subscriber::set_default(subscriber))
-    }
-
-    fn text(&self) -> String {
-        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
-    }
-
-    /// The `bedrock: a model call failed` lines, as their level and fields.
-    fn failures(&self) -> Vec<(String, Value)> {
-        let text = self.text();
-        let lines = text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap());
-        lines
-            .filter(|l| l["fields"]["message"] == "bedrock: a model call failed")
-            .map(|l| (l["level"].as_str().unwrap().to_owned(), l["fields"].clone()))
-            .collect()
-    }
+/// The `bedrock: a model call failed` lines.
+fn failures(lines: &LogLines) -> Vec<Value> {
+    lines.holding("bedrock: a model call failed")
 }
 
 #[tokio::test]
@@ -178,12 +149,28 @@ async fn each_model_goes_to_its_api_in_the_region_signed_with_sigv4() {
     }
 }
 
+#[tokio::test]
+async fn e21_a_bearer_token_and_a_preference_for_it_change_no_signature() {
+    let bedrock = Bedrock::answering(vec![ok(NOVA)]).await;
+    let mut regional = regional_config("eu-west-2", None).await;
+    let token = SharedTokenProvider::new(Token::new("CANARY-bearer", None));
+    let client = regional.client.into_builder().token_provider(token);
+    let client = client.auth_scheme_preference([AuthSchemeId::new("httpBearerAuth")]);
+    let credentials = Credentials::new("AKID", SECRETS[0], None, None, "test");
+    regional.client = client.credentials_provider(SharedCredentialsProvider::new(credentials)).build();
+    let model = BedrockModel::over(&bedrock.config(), &regional).unwrap();
+    complete(&model, request(NOVA)).await.unwrap();
+    let asked = bedrock.asked()[0].to_lowercase();
+    assert!(asked.contains("authorization: aws4-hmac-sha256") && !asked.contains("canary-bearer"), "BR-57");
+}
+
 /// Every row of table D that comes with a response: the error it becomes, the
-/// wait it asks for, and its one log line. D79 to D86 have none (`failure`).
+/// wait it asks for, and its one log line. D81 to D86 have none (`failure`).
 #[tokio::test]
 async fn d_scenarios() {
     let mut rows = 0;
-    for line in SCENARIOS.lines().filter(|l| l.starts_with("| D")) {
+    let row = |l: &&str| l.strip_prefix("| D").is_some_and(|rest| rest.starts_with(char::is_numeric));
+    for line in SCENARIOS.lines().filter(row) {
         let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
         let [scenario, api, answers, retry_after, expected, _] = cells.as_slice() else { panic!("{line}") };
         let model = if *api == "InvokeModel" { HAIKU } else { NOVA };
@@ -215,18 +202,39 @@ async fn d_scenarios() {
         };
         let bedrock = Bedrock::answering(vec![raw]).await;
         let model_client = bedrock.model().await;
-        let (lines, _guard) = Lines::capture();
+        let (lines, _guard) = LogLines::capture();
         let error = complete(&model_client, request(model)).await.unwrap_err();
         let class = if expected.starts_with("retryable") { ErrorClass::Retryable } else { ErrorClass::Fatal };
         assert_eq!(error.class, class, "{scenario}: {error}");
         assert_eq!(error.after, waits.then_some(Duration::from_secs(2)), "{scenario}: {error}");
         assert_eq!(bedrock.asked().len(), 1, "{scenario}: the SDK does not retry");
-        let failures = lines.failures();
+        let failures = failures(&lines);
         assert_eq!(failures.len(), 1, "{scenario}: {failures:?}");
-        let (level, fields) = &failures[0];
+        let fields = &failures[0];
+        let kind = match *answers {
+            a if a.contains("no error code") => "ServiceError",
+            "connection reset before a response" => "DispatchFailure",
+            "body read fails mid-response" => "ResponseError",
+            "a 200 whose body does not parse" if model == HAIKU => "parse_error",
+            "a 200 whose body does not parse" => "ResponseError",
+            a if a.starts_with("clock skew: ") => words[2],
+            _ => words[0],
+        };
+        let answered = match *answers {
+            "connection reset before a response" => Value::Null,
+            "body read fails mid-response" | "a 200 whose body does not parse" => json!(200),
+            _ => json!(status),
+        };
+        let api = if model == HAIKU { "invoke" } else { "converse" };
+        assert_eq!(error.kind, kind, "{scenario}: {error}");
+        let logged = ["model", "api", "code", "class", "status", "wait_ms"].map(|f| fields[f].clone());
+        let wait_ms = if waits { json!(2_000) } else { Value::Null };
+        let said = [json!(model), json!(api), json!(kind), json!(class.as_str()), answered, wait_ms];
+        assert_eq!(logged, said, "{scenario}");
+        assert!(!fields.to_string().contains("<html>") && !error.message.contains("<html>"), "{scenario}");
         let named =
             ["ERROR", "WARN", "INFO"].into_iter().find(|l| expected.contains(&format!("one {l} line")));
-        assert_eq!(Some(level.as_str()), named, "{scenario}: {expected}");
+        assert_eq!(fields["level"].as_str(), named, "{scenario}: {expected}");
         if error.message.contains("because") {
             assert!(error.message.contains(&status.to_string()), "{scenario}: {error}");
             assert_eq!(
@@ -292,7 +300,7 @@ async fn e21_a_bearer_token_in_the_environment_is_one_warning() {
         BedrockConfig { region: "eu-west-2".into(), role_arn: None, endpoint: None, bearer_token_set: true };
     let mut regional = regional_config(&config.region, None).await;
     regional.base = None;
-    let (lines, _guard) = Lines::capture();
+    let (lines, _guard) = LogLines::capture();
     crate::start::announce(config, regional).await;
     let text = lines.text();
     let warned: Vec<&str> = text.lines().filter(|l| l.contains("\"WARN\"")).collect();
@@ -326,22 +334,22 @@ async fn e17_e24_e25_no_line_or_debug_output_holds_a_prompt_or_a_credential() {
     let refused = response(400, headers, &format!("{{\"message\":\"{long}\"}}"));
     let bedrock = Bedrock::answering(vec![refused, ok(NOVA)]).await;
     let model = bedrock.model().await;
-    let (lines, _guard) = Lines::capture();
+    let (lines, _guard) = LogLines::capture();
     let error = complete(&model, request(NOVA)).await.unwrap_err();
     complete(&model, request(NOVA)).await.unwrap();
     let whole = format!("line one\n\u{1b}[31m{}", "x".repeat(2_000));
     assert!(error.message.contains(&whole));
-    assert_eq!(lines.failures()[0].1["error"], json!(whole), "whole, on one line");
+    assert_eq!(failures(&lines)[0]["error"], json!(whole), "whole, on one line");
     let ours: String = lines.text().lines().filter(|l| l.contains("model_bedrock")).collect();
     assert!(ours.contains("bedrock: a request"), "E23");
     let debug = format!("{model:?}");
-    assert!(debug.contains("eu-west-2") && debug.contains(&bedrock.endpoint));
+    assert!(debug.contains("eu-west-2") && debug.contains(aws_common::authority(&bedrock.endpoint)));
     for secret in SECRETS.into_iter().chain(["CANARY-prompt", "CANARY-system"]) {
         assert!(!ours.contains(secret) && !debug.contains(secret), "{secret}");
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn e13_e46_e71_a_model_s_limits_are_the_list_last_read_s_and_a_model_it_lacks_has_none() {
     let list = |window: u64| {
         json!({NOVA: {"litellm_provider": "bedrock_converse", "mode": "chat",

@@ -10,7 +10,8 @@ const SCENARIOS: &str = include_str!("../../../../../.specs/bedrock-provider/tes
 #[test]
 fn b_scenarios() {
     let mut rows = 0;
-    for line in SCENARIOS.lines().filter(|l| l.starts_with("| B")) {
+    let row = |l: &&str| l.strip_prefix("| B").is_some_and(|rest| rest.starts_with(char::is_numeric));
+    for line in SCENARIOS.lines().filter(row) {
         let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
         let [scenario, region, _, role, endpoint, bearer, expected, _] = cells.as_slice() else {
             panic!("{line}")

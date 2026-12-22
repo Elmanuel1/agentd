@@ -49,7 +49,7 @@ impl std::fmt::Debug for BedrockModel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("BedrockModel")
             .field("region", &self.region)
-            .field("endpoint", &self.endpoint)
+            .field("endpoint", &self.endpoint.as_deref().map(aws_common::authority))
             .finish_non_exhaustive()
     }
 }
@@ -69,7 +69,12 @@ impl NativeModelClient for BedrockModel {
     }
 
     async fn limits(&self, model: &str) -> Result<Limits, ModelError> {
-        let Some(models) = lists().models else {
+        let mut listed = lists();
+        if listed.models.is_none() {
+            reads::due().await;
+            listed = lists();
+        }
+        let Some(models) = listed.models else {
             let message = format!("the model list with the limits of `{model}` has not been read yet");
             return Err(ModelError::retryable("no_window", message).wait(Some(reads::next())));
         };

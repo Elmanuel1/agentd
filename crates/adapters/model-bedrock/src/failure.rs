@@ -111,13 +111,13 @@ where
     match error {
         SdkError::ServiceError(context) => {
             let meta = context.err();
-            let body =
-                || String::from_utf8_lossy(context.raw().body().bytes().unwrap_or_default()).into_owned();
+            // The body itself is never quoted: it can repeat the request.
             let Some(code) = meta.code() else {
-                let body = body();
-                return (ModelError::from_status(status, &body, answered.wait), body);
+                let detail = meta.message().unwrap_or("the response has no error code").to_owned();
+                let error = ModelError::from_status(status, &detail, answered.wait);
+                return (ModelError { kind: "ServiceError".into(), ..error }, detail);
             };
-            let detail = meta.message().map_or_else(body, str::to_owned);
+            let detail = meta.message().unwrap_or("the response has no message").to_owned();
             let message = format!("{status}: {code}: {detail}");
             let mapped = match RETRYABLE.contains(&code) {
                 true => ModelError::retryable(code, message).wait(answered.wait),
