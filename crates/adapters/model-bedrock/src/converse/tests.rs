@@ -124,6 +124,20 @@ fn e34_tool_blocks_are_text_when_no_tool_is_offered() {
 }
 
 #[test]
+fn br_68_blocks_are_counted_as_they_are_sent() {
+    let thinking = Block::Thinking { thinking: "hm".into(), signature: "s".into() };
+    let thread = vec![assistant(vec![thinking, call("t")]), user(vec![result("t", "x", false)])];
+    let counts = |tools| {
+        let req = ModelRequest { tools, ..request(NOVA, thread.clone()) };
+        let messages = messages::messages(&req, &CachePoints::of(&req)).unwrap();
+        (messages.sent.to_string(), messages.left_out.to_string())
+    };
+    // The omitted-messages text opens a thread that starts with a reply.
+    assert_eq!(counts(vec![tool("reads")]), ("text=1 tool_result=1 tool_use=1".into(), "thinking=1".into()));
+    assert_eq!(counts(Vec::new()), ("text=3".into(), "thinking=1".into()));
+}
+
+#[test]
 fn e31_e126_a_handoff_joins_the_user_s_last_message_and_a_cut_thread_still_starts_with_the_user() {
     let thread = vec![assistant(vec![call("t")]), user(vec![result("t", "x", false)])];
     let compact = Some(Compact { mode: CompactionMode::Handoff, instructions: "hand off".into() });

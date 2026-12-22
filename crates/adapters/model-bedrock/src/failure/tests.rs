@@ -8,13 +8,13 @@ type Failure = SdkError<ConverseError, HttpResponse>;
 
 #[test]
 fn d79_to_d86_a_failure_with_no_response_is_named_by_the_sdk() {
-    let failures: [(&str, fn() -> ConnectorError); 3] = [
-        ("connection reset", || ConnectorError::io("connection reset".into())),
-        ("connect timed out", || ConnectorError::timeout("connect timed out".into())),
-        ("no credentials", || ConnectorError::user("no credentials".into())),
+    let retried = [
+        ("connection reset", ConnectorError::io("connection reset".into())),
+        ("connect timed out", ConnectorError::timeout("connect timed out".into())),
+        ("no credentials", ConnectorError::user("no credentials".into())),
     ];
     let retried =
-        failures.map(|(said, error)| (said, SdkError::dispatch_failure(error()), "DispatchFailure", "WARN"));
+        retried.map(|(said, error)| (said, SdkError::dispatch_failure(error), "DispatchFailure", "WARN"));
     let refused: Failure = SdkError::construction_failure("no model id");
     let refused = ("no model id", refused, "ConstructionFailure", "INFO");
     for (said, failure, kind, level) in retried.into_iter().chain([refused]) {

@@ -146,7 +146,9 @@ pub(super) fn flag(
 fn endpoint(get: &impl Fn(&str) -> Option<String>, var: &'static str) -> Result<Option<String>, ConfigError> {
     match get(var) {
         Some(e) => match aws_common::endpoint_problem(&e) {
-            Some(problem) => Err(ConfigError { var, reason: format!("`{e}` {problem}") }),
+            Some(problem) => {
+                Err(ConfigError { var, reason: format!("`{}` {problem}", aws_common::authority(&e)) })
+            }
             None => Ok(Some(e)),
         },
         None => Ok(None),

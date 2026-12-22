@@ -71,3 +71,12 @@ fn e121_a_region_that_is_not_one_refuses_to_start() {
         config(&[("AGENTD_BEDROCK_REGION", good)]).unwrap();
     }
 }
+
+#[test]
+fn a_refused_endpoint_is_named_by_its_host_alone() {
+    for bad in ["http://user:pass@localstack:4566/x", "http://user:pass@bedrock.example.com/x"] {
+        let vars = [("AGENTD_BEDROCK_REGION", "us-east-1"), ("AGENTD_BEDROCK_ENDPOINT", bad)];
+        let reason = config(&vars).unwrap_err().reason;
+        assert!(!reason.contains("pass") && !reason.contains("/x"), "{reason}");
+    }
+}

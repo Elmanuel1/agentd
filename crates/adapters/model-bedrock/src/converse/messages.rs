@@ -27,16 +27,13 @@ pub(super) fn messages(req: &ModelRequest, points: &CachePoints) -> Result<Messa
     if let Some(handoff) = &req.compact {
         thread.push(Message { role: Role::User, content: vec![Block::text(handoff.instructions.clone())] });
     }
-    let (mut sent, mut left_out) = (Kinds::default(), Kinds::default());
+    let mut left_out = Kinds::default();
     let mut merged: Vec<(Role, Vec<ContentBlock>)> = Vec::new();
     for (at, message) in thread.iter().enumerate() {
         let mut blocks = Vec::new();
         for block in &message.content {
             match convert(block, req)? {
-                Some(converted) => {
-                    sent.count(block);
-                    blocks.push(converted);
-                }
+                Some(converted) => blocks.push(converted),
                 None => left_out.count(block),
             }
         }
@@ -54,6 +51,7 @@ pub(super) fn messages(req: &ModelRequest, points: &CachePoints) -> Result<Messa
     if merged.first().is_some_and(|(role, _)| *role == Role::Assistant) {
         merged.insert(0, (Role::User, vec![ContentBlock::Text(OMITTED.into())]));
     }
+    let sent = sent(merged.iter().flat_map(|(_, blocks)| blocks));
     let build = |(role, blocks): (Role, Vec<ContentBlock>)| {
         let role = match role {
             Role::User => ConversationRole::User,
@@ -63,6 +61,20 @@ pub(super) fn messages(req: &ModelRequest, points: &CachePoints) -> Result<Messa
     };
     let messages = merged.into_iter().map(build).collect::<Result<_, _>>()?;
     Ok(Messages { messages, sent, left_out })
+}
+
+/// The blocks of each kind that go, cache points aside.
+fn sent<'a>(blocks: impl Iterator<Item = &'a ContentBlock>) -> Kinds {
+    let mut kinds = Kinds::default();
+    for block in blocks {
+        match block {
+            ContentBlock::Text(_) => kinds.add("text"),
+            ContentBlock::ToolUse(_) => kinds.add("tool_use"),
+            ContentBlock::ToolResult(_) => kinds.add("tool_result"),
+            _ => {}
+        }
+    }
+    kinds
 }
 
 /// `block` as Converse takes it; `None` for one it is not sent.

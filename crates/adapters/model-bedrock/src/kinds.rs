@@ -23,7 +23,7 @@ impl Kinds {
         kinds
     }
 
-    fn add(&mut self, kind: &str) {
+    pub(crate) fn add(&mut self, kind: &str) {
         *self.0.entry(kind.to_owned()).or_default() += 1;
     }
 }

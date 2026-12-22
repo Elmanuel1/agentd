@@ -19,6 +19,7 @@ pub(super) fn from_lookup(
     }
     let endpoint = endpoint(&set, ENDPOINT)?;
     if let Some(e) = endpoint.as_deref().filter(|e| !is_private(e)) {
+        let e = aws_common::authority(e);
         let reason = format!("`{e}` is plain http to a host that is not loopback; use https://");
         return Err(ConfigError { var: ENDPOINT, reason });
     }
