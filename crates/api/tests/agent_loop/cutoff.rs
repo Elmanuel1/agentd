@@ -18,6 +18,29 @@ fn stops<'a>(events: &'a [Value], kind: &str) -> Vec<&'a Value> {
     events.iter().filter(|e| e["type"] == kind).map(|e| &e["stop_reason"]["type"]).collect()
 }
 
+/// A session of an agent `coordinator` whose roster is one agent, `helper`.
+pub(super) async fn coordinate(rig: &Rig, app: &axum::Router, coordinator: &str, helper: &str) -> String {
+    let env = rig.environment("cloud").await;
+    let helper = json!({"name": helper, "model": "claude-haiku-5-5"});
+    let (_, helper) = send_to(app, request("POST", "/v1/agents", Auth::Key(KEY), Some(helper))).await;
+    let coord = json!({
+        "name": coordinator, "model": "claude-haiku-5-5",
+        "multiagent": {"type": "coordinator", "agents": [{"type": "agent", "id": helper["id"], "version": helper["version"]}]},
+    });
+    let (_, coord) = send_to(app, request("POST", "/v1/agents", Auth::Key(KEY), Some(coord))).await;
+    let body = json!({"agent": coord["id"], "environment_id": env});
+    let (_, created) = send_to(app, request("POST", "/v1/sessions", Auth::Key(KEY), Some(body))).await;
+    created["id"].as_str().unwrap().to_owned()
+}
+
+/// Whether a request of `agent`'s held `text` in one block.
+pub(super) fn heard(model: &Scripted, agent: &str, text: &str) -> bool {
+    let asked = model.asked.lock();
+    let mut blocks =
+        asked.iter().filter(|r| r.agent == agent).flat_map(|r| &r.messages).flat_map(|m| &m.content);
+    blocks.any(|b| matches!(b, Block::Text { text: said } if said.contains(text)))
+}
+
 #[tokio::test]
 async fn a_cut_off_response_is_continued_in_the_same_turn() {
     let Some(rig) = Rig::new().await else { return };
@@ -130,7 +153,6 @@ async fn a_call_s_output_cap_is_the_model_s_own_maximum_when_lower_than_the_unst
 #[tokio::test]
 async fn a_helper_s_continued_reply_reaches_its_coordinator_whole() {
     let Some(rig) = Rig::new().await else { return };
-    let env = rig.environment("cloud").await;
     let name = format!("helper-{}", super::common::stamp());
     let coordinator = format!("coord-{}", super::common::stamp());
     let model = Scripted::per_agent(vec![
@@ -145,34 +167,20 @@ async fn a_helper_s_continued_reply_reaches_its_coordinator_whole() {
         (name.clone(), vec![Say::Cut("rows 1-40, ", None), Say::Text("rows 41-80")]),
     ]);
     let (app, _worker) = on_loop(&rig, model.clone()).await;
-    let helper = json!({"name": name, "model": "claude-haiku-5-5"});
-    let (_, helper) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(helper))).await;
-    let coord = json!({
-        "name": coordinator, "model": "claude-haiku-5-5",
-        "multiagent": {"type": "coordinator", "agents": [{"type": "agent", "id": helper["id"], "version": helper["version"]}]},
-    });
-    let (_, coord) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(coord))).await;
-    let body = json!({"agent": coord["id"], "environment_id": env});
-    let (_, created) = send_to(&app, request("POST", "/v1/sessions", Auth::Key(KEY), Some(body))).await;
-    let s = created["id"].as_str().unwrap().to_owned();
+    let s = coordinate(&rig, &app, &coordinator, &name).await;
     send(&app, &s, message("run it")).await;
     let events = events_until(&app, &s, "session.status_idle", 1).await;
     assert_eq!(events.last().unwrap()["stop_reason"], json!({"type": "end_turn"}));
-    let asked = model.asked.lock();
-    let heard = asked.iter().filter(|r| r.agent == coordinator).any(|r| {
-        r.messages
-            .iter()
-            .flat_map(|m| &m.content)
-            .any(|b| matches!(b, Block::Text { text } if text.contains("rows 1-40, rows 41-80")))
-    });
-    assert!(heard, "the coordinator hears both parts of the helper's reply");
+    assert!(
+        heard(&model, &coordinator, "rows 1-40, rows 41-80"),
+        "the coordinator hears both parts of the helper's reply"
+    );
 }
 
 #[tokio::test]
 async fn a_helper_s_reply_continued_across_a_compaction_reaches_its_coordinator_whole() {
     // The checkpoint covers the reply's first part: the helper reads its thread whole.
     let Some(rig) = Rig::new().await else { return };
-    let env = rig.environment("cloud").await;
     let name = format!("helper-{}", super::common::stamp());
     let coordinator = format!("coord-{}", super::common::stamp());
     let model = Scripted::per_agent(vec![
@@ -197,26 +205,12 @@ async fn a_helper_s_reply_continued_across_a_compaction_reaches_its_coordinator_
     *model.window.lock() = 2_000;
     *model.input.lock() = 1_700;
     let (app, _worker) = on_loop(&rig, model.clone()).await;
-    let helper = json!({"name": name, "model": "claude-haiku-5-5"});
-    let (_, helper) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(helper))).await;
-    let coord = json!({
-        "name": coordinator, "model": "claude-haiku-5-5",
-        "multiagent": {"type": "coordinator", "agents": [{"type": "agent", "id": helper["id"], "version": helper["version"]}]},
-    });
-    let (_, coord) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(coord))).await;
-    let body = json!({"agent": coord["id"], "environment_id": env});
-    let (_, created) = send_to(&app, request("POST", "/v1/sessions", Auth::Key(KEY), Some(body))).await;
-    let s = created["id"].as_str().unwrap().to_owned();
+    let s = coordinate(&rig, &app, &coordinator, &name).await;
     send(&app, &s, message("run it")).await;
     let events = events_until(&app, &s, "session.status_idle", 1).await;
     assert_eq!(events.last().unwrap()["stop_reason"], json!({"type": "end_turn"}));
-    let asked = model.asked.lock();
-    let compacted = asked.iter().filter(|r| r.agent == name && r.compact.is_some()).count();
+    let compacted = model.asked.lock().iter().filter(|r| r.agent == name && r.compact.is_some()).count();
     assert!(compacted >= 1, "the helper compacts inside its reply: {compacted}");
-    let heard = asked.iter().filter(|r| r.agent == coordinator).any(|r| {
-        r.messages.iter().flat_map(|m| &m.content).any(
-            |b| matches!(b, Block::Text { text } if text.contains("rows 1-20, rows 21-40, rows 41-60, rows 61-80")),
-        )
-    });
-    assert!(heard, "the coordinator hears every part of the helper's reply");
+    let whole = "rows 1-20, rows 21-40, rows 41-60, rows 61-80";
+    assert!(heard(&model, &coordinator, whole), "the coordinator hears every part of the helper's reply");
 }
