@@ -109,15 +109,33 @@ pub fn is_compaction(e: &Event, kept: &Kept) -> bool {
     }
 }
 
+/// The latest checkpoint in `events`, and where it is.
+fn latest(events: &[&Event], kept: &Kept) -> Option<(usize, Checkpoint)> {
+    events.iter().enumerate().rev().find_map(|(i, e)| {
+        let is = matches!(e.payload, EventPayload::Agent(AgentEvent::ThreadContextCompacted {}));
+        let cp: Checkpoint = serde_json::from_value(kept.get(&e.id)?.get("checkpoint")?.clone()).ok()?;
+        is.then_some((i, cp))
+    })
+}
+
+/// `events` (one thread's, oldest first) without the inputs its latest
+/// checkpoint covers whose calls were not read. A read from a checkpoint
+/// still brings every client message, and with no call to have taken it a
+/// covered one would pass for new. A thread read whole keeps every event.
+pub fn uncovered<'a>(events: &[&'a Event], kept: &Kept) -> Vec<&'a Event> {
+    let from = latest(events, kept).map_or(i64::MIN, |(_, cp)| cp.from_seq.unwrap_or(cp.through_seq));
+    let seq = |e: &Event| kept.get(&e.id).and_then(|k| k.get("seq")).and_then(Value::as_i64);
+    let covered = |e: &Event| seq(e).is_some_and(|seq| seq < from);
+    let call = |e: &Event| matches!(e.payload, EventPayload::Span(SpanEvent::ModelRequestStart {}));
+    let whole = events.iter().any(|e| call(e) && covered(e));
+    events.iter().copied().filter(|e| whole || !covered(e)).collect()
+}
+
 /// `events` (one thread's, oldest first) read from its latest checkpoint.
 pub fn view<'a>(events: &[&'a Event], kept: &Kept) -> View<'a> {
     let flagged = |id: &EventId| marked(kept, id);
     let compaction = |e: &Event| is_compaction(e, kept);
-    let latest = events.iter().enumerate().rev().find_map(|(i, e)| {
-        let is = matches!(e.payload, EventPayload::Agent(AgentEvent::ThreadContextCompacted {}));
-        let cp: Checkpoint = serde_json::from_value(kept.get(&e.id)?.get("checkpoint")?.clone()).ok()?;
-        is.then_some((i, cp))
-    });
+    let latest = latest(events, kept);
     let mut starts = events
         .iter()
         .rev()
@@ -141,15 +159,7 @@ pub fn view<'a>(events: &[&'a Event], kept: &Kept) -> View<'a> {
         |from: usize| events.iter().skip(from + 1).copied().filter(|e| !compaction(e)).collect::<Vec<_>>();
     // A checkpoint covers a prefix of the prompt as sent, so its cut is found
     // there: an input moved past it was not summarised.
-    // A read from the checkpoint still brings every client message: those numbered
-    // below where it starts are in the summary, and no call kept there took them.
-    let from = latest.as_ref().map_or(i64::MIN, |(_, cp)| cp.from_seq.unwrap_or(cp.through_seq));
-    let seq = |e: &Event| kept.get(&e.id).and_then(|k| k.get("seq")).and_then(Value::as_i64);
-    let all = events
-        .iter()
-        .copied()
-        .filter(|e| !compaction(e) && seq(e).is_none_or(|seq| seq >= from))
-        .collect::<Vec<_>>();
+    let all: Vec<&Event> = uncovered(events, kept).into_iter().filter(|e| !compaction(e)).collect();
     let mut sent = as_sent(&all, kept);
     let Some((at, cp)) = latest else {
         return View {

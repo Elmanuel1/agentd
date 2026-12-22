@@ -100,12 +100,11 @@ impl NativeModelClient for ModelRouter {
     async fn complete(&self, mut req: ModelRequest) -> Result<ModelResponse, ModelError> {
         let model = req.model.clone();
         let (route, client) = self.pick(&model)?;
-        let mut admitted = lists();
+        if req.budgeted && !route.reports_cost() && lists().models.is_none() {
+            reads::due().await;
+        }
+        let admitted = lists();
         if req.budgeted {
-            if admitted.models.is_none() && !route.reports_cost() {
-                reads::due().await;
-                admitted = lists();
-            }
             priced(route, &model, &admitted)?;
         }
         req.model = route.sent(&model).to_owned();

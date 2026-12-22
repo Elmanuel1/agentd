@@ -139,7 +139,8 @@ impl Loop {
             Ok(None) => {}
         }
         let scope = (!thread.primary).then(|| thread.id.clone());
-        let own = sent::as_sent(&thread_events(&read, scope.as_ref()), &kept);
+        let own = checkpoint::uncovered(&thread_events(&read, scope.as_ref()), &kept);
+        let own = sent::as_sent(&own, &kept);
         let (tools, mut request) =
             self.request(ws, &session, &thread, history.messages, &servers.tools()).await;
         request.previous = previous_call(&own, &kept, model);
