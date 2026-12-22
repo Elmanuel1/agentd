@@ -57,7 +57,7 @@ enum Say {
     Empty,
     /// Stop at the output cap after this text, and a call it cut off when given.
     Cut(&'static str, Option<&'static str>),
-    /// Fill the context window after this text, and a call it cut off.
+    /// Fill the context window after unsigned thinking and this text, and a call it cut off.
     Full(&'static str),
     Fail(ModelError),
 }
@@ -161,7 +161,8 @@ impl NativeModelClient for Scripted {
             Say::Full(text) => {
                 let call =
                     Block::ToolUse { id: "toolu_1".into(), name: "bash".into(), input: json!({"comm": ""}) };
-                (vec![Block::text(text), call], StopKind::ContextFull)
+                let thinking = Block::Thinking { thinking: "hm".into(), signature: String::new() };
+                (vec![thinking, Block::text(text), call], StopKind::ContextFull)
             }
             Say::Fail(e) => return Err(e),
         };

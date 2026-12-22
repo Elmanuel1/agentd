@@ -155,6 +155,18 @@ mod tests {
     }
 
     #[test]
+    fn e11_a_long_prompt_pays_the_long_prompt_rates_and_never_the_batch_ones() {
+        let r = rates(json!({
+            "input_cost_per_token": 1e-06, "output_cost_per_token": 2e-06,
+            "input_cost_per_token_above_200k_tokens": 3e-06, "output_cost_per_token_above_200k_tokens": 4e-06,
+            "input_cost_per_token_batches": 5e-07, "output_cost_per_token_batches": 1e-06,
+            "input_cost_per_token_above_200k_tokens_batches": 1.5e-06,
+        }))
+        .unwrap();
+        assert_eq!((r.at(250_000).input, r.at(250_000).output), (3_000, 4_000));
+    }
+
+    #[test]
     fn e12_a_missing_cache_rate_is_the_input_rate_of_its_tier() {
         let r = rates(json!({
             "input_cost_per_token": 1e-06, "output_cost_per_token": 2e-06,
