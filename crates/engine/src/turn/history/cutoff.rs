@@ -1,9 +1,32 @@
-//! A reply the output cap cut off, and the calls that continue it.
+//! A reply the output cap or a full context window cut off, and the calls
+//! that continue it.
 
-use sessions::events::{AgentEvent, Event, EventPayload, SpanEvent, UserEvent};
+use serde_json::{Value, json};
+use sessions::events::{AgentEvent, Event, EventId, EventPayload, SpanEvent, UserEvent};
 
-use super::{Kept, continued, texts};
+use super::{CONTINUED, Kept, continued, texts};
+use crate::model::ModelResponse;
 use crate::turn::compact::checkpoint::is_compaction;
+
+/// Kept beside the end of a call whose reply filled the context window.
+const CONTEXT_FULL: &str = "context_full";
+
+/// `kept` with what the next step needs of a reply that was cut off: whether
+/// the next call `continues` it, and whether the thread must compact first.
+pub fn cut_marker(kept: Option<Value>, reply: &ModelResponse, continues: bool) -> Option<Value> {
+    let full = reply.stop == crate::model::StopKind::ContextFull;
+    let marks = [(CONTINUED, reply.cut_off() && continues), (CONTEXT_FULL, full)];
+    marks.into_iter().filter(|(_, set)| *set).fold(kept, |kept, (mark, _)| {
+        let mut kept = kept.unwrap_or_else(|| json!({}));
+        crate::json::set(&mut kept, mark, Value::Bool(true));
+        Some(kept)
+    })
+}
+
+/// Whether the reply of the call that `end` ended filled the context window.
+pub fn filled_context(kept: &Kept, end: &EventId) -> bool {
+    kept.get(end).is_some_and(|k| k.get(CONTEXT_FULL) == Some(&Value::Bool(true)))
+}
 
 /// Whether `ev` starts a turn of its thread: an input from the client, a
 /// message from another thread, or a grader's feedback. Tool calls, their

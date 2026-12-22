@@ -34,14 +34,7 @@ fn reply(calls: &[&str]) -> ModelResponse {
         input: json!({"result": "satisfied", "findings": []}),
     });
     content.extend(uses);
-    ModelResponse {
-        content,
-        stop: StopKind::ToolUse,
-        usage: ModelUsage::default(),
-        thought: false,
-        reasoning: None,
-        cost: None,
-    }
+    ModelResponse { content, stop: StopKind::ToolUse, ..ModelResponse::default() }
 }
 
 fn wire(events: &[Event]) -> Vec<Value> {
@@ -657,7 +650,7 @@ fn a_thread_s_step_records_the_inputs_its_prompt_reads_since_its_last_call() {
         std::slice::from_ref(&more.id),
         "the report after its last call, and nothing before it"
     );
-    assert_eq!(crate::turn::sent::beside(&step.took), json!({"took": [more.id]}));
+    assert_eq!(crate::turn::sent::beside(&step.took, "m"), json!({"took": [more.id], "model": "m"}));
 }
 
 #[test]
@@ -680,7 +673,7 @@ fn a_continued_reply_with_a_compaction_inside_reads_its_thread_whole() {
     };
     let mut events: Vec<Event> = ["A", "B", "C"].iter().flat_map(|t| call(t)).collect();
     let compaction = turn.event(SpanEvent::ModelRequestStart {});
-    kept.insert(compaction.id.clone(), checkpoint::attempt());
+    kept.insert(compaction.id.clone(), checkpoint::attempt("m"));
     let compaction_end = turn.event(SpanEvent::ModelRequestEnd {
         model_request_start_id: compaction.id.clone(),
         is_error: false,

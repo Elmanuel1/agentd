@@ -14,8 +14,8 @@ use super::usage;
 use serde_json::{Value, json};
 use shared::ContentBlock;
 
-use crate::model::{Block, ModelResponse, StopKind};
-use crate::turn::history::{CONTINUED, Kept};
+use crate::model::{Block, ModelResponse};
+use crate::turn::history::{Kept, cut_marker};
 use crate::turn::policy::{Disposition, Toolbox};
 
 /// What the reply leads to.
@@ -68,10 +68,10 @@ pub(super) struct Call<'a> {
 /// The reply's events, and how the step ends.
 pub(super) fn led(c: &Call<'_>, r: &ModelResponse) -> Led {
     let (turn, start, tools, cloud, more) = (c.turn, c.start, c.tools, c.cloud, c.more);
-    // A reply cut off at the output cap keeps what it finished: its signed
+    // A reply cut off, by the output cap or a full window, keeps what it finished: its signed
     // thinking and its text. A call it cut off did not run, and its model
     // makes it again in the call that continues it.
-    let cut = r.stop == StopKind::MaxTokens;
+    let cut = r.cut_off();
     let (mut events, mut engine) = (Vec::new(), Vec::new());
     if r.thought {
         let blocks: Vec<&Block> = r
@@ -212,13 +212,9 @@ pub(super) fn led(c: &Call<'_>, r: &ModelResponse) -> Led {
         // agentd asks every call at standard speed.
         model_usage: SpanModelUsage { tokens: r.usage.clone(), speed: Some(ModelSpeed::Standard) },
     });
-    let mut kept = usage::nanos(r).map(usage::kept);
     // Marks the call the next one continues: the conversation asks its model
     // to go on after it, and the turn counts it against its continuations.
-    if cut && c.continues {
-        let k = kept.get_or_insert_with(|| json!({}));
-        crate::json::set(k, CONTINUED, Value::Bool(true));
-    }
+    let kept = cut_marker(usage::nanos(r).map(usage::kept), r, c.continues);
     engine.extend(kept.map(|k| (end.id.clone(), k)));
     events.push(end);
     events.extend(after);

@@ -3,16 +3,18 @@
 //! session's own step (`session.rs`) takes the client's events and starts the
 //! threads, so a session's threads step at the same time.
 
-use serde_json::json;
 use sessions::events::{Event, EventId, SessionEvent, SpanEvent, StopReason};
 use sessions::steps::{Claim, StepEnd};
 use sessions::store::StoreError;
 use sessions::types::SessionStatus;
 use shared::BackendError;
+use shared::route::route;
 use shared::tenancy::RUNTIME_QUEUE;
 
 use super::Loop;
-use super::compact::{Log, Opened};
+use super::compact::Opened;
+use super::cutoff::stop_cut_off;
+use super::fit::Log;
 use super::reply::{Call, Prior, led};
 use super::rubrics;
 use super::settle::settle;
@@ -20,10 +22,11 @@ use super::stall::abandoned;
 use super::status::{arrived_for, busy};
 use super::take::{Taken, take};
 use super::turn::{batch, opening, thread_idle};
-use super::usage::{over_budget, spent};
+use super::usage::{over_budget, provider, spent};
 use super::watch::Watch;
-use crate::model::{ModelError, ModelProvider, StopKind};
+use crate::model::{ModelError, StopKind};
 use crate::turn::compact::checkpoint;
+use crate::turn::compact::previous::previous_call;
 use crate::turn::history::{Kept, Unanswered, continuations, continued_text, thread_events};
 use crate::turn::sent;
 
@@ -98,7 +101,7 @@ impl Loop {
         }
         let agent = thread.agent.clone();
         let model = &agent.config.model.id;
-        let provider = ModelProvider::of(model).name();
+        let provider = provider(model);
         if !self.admitted(claim, provider).await? {
             return Ok(());
         }
@@ -109,7 +112,9 @@ impl Loop {
         }
         let errors = errors.into_iter().map(|error| turn.event(SessionEvent::Error { error }));
         let mut history = history;
-        let fit = self.fit(&thread, &Log { read: &read, kept: &kept, rubrics: &rubrics }, &mut history).await;
+        let fit = self
+            .fit(&thread, &Log { session: id, read: &read, kept: &kept, rubrics: &rubrics }, &mut history)
+            .await;
         let start = turn.event(SpanEvent::ModelRequestStart {});
         let start_id = start.id.clone();
         let mut running = Vec::new();
@@ -118,7 +123,10 @@ impl Loop {
         running.extend(ongoing.map(|span| Event { session_thread_id: None, ..turn.event(span) }));
         let mut opening =
             opening(taken, arrived, running, answers.into_iter().chain(errors).chain([start]).collect());
-        let beside = if matches!(fit, Ok(Some(_))) { checkpoint::attempt() } else { sent::beside(&took) };
+        let beside = match fit {
+            Ok(Some(_)) => checkpoint::attempt(model),
+            _ => sent::beside(&took, model),
+        };
         opening.engine.push((start_id.clone(), beside));
         if !self.write(claim, &opening, None).await? {
             return Ok(());
@@ -129,7 +137,11 @@ impl Loop {
             Ok(Some(c)) => return self.compact(claim, session, opened, c, &servers.tools()).await,
             Ok(None) => {}
         }
-        let (tools, request) = self.request(ws, &session, &thread, history.messages, &servers.tools()).await;
+        let scope = (!thread.primary).then(|| thread.id.clone());
+        let own = sent::as_sent(&thread_events(&read, scope.as_ref()), &kept);
+        let (tools, mut request) =
+            self.request(ws, &session, &thread, history.messages, &servers.tools()).await;
+        request.previous = previous_call(&own, &kept, model);
         let mut watch = Watch {
             rx: self.signals.subscribe(),
             log: self.stores.log.clone(),
@@ -164,8 +176,6 @@ impl Loop {
                 }
                 let later = self.stores.log.unprocessed_events(ws, id).await.map_err(BackendError::new)?;
                 let more = arrived_for(&thread, &log, &later);
-                let scope = (!thread.primary).then(|| thread.id.clone());
-                let own = sent::as_sent(&thread_events(&read, scope.as_ref()), &kept);
                 let continued = continuations(&own, &kept);
                 let continues = continued < self.models.continuations;
                 let prior = Prior { earlier: continued_text(&own, &kept), kept: &kept };
@@ -184,26 +194,12 @@ impl Loop {
                     earlier: &prior.earlier,
                 };
                 let mut out = led(&call, &reply);
-                match reply.stop == StopKind::MaxTokens && !continues {
-                    // The turn has continued its cut-off replies as often as
-                    // it may: it stops, as live's turns stop only on
-                    // `end_turn`, `requires_action`, `budget_reached` or
-                    // `retries_exhausted`, never as if it had finished.
-                    true => {
-                        let message = format!(
-                            "The model's response reached the maximum output length ({} tokens) after {continued} \
-                             continuations in this turn (AGENTD_MAX_CONTINUATIONS); the turn stopped.",
-                            reply.usage.output_tokens
-                        );
-                        let error = json!({"type": "model_error", "message": message});
-                        out.events.push(turn.event(SessionEvent::Error { error }));
-                        let why = "The grader's responses kept reaching the maximum output length before it gave a grade.";
-                        let (stopped, v) =
-                            abandoned(&turn, &session, &thread, StopReason::RetriesExhausted {}, why);
-                        out.events.extend(stopped);
-                        out.evaluation = v;
-                        out.end = StepEnd::Done;
-                    }
+                if reply.stop == StopKind::ContextFull {
+                    let api = route(model).map(|r| r.api(model));
+                    tracing::info!(session = %id, thread = %thread.id, model = %model, api, "loop: a reply filled the context window");
+                }
+                match reply.cut_off() && !continues {
+                    true => stop_cut_off(&mut out, &opened, &session, &reply, continued),
                     false => settle(&mut out, &turn, &thread, &session, &read, &reply, &prior),
                 }
                 let mut done = batch(Vec::new(), Vec::new(), out.events);

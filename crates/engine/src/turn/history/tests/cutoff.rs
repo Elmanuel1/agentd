@@ -137,7 +137,7 @@ fn the_text_so_far_is_the_continued_calls_the_log_ends_with() {
 fn a_compaction_inside_a_continued_reply_keeps_the_text_before_it() {
     let mut kept = Kept::new();
     let (s0, s1, compaction, s2) = (start(), start(), start(), start());
-    kept.insert(compaction.id.clone(), crate::turn::compact::checkpoint::attempt());
+    kept.insert(compaction.id.clone(), crate::turn::compact::checkpoint::attempt("m"));
     let (e1, e2) = (continued(&s1, &mut kept), continued(&s2, &mut kept));
     let failed = ev(SpanEvent::ModelRequestEnd {
         model_request_start_id: compaction.id.clone(),

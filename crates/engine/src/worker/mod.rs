@@ -17,6 +17,8 @@ use crate::model::budget::ModelBudget;
 use crate::model::retry::Retry;
 
 mod compact;
+mod cutoff;
+mod fit;
 mod grade;
 mod keep;
 mod mcp;

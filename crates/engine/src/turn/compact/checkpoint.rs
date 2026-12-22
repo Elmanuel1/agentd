@@ -8,8 +8,8 @@ use serde_json::Value;
 use sessions::events::{AgentEvent, Event, EventId, EventPayload, SpanEvent};
 
 use crate::model::{Block, Message, Role};
-use crate::turn::history::Kept;
-use crate::turn::sent::as_sent;
+use crate::turn::history::{Kept, filled_context};
+use crate::turn::sent::{CALLED, as_sent};
 
 /// A compaction's result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -64,9 +64,10 @@ impl Checkpoint {
     }
 }
 
-/// The marker kept beside a compaction call's `span.model_request_start`.
-pub fn attempt() -> Value {
-    serde_json::json!({ "compaction": true })
+/// The marker kept beside a compaction call's `span.model_request_start`,
+/// with the `model` it goes to.
+pub fn attempt(model: &str) -> Value {
+    serde_json::json!({ "compaction": true, CALLED: model })
 }
 
 /// A thread's events as its prompt reads them.
@@ -83,6 +84,13 @@ pub struct View<'a> {
     /// The thread's latest model call was a compaction that left no
     /// checkpoint: the next call is the turn's (CP-10).
     pub attempted: bool,
+    /// The thread's latest model call was a compaction, whatever it left.
+    pub compacted: bool,
+    /// The latest reply stopped on a full context window: the thread compacts
+    /// before its next call.
+    pub context_full: bool,
+    /// That reply's call came right after a compaction.
+    pub refilled: bool,
 }
 
 fn marked(kept: &Kept, id: &EventId) -> bool {
@@ -110,10 +118,21 @@ pub fn view<'a>(events: &[&'a Event], kept: &Kept) -> View<'a> {
         let cp: Checkpoint = serde_json::from_value(kept.get(&e.id)?.get("checkpoint")?.clone()).ok()?;
         is.then_some((i, cp))
     });
-    let last_start = events
+    let mut starts = events
         .iter()
         .rev()
-        .find(|e| matches!(e.payload, EventPayload::Span(SpanEvent::ModelRequestStart {})));
+        .filter(|e| matches!(e.payload, EventPayload::Span(SpanEvent::ModelRequestStart {})));
+    let last_start = starts.next();
+    let compacted = last_start.is_some_and(|s| flagged(&s.id));
+    let context_full = last_start.is_some_and(|s| {
+        events.iter().any(|e| match &e.payload {
+            EventPayload::Span(SpanEvent::ModelRequestEnd { model_request_start_id, .. }) => {
+                *model_request_start_id == s.id && filled_context(kept, &e.id)
+            }
+            _ => false,
+        })
+    });
+    let refilled = context_full && starts.next().is_some_and(|s| flagged(&s.id));
     let attempted = last_start.is_some_and(|s| {
         let at = events.iter().position(|e| e.id == s.id).unwrap_or_default();
         flagged(&s.id) && latest.as_ref().is_none_or(|(i, _)| *i < at)
@@ -125,11 +144,20 @@ pub fn view<'a>(events: &[&'a Event], kept: &Kept) -> View<'a> {
     let all = events.iter().copied().filter(|e| !compaction(e)).collect::<Vec<_>>();
     let mut sent = as_sent(&all, kept);
     let Some((at, cp)) = latest else {
-        return View { checkpoint: None, prompt: sent, since: all, attempted };
+        return View {
+            checkpoint: None,
+            prompt: sent,
+            since: all,
+            attempted,
+            compacted,
+            context_full,
+            refilled,
+        };
     };
     let prompt = match sent.iter().position(|e| e.id == cp.through) {
         Some(i) => sent.split_off(i + 1),
         None => as_sent(&after(at), kept),
     };
-    View { prompt, since: after(at), checkpoint: Some(cp), attempted }
+    let since = after(at);
+    View { prompt, since, checkpoint: Some(cp), attempted, compacted, context_full, refilled }
 }

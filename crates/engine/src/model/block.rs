@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::{Message, Role};
+
 /// One block of a message.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -56,4 +58,17 @@ impl Block {
     pub fn text(text: impl Into<String>) -> Self {
         Self::Text { text: text.into() }
     }
+}
+
+/// `messages` with each compaction block's summary as the user's text, for a
+/// model that does not take the block.
+#[must_use]
+pub fn compactions_as_text(messages: &[Message]) -> Vec<Message> {
+    let summary = |m: &Message| match m.content.as_slice() {
+        [Block::Compaction { content, .. }] => {
+            Some(Message { role: Role::User, content: vec![Block::text(content.clone())] })
+        }
+        _ => None,
+    };
+    messages.iter().map(|m| summary(m).unwrap_or_else(|| m.clone())).collect()
 }
