@@ -92,7 +92,7 @@ async fn read_list(path: &str, line: &str) -> serde_json::Value {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
-    let logged = tokio::time::timeout(Duration::from_secs(20), logged).await.unwrap();
+    let logged = tokio::time::timeout(Duration::from_secs(5), logged).await.unwrap();
     reading.abort();
     server.abort();
     logged
