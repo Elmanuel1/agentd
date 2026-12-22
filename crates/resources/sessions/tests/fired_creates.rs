@@ -265,7 +265,7 @@ async fn two_overlapping_fired_creates_of_one_occurrence_make_one_session_and_ke
         let self_hosted = serde_json::json!({"config": {"type": "self_hosted"}});
         let deps = Arc::new(Deps { environments: Mutex::new([cloud, self_hosted].into()) });
         let service = Arc::new(
-            SessionsService::new(rows.clone(), Arc::new(Log), deps, ModelCatalog::default_catalog())
+            SessionsService::new(rows.clone(), Arc::new(Log), deps, ModelCatalog::default())
                 .with_work(queue.clone()),
         );
         let ctx = AuthContext {
@@ -324,7 +324,7 @@ async fn the_initial_events_of_two_overlapping_creates_are_queued_once_with_the_
         let environment = serde_json::json!({"config": {"type": "cloud"}});
         let deps = Arc::new(Deps { environments: Mutex::new([environment.clone(), environment].into()) });
         let service = Arc::new(
-            SessionsService::new(rows.clone(), Arc::new(Log), deps, ModelCatalog::default_catalog())
+            SessionsService::new(rows.clone(), Arc::new(Log), deps, ModelCatalog::default())
                 .with_work(queue.clone()),
         );
         let ctx = AuthContext {
@@ -363,8 +363,7 @@ async fn a_create_repeated_after_its_session_exists_returns_it_and_queues_nothin
         let script = Arc::new(Script(Mutex::default()));
         let rows = rows(&script, [(id.as_str().to_owned(), session.clone())].into());
         let deps = Arc::new(Deps { environments: Mutex::default() });
-        let service =
-            SessionsService::new(rows.clone(), Arc::new(Log), deps, ModelCatalog::default_catalog());
+        let service = SessionsService::new(rows.clone(), Arc::new(Log), deps, ModelCatalog::default());
         let ctx = AuthContext {
             org: OrgId::new("org_f"),
             workspace: WorkspaceId::new("wrkspc_f"),

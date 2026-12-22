@@ -31,6 +31,7 @@ pub mod page;
 pub mod patch;
 pub mod ports;
 pub mod prices;
+pub mod route;
 pub mod schedule;
 pub mod scope;
 pub mod tenancy;

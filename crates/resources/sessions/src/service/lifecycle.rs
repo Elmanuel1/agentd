@@ -55,6 +55,7 @@ impl SessionsService {
             agent = overrides.apply(agent, &self.catalog)?;
         }
         if req.budget.is_some() {
+            shared::prices::reads::first().await;
             check_budgetable(&agent)?;
         }
         let environment = self.deps.resolve_environment(ctx, &environment_id).await?;
