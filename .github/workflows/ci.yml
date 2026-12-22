@@ -164,10 +164,11 @@ jobs:
       AGENTD_BASE_URL: http://127.0.0.1:8080
       AGENTD_API_BASE_URL: http://127.0.0.1:8080
       # The loop calls the scripted model as an OpenAI-compatible provider.
-      AGENTD_MODELS: mock/scripted
       AGENTD_MODEL_BASE_URL: http://127.0.0.1:18766/v1
+      # A pinned copy of LiteLLM's model list, so no case reads the live one.
+      AGENTD_MODEL_PRICES_URL: http://127.0.0.1:18766/model-prices.json
       # The session cases that need a turn answered run their agent on it.
-      AGENTD_TEST_MODEL: mock/scripted
+      AGENTD_TEST_MODEL: openrouter/mock/scripted
       # Tools run on the official worker (`ant beta:worker poll`) on the runner.
       AGENTD_TEST_WORKER: "1"
       AGENTD_TEST_ORG: org_sdk

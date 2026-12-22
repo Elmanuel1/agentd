@@ -4,7 +4,7 @@ delegation to threads, outcomes and the budget.
 
 Runs when the loop calls the scripted model
 (`conformance/mock_model.py conformance/fixtures/mock-model.json`, where each
-agent below plays its script, as model `mock/scripted`) and AGENTD_TEST_WORKER=1.
+agent below plays its script, as model `openrouter/mock/scripted`) and AGENTD_TEST_WORKER=1.
 """
 
 import io
@@ -17,7 +17,7 @@ import pytest
 
 pytestmark = pytest.mark.skipif(os.environ.get("AGENTD_TEST_WORKER") != "1", reason="needs AGENTD_TEST_WORKER=1")
 
-MODEL = "mock/scripted"
+MODEL = "openrouter/mock/scripted"
 
 TOOLSET = [{"type": "agent_toolset_20260401", "default_config": {"permission_policy": {"type": "always_allow"}}}]
 

@@ -7,8 +7,8 @@ Scripts are Anthropic-shaped replies (`content` blocks with `text` and `tool_use
 `usage.cost` is its list cost in USD, as OpenRouter reports it (0 when left out; `null` answers
 without one, as a model with no list price). `POST /v1/messages` answers them as Anthropic
 messages. `GET …/models` lists `--model` ids with a `context_length`, as OpenRouter does, and
-`GET /v1/models/{id}` answers `max_input_tokens`, as Anthropic does. Used by CI and the scripted
-demo.
+`GET /v1/models/{id}` answers `max_input_tokens`, as Anthropic does. `GET /model-prices.json`
+serves the pinned copy of LiteLLM's model list beside the scripts. Used by CI and the scripted demo.
 
     python conformance/mock_model.py --port 18766 conformance/fixtures/mock-model.json
 """
@@ -17,6 +17,9 @@ import argparse
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+PRICES = Path(__file__).parent / "fixtures" / "model-prices.json"
 
 
 class Script:
@@ -78,6 +81,8 @@ def handler(script, models, window):
             if path.startswith("/v1/models/"):
                 model = path.removeprefix("/v1/models/")
                 return self._send({"type": "model", "id": model, "max_input_tokens": window})
+            if path == "/model-prices.json":
+                return self._send(json.loads(PRICES.read_text()))
             if path.endswith("/models"):
                 return self._send({"data": [{"id": m, "context_length": window} for m in models]})
             self._send({"error": {"message": "not found"}}, 404)

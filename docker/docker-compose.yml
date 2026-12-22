@@ -41,8 +41,6 @@ x-agentd: &agentd
     AGENTD_RUNTIME_KEYS: ${AGENTD_RUNTIME_KEYS:-}
     AGENTD_ANTHROPIC_API_KEY: ${AGENTD_ANTHROPIC_API_KEY:-}
     AGENTD_OPENROUTER_API_KEY: ${AGENTD_OPENROUTER_API_KEY:-}
-    # Model ids beyond the built-in Anthropic ones, such as OpenRouter's `vendor/model`.
-    AGENTD_MODELS: ${AGENTD_MODELS:-}
     RUST_LOG: info
 
 services:
