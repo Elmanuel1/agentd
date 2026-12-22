@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use sessions::events::{Event, EventId, EventPayload, ModelUsage, Rubric, SpanEvent, UserEvent};
+use sessions::events::{Event, EventId, EventPayload, Rubric, SpanEvent, UserEvent};
 use sessions::types::{OutcomeId, Session, ThreadId};
 use shared::Timestamp;
 

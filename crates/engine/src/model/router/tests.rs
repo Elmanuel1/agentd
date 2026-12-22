@@ -51,7 +51,7 @@ fn e4_a_model_whose_provider_is_off_fails_for_good_naming_both() {
 #[tokio::test]
 async fn each_id_is_sent_without_its_prefix_and_a_listed_model_is_priced_by_the_id_requested() {
     test_support::install_prices();
-    let call = async |model: &str| router().complete(request(model, true)).await.unwrap();
+    let call = async |model: &str| ModelClient::complete(&router(), request(model, true)).await.unwrap();
     let nova = call(NOVA).await;
     assert_eq!(nova.content, ModelResponse::text("amazon.nova-pro-v1:0").content);
     assert!((nova.cost.unwrap() - (0.0008 + 0.00032)).abs() < 1e-12, "{:?}", nova.cost);
@@ -66,10 +66,10 @@ async fn each_id_is_sent_without_its_prefix_and_a_listed_model_is_priced_by_the_
 async fn e67_a_budgeted_call_the_list_does_not_price_is_not_made() {
     test_support::install_prices();
     let unlisted = "bedrock/amazon.unlisted-v1:0";
-    let error = router().complete(request(unlisted, true)).await.unwrap_err();
+    let error = ModelClient::complete(&router(), request(unlisted, true)).await.unwrap_err();
     assert_eq!((error.class, error.kind.as_str()), (ErrorClass::Fatal, "unpriced"));
     assert!(error.message.contains(unlisted));
-    assert_eq!(router().complete(request(unlisted, false)).await.unwrap().cost, None);
+    assert_eq!(ModelClient::complete(&router(), request(unlisted, false)).await.unwrap().cost, None);
 }
 
 #[test]

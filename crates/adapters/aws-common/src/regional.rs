@@ -70,7 +70,7 @@ const REFUSALS: [&str; 5] = [
 /// The refusal of the role behind `error`, when that is why it failed.
 #[must_use]
 pub fn role_refusal(error: &(dyn Error + 'static)) -> Option<RoleRefusal> {
-    let mut causes = std::iter::successors(Some(error), |e| e.source());
+    let mut causes = std::iter::successors(Some(error), |&e| e.source());
     let refused = causes.find_map(|e| e.downcast_ref::<AssumeRoleError>())?;
     let code = refused.code().filter(|code| REFUSALS.contains(code))?;
     Some(RoleRefusal { code: code.to_owned(), message: refused.message().unwrap_or_default().to_owned() })

@@ -144,7 +144,7 @@ where
 
 /// `error` and what caused it, in words.
 fn causes(error: &(dyn Error + 'static)) -> String {
-    let causes = std::iter::successors(Some(error), |e| e.source());
+    let causes = std::iter::successors(Some(error), |&e| e.source());
     causes.map(ToString::to_string).collect::<Vec<_>>().join(": ")
 }
 
