@@ -70,7 +70,7 @@ fn e132_past_tool_calls_go_as_anthropic_blocks_when_no_tool_is_offered() {
 #[test]
 fn e56_a_reply_with_no_content_is_an_empty_turn() {
     let usage = json!({"input_tokens": 3, "output_tokens": 1});
-    let reply = anthropic::parse(&json!({"content": [], "stop_reason": "end_turn", "usage": usage}));
+    let reply = anthropic::parse(&json!({"content": [], "stop_reason": "end_turn", "usage": usage})).unwrap();
     assert_eq!((reply.content, reply.stop), (Vec::new(), engine::model::StopKind::EndTurn));
 }
 

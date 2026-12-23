@@ -35,11 +35,16 @@ impl AnthropicModel {
     }
 }
 
-/// Read a Messages API response, whose cost the router works out.
-pub fn parse(v: &Value) -> ModelResponse {
+/// Read a Messages API response, whose cost the router works out. One with no
+/// `content` list is not a reply: a gateway's own page can be JSON too.
+pub fn parse(v: &Value) -> Result<ModelResponse, ModelError> {
+    let Some(blocks) = crate::json::at(v, "/content").as_array() else {
+        let error = ModelError::retryable("parse_error", "the reply has no `content` list");
+        return Err(error.about(&v.to_string()));
+    };
     let mut content = Vec::new();
     let mut thought = false;
-    for block in crate::json::at(v, "/content").as_array().into_iter().flatten() {
+    for block in blocks {
         match crate::json::at(block, "/type").as_str() {
             Some("text") => {
                 content.push(Block::text(crate::json::at(block, "/text").as_str().unwrap_or_default()))
@@ -67,7 +72,7 @@ pub fn parse(v: &Value) -> ModelResponse {
     };
     let usage = usage::read(crate::json::at(v, "/usage"));
     let finish = finish.map(str::to_owned);
-    ModelResponse { content, stop, finish, usage, thought, ..ModelResponse::default() }
+    Ok(ModelResponse { content, stop, finish, usage, thought, ..ModelResponse::default() })
 }
 
 impl NativeModelClient for AnthropicModel {
@@ -81,7 +86,7 @@ impl NativeModelClient for AnthropicModel {
             true => resp.header("anthropic-beta", COMPACTION_BETA),
             false => resp,
         };
-        Ok(parse(&json(resp.json(&body(&req))).await?))
+        parse(&json(resp.json(&body(&req))).await?)
     }
 
     async fn limits(&self, model: &str) -> Result<Limits, ModelError> {

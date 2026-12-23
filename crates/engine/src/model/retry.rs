@@ -89,7 +89,7 @@ impl Retry {
             failed(&error);
             let jitter = Duration::from_millis(rand::rng().random_range(0..=millis(backoff)));
             let wait = jitter.max(error.after.unwrap_or_default());
-            let last = tried >= self.attempts || Instant::now() + wait >= end;
+            let last = tried >= self.attempts || wait >= end.saturating_duration_since(Instant::now());
             if error.class == ErrorClass::Fatal || last {
                 return Err(error);
             }

@@ -56,6 +56,13 @@ async fn e50_a_wait_past_the_deadline_fails_at_once() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_wait_too_long_for_the_clock_fails_at_once() {
+    let throttled = ModelError::retryable("429", "slow").wait(Some(Duration::MAX));
+    let (answer, took) = call(&Flaky::new(9, Some(throttled))).await;
+    assert_eq!((answer.unwrap_err().kind.as_str(), took), ("429", Duration::ZERO));
+}
+
+#[tokio::test(start_paused = true)]
 async fn e59_a_call_past_the_deadline_is_a_timeout_and_is_not_retried() {
     let client = Flaky::new(0, None);
     let (lines, _guard) = test_support::LogLines::capture();

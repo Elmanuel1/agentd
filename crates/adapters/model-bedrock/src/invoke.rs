@@ -44,7 +44,7 @@ impl BedrockApi for InvokeApi {
                 let error = ModelError::retryable("parse_error", e.to_string());
                 attempt.unusable(error.about(&String::from_utf8_lossy(body)))
             })?;
-            Ok(anthropic::parse(&reply))
+            anthropic::parse(&reply).map_err(|e| attempt.unusable(e))
         })
     }
 }

@@ -258,6 +258,18 @@ async fn d_scenarios() {
 }
 
 #[tokio::test]
+async fn a_messages_answer_with_no_content_list_is_one_failed_attempt() {
+    let bedrock = Bedrock::answering(vec![response(200, "", r#"{"message":"busy"}"#)]).await;
+    let (lines, _guard) = LogLines::capture();
+    let error = complete(&bedrock.model().await, request(HAIKU)).await.unwrap_err();
+    assert_eq!((error.kind.as_str(), error.class), ("parse_error", ErrorClass::Retryable));
+    assert!(!error.to_string().contains("busy") && error.logged, "{error}");
+    let logged = failures(&lines);
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert!(logged[0]["error"].as_str().unwrap().contains("busy"), "{logged:?}");
+}
+
+#[tokio::test]
 async fn e49_e148_the_longer_of_the_two_retry_headers_is_the_wait() {
     for (headers, wait) in
         [("x-amz-retry-after: 2000\r\n", 2_000), ("x-amz-retry-after: 500\r\nretry-after: 3\r\n", 3_000)]
