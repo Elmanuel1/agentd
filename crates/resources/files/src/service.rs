@@ -75,20 +75,12 @@ impl FilesService {
             tag: FileTag::File,
             scope: None,
         };
-        self.insert(ctx, meta, bytes, scope_id).await
+        self.insert(ctx, StoredFile { meta, bytes, scope_id, path: None }).await
     }
 
-    async fn insert(
-        &self,
-        ctx: &AuthContext,
-        meta: FileMetadata,
-        bytes: Bytes,
-        scope_id: Option<String>,
-    ) -> Result<FileMetadata, ApiError> {
-        self.store
-            .insert(&ctx.workspace, StoredFile { meta: meta.clone(), bytes, scope_id })
-            .await
-            .map_err(|e| map_store(e, meta.id.as_str()))?;
+    async fn insert(&self, ctx: &AuthContext, file: StoredFile) -> Result<FileMetadata, ApiError> {
+        let meta = file.meta.clone();
+        self.store.insert(&ctx.workspace, file).await.map_err(|e| map_store(e, meta.id.as_str()))?;
         Ok(meta)
     }
 
@@ -99,6 +91,7 @@ impl FilesService {
         ctx: &AuthContext,
         session_id: &str,
         filename: &str,
+        path: Option<String>,
         bytes: Bytes,
     ) -> Result<FileMetadata, ApiError> {
         let mime = match filename.rsplit_once('.').map(|(_, ext)| ext) {
@@ -118,7 +111,7 @@ impl FilesService {
             tag: FileTag::File,
             scope: Some(FileScope::Session { id: session_id.to_owned() }),
         };
-        self.insert(ctx, meta, bytes, Some(session_id.to_owned())).await
+        self.insert(ctx, StoredFile { meta, bytes, scope_id: Some(session_id.to_owned()), path }).await
     }
 
     /// `GET /v1/files/{id}`; an expired file is not found.
@@ -160,10 +153,8 @@ impl FilesService {
         ctx: &AuthContext,
         filter: &FileFilter,
         cursor: &IdCursor,
-    ) -> Result<(Vec<FileMetadata>, bool), ApiError> {
-        let (files, has_more) =
-            self.store.list(&ctx.workspace, filter, cursor).await.map_err(|e| map_store(e, ""))?;
-        Ok((files.into_iter().map(|f| f.meta).collect(), has_more))
+    ) -> Result<(Vec<StoredFile>, bool), ApiError> {
+        self.store.list(&ctx.workspace, filter, cursor).await.map_err(|e| map_store(e, ""))
     }
 
     /// `DELETE /v1/files/{id}`.

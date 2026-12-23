@@ -269,13 +269,25 @@ impl Rig {
         bytes: &str,
         scope_id: Option<&str>,
     ) -> (StatusCode, serde_json::Value) {
+        let fields: Vec<_> = scope_id.map(|s| ("scope_id", s)).into_iter().collect();
+        self.upload_with(auth, name, bytes, &fields).await
+    }
+
+    /// `POST /v1/files` with `fields` beside the file.
+    pub async fn upload_with(
+        &self,
+        auth: Auth<'_>,
+        name: &str,
+        bytes: &str,
+        fields: &[(&str, &str)],
+    ) -> (StatusCode, serde_json::Value) {
         let boundary = "agentdboundary";
         let mut body = format!(
             "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: text/plain\r\n\r\n{bytes}\r\n"
         );
-        if let Some(scope) = scope_id {
+        for (field, value) in fields {
             body += &format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"scope_id\"\r\n\r\n{scope}\r\n"
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n{value}\r\n"
             );
         }
         body += &format!("--{boundary}--\r\n");

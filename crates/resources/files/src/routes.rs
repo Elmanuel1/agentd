@@ -19,6 +19,7 @@ use shared::{
 };
 
 use crate::Mounts;
+use crate::store::StoredFile;
 use crate::types::FileMetadata;
 use crate::{FileFilter, FilesService};
 
@@ -60,6 +61,7 @@ async fn upload(
     // Live (files/09): a body that is not multipart has no `file` field.
     let mut multipart = multipart.map_err(|_| ApiError::invalid_request("file: Field required"))?;
     let (mut filename, mut mime, mut bytes, mut scope_id, mut expires) = (None, None, None, None, None);
+    let mut path = None;
     while let Some(field) = multipart.next_field().await.map_err(|e| multipart_error(&e))? {
         match field.name() {
             Some("file") => {
@@ -68,6 +70,7 @@ async fn upload(
                 bytes = Some(field.bytes().await.map_err(|e| multipart_error(&e))?);
             }
             Some("scope_id") => scope_id = Some(field.text().await.map_err(|e| multipart_error(&e))?),
+            Some("path") => path = Some(field.text().await.map_err(|e| multipart_error(&e))?),
             Some("expires_in_seconds") => {
                 expires = Some(field.text().await.map_err(|e| multipart_error(&e))?)
             }
@@ -76,7 +79,7 @@ async fn upload(
     }
     let bytes = bytes.unwrap_or_default();
     let meta = match caller {
-        Some(Extension(caller)) => svc.upload_for(&ctx, &caller, filename, bytes).await?,
+        Some(Extension(caller)) => svc.upload_for(&ctx, &caller, filename, path, bytes).await?,
         None => svc.upload(&ctx, filename, mime, bytes, scope_id, expires).await?,
     };
     Ok(Json(meta.wire(betas.has(FILES_API))).into_response())
@@ -86,11 +89,15 @@ async fn list(
     Extension(svc): Extension<Arc<FilesService>>,
     Extension(ctx): Extension<AuthContext>,
     Extension(betas): Extension<BetaSet>,
+    caller: Caller,
     query: ListQuery,
 ) -> Result<Response, RouteError> {
     let mut params = query.map();
+    // A session's token lists its own session, whatever `scope_id` says.
+    let own = caller.map(|Extension(c)| c.session);
+    let session = own.is_some();
     let filter = FileFilter {
-        scope_id: params.get("scope_id").cloned(),
+        scope_id: own.or_else(|| params.get("scope_id").cloned()),
         ids: query.all("ids").into_iter().map(str::to_owned).collect(),
     };
     if betas.has(FILES_API) {
@@ -102,8 +109,8 @@ async fn list(
             limit,
         };
         let (files, has_more) = svc.list(&ctx, &filter, &cursor).await?;
-        let page = IdPage::from_page(files, has_more, |f| f.id.as_str());
-        let data: Vec<_> = page.data.iter().map(|f| f.wire(true)).collect();
+        let page = IdPage::from_page(files, has_more, |f| f.meta.id.as_str());
+        let data: Vec<_> = page.data.iter().map(|f| listed(f, true, session)).collect();
         return Ok(Json(serde_json::json!({
             "data": data, "first_id": page.first_id, "has_more": page.has_more, "last_id": page.last_id,
         }))
@@ -116,9 +123,18 @@ async fn list(
     let (after_created, after_id) = after.map_or((None, None), |(t, id)| (Some(t), Some(id)));
     let cursor = IdCursor { after_id, after_created, before_id: None, limit };
     let (files, has_more) = svc.list(&ctx, &filter, &cursor).await?;
-    let next_page = has_more.then(|| files.last().map(encode)).flatten();
-    let data: Vec<_> = files.iter().map(|f| f.wire(false)).collect();
+    let next_page = has_more.then(|| files.last().map(|f| encode(&f.meta))).flatten();
+    let data: Vec<_> = files.iter().map(|f| listed(f, false, session)).collect();
     Ok(Json(serde_json::json!({"data": data, "next_page": next_page})).into_response())
+}
+
+/// A listed file; a session's own list also says where it wrote each output.
+fn listed(file: &StoredFile, beta: bool, session: bool) -> serde_json::Value {
+    let mut v = file.meta.wire(beta);
+    if session && let (Some(o), Some(path)) = (v.as_object_mut(), &file.path) {
+        o.insert("path".into(), path.as_str().into());
+    }
+    v
 }
 
 fn encode(last: &FileMetadata) -> String {

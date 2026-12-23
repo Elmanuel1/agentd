@@ -29,6 +29,9 @@ pub struct StoredFile {
     pub bytes: Bytes,
     /// Session scope (outputs written to `/mnt/session/outputs/`).
     pub scope_id: Option<String>,
+    /// Where under `/mnt/session/outputs/` the session wrote it, when its
+    /// sandbox said; only the session's own list serves it.
+    pub path: Option<String>,
 }
 
 /// Persistence port.
