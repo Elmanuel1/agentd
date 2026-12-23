@@ -167,9 +167,10 @@ async fn a_compaction_refused_after_an_interrupt_is_not_run_again() {
     send(&app, &s, message("third")).await;
     events_until(&app, &s, "span.model_request_start", 4).await;
     send(&app, &s, json!({"events": [{"type": "user.interrupt"}]})).await;
+    // The session's own step takes the interrupt while the provider still works.
+    events_until(&app, &s, "session.status_idle", 3).await;
     model.refusal.as_ref().unwrap().notify_one();
-    events_until(&app, &s, "span.model_request_end", 4).await;
-    let events = events_until(&app, &s, "session.status_idle", 3).await;
+    let events = events_until(&app, &s, "span.model_request_end", 4).await;
     let idle = events.iter().rfind(|e| e["type"] == "session.status_idle").unwrap();
     assert_eq!(idle["stop_reason"], json!({"type": "end_turn"}));
     let asked = model.asked.lock();

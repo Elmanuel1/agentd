@@ -109,10 +109,11 @@ impl NativeModelClient for Scripted {
         self.asked.lock().push(req);
         if let Some(mode) = compacting {
             let usage = ModelUsage { input_tokens: 50, output_tokens: 5, ..ModelUsage::default() };
-            if mode == CompactionMode::Provider && self.refuses_compaction {
-                if let Some(refusal) = &self.refusal {
-                    refusal.notified().await;
-                }
+            let refuses = mode == CompactionMode::Provider && self.refuses_compaction;
+            if let Some(refusal) = self.refusal.as_ref().filter(|_| refuses) {
+                refusal.notified().await;
+            }
+            if refuses {
                 let refused = "400: {\"error\":{\"type\":\"invalid_request_error\"}}";
                 return Err(ModelError::fatal("400", refused));
             }
