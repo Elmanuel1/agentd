@@ -80,6 +80,8 @@ struct Scripted {
     input: Mutex<u64>,
     /// The provider refuses to write a compaction itself.
     refuses_compaction: bool,
+    /// When set, that refusal waits for it.
+    refusal: Option<tokio::sync::Notify>,
 }
 
 impl Scripted {
@@ -108,6 +110,9 @@ impl NativeModelClient for Scripted {
         if let Some(mode) = compacting {
             let usage = ModelUsage { input_tokens: 50, output_tokens: 5, ..ModelUsage::default() };
             if mode == CompactionMode::Provider && self.refuses_compaction {
+                if let Some(refusal) = &self.refusal {
+                    refusal.notified().await;
+                }
                 let refused = "400: {\"error\":{\"type\":\"invalid_request_error\"}}";
                 return Err(ModelError::fatal("400", refused));
             }

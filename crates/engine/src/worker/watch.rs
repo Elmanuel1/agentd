@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use sessions::events::{EventId, EventPayload, UserEvent};
 use sessions::signals::Signal;
-use sessions::store::SessionEventLog;
+use sessions::store::{SessionEventLog, StoreError};
 use shared::WorkspaceId;
 use tokio::sync::broadcast::{self, error::RecvError};
 
@@ -17,6 +17,17 @@ pub(super) struct Watch {
     pub(super) log: Arc<dyn SessionEventLog>,
     pub(super) ws: WorkspaceId,
     pub(super) id: SessionId,
+}
+
+/// The interrupts the client sent `id` that no step has taken yet.
+pub(super) async fn interrupts(
+    log: &dyn SessionEventLog,
+    ws: &WorkspaceId,
+    id: &SessionId,
+) -> Result<Vec<EventId>, StoreError> {
+    let queued = log.unprocessed_events(ws, id).await?.into_iter();
+    let sent = queued.filter(|e| matches!(e.payload, EventPayload::User(UserEvent::Interrupt {})));
+    Ok(sent.map(|e| e.id).collect())
 }
 
 impl Watch {
@@ -33,18 +44,13 @@ impl Watch {
                     Err(RecvError::Closed) => return std::future::pending().await,
                 }
             }
-            let queued = match self.log.unprocessed_events(&self.ws, &self.id).await {
-                Ok(queued) => queued,
+            let interrupts = match interrupts(self.log.as_ref(), &self.ws, &self.id).await {
+                Ok(interrupts) => interrupts,
                 Err(e) => {
                     tracing::warn!(session = %self.id, error = %e, "loop: could not read the log for interrupts");
                     continue;
                 }
             };
-            let interrupts: Vec<EventId> = queued
-                .into_iter()
-                .filter(|e| matches!(e.payload, EventPayload::User(UserEvent::Interrupt {})))
-                .map(|e| e.id)
-                .collect();
             if !interrupts.is_empty() {
                 return interrupts;
             }
