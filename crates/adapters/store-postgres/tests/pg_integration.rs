@@ -156,6 +156,7 @@ async fn pg_files_roundtrip() {
                 meta,
                 bytes: bytes::Bytes::from_static(b"a,b\n1,2\n"),
                 scope_id: Some("sesn_01A".into()),
+                path: Some("u0/in.csv".into()),
             },
         )
         .await
@@ -173,6 +174,7 @@ async fn pg_files_roundtrip() {
         .unwrap()
         .0;
     assert_eq!(scoped.len(), 1);
+    assert_eq!(scoped[0].path.as_deref(), Some("u0/in.csv"));
     assert!(
         store
             .list(
