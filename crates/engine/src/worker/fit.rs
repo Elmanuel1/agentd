@@ -5,7 +5,6 @@
 use std::collections::HashMap;
 
 use sessions::events::{Event, SpanEvent};
-use sessions::types::SessionId;
 use shared::prices::lists;
 use shared::route::route;
 
@@ -36,7 +35,6 @@ pub(super) struct Compacting {
 
 /// What the step's call needs from the thread's log.
 pub(super) struct Log<'a> {
-    pub(super) session: &'a SessionId,
     pub(super) read: &'a [Event],
     pub(super) kept: &'a Kept,
     pub(super) rubrics: &'a HashMap<String, String>,
@@ -63,7 +61,6 @@ impl Loop {
             Next::Turn => return Ok(None),
             Next::Compact { cut, reason } => (cut, reason),
             Next::Overflowed(why) => {
-                tracing::warn!(session = %log.session, thread = %thread.id, model = %model, "loop: {why}");
                 return Err(ModelError::fatal("context_full", format!("{why} (model `{model}`)")));
             }
         };

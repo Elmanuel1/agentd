@@ -96,6 +96,14 @@ impl ModelError {
     }
 }
 
+/// `error` and what caused it, in words: an HTTP client's own text names only
+/// the URL, and its causes say why.
+#[must_use]
+pub fn causes(error: &(dyn std::error::Error + 'static)) -> String {
+    let causes = std::iter::successors(Some(error), |&e| e.source());
+    causes.map(ToString::to_string).collect::<Vec<_>>().join(": ")
+}
+
 /// Read a `retry-after` value as seconds.
 #[must_use]
 pub fn retry_after(value: &str) -> Option<Duration> {

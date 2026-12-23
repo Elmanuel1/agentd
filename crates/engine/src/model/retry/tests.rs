@@ -64,8 +64,8 @@ async fn e59_a_call_past_the_deadline_is_a_timeout_and_is_not_retried() {
     assert_eq!((client.calls.load(Ordering::SeqCst), took), (1, Duration::from_secs(600)));
     let logged = lines.holding("the step's deadline cancelled a model call");
     assert_eq!(logged.len(), 1);
-    let logged = [&logged[0]["level"], &logged[0]["model"], &logged[0]["api"]];
-    assert_eq!(logged, ["WARN", NOVA, "converse"]);
+    let logged = ["level", "model", "api", "code", "class"].map(|f| logged[0][f].as_str().unwrap());
+    assert_eq!(logged, ["WARN", NOVA, "converse", "timeout", "retryable"]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -100,7 +100,8 @@ async fn an_error_its_client_logged_is_not_logged_again_and_a_failed_limits_read
     assert!(call(&Flaky::new(9, Some(logged))).await.0.is_err());
     assert!(lines.holding("loop: a model call failed").is_empty());
     Retry::default().limits(&Flaky::new(0, None), NOVA).await.unwrap_err();
-    let line = lines.holding("loop: a model call failed").remove(0);
+    assert!(lines.holding("loop: a model call failed").is_empty(), "no model was called");
+    let line = lines.holding("loop: a read of the model's limits failed").remove(0);
     assert_eq!((line["code"].as_str(), line["error"].as_str()), (Some("no_window"), Some("none")));
 }
 

@@ -22,7 +22,7 @@ pub mod router;
 mod windows;
 
 pub use block::{Block, compactions_as_text};
-pub use error::{ErrorClass, ModelError, retry_after};
+pub use error::{ErrorClass, ModelError, causes, retry_after};
 pub use limits::{Limits, UNSTREAMED_MAX_TOKENS};
 pub use router::{ModelRouter, ProviderConfig};
 pub use shared::route::CompactionMode;

@@ -113,9 +113,7 @@ impl Loop {
         }
         let errors = errors.into_iter().map(|error| turn.event(SessionEvent::Error { error }));
         let mut history = history;
-        let fit = self
-            .fit(&thread, &Log { session: id, read: &read, kept: &kept, rubrics: &rubrics }, &mut history)
-            .await;
+        let fit = self.fit(&thread, &Log { read: &read, kept: &kept, rubrics: &rubrics }, &mut history).await;
         let start = turn.event(SpanEvent::ModelRequestStart {});
         let start_id = start.id.clone();
         let mut running = Vec::new();

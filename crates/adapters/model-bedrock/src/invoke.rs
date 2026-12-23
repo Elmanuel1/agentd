@@ -39,8 +39,11 @@ impl BedrockApi for InvokeApi {
             let call = call.accept("application/json").body(Blob::new(body.to_string()));
             let call = call.customize().interceptor(attempt.headers.clone());
             let reply = call.send().await.map_err(|e| attempt.failed(&e))?;
-            let reply: Value = serde_json::from_slice(reply.body().as_ref())
-                .map_err(|e| attempt.unusable(ModelError::retryable("parse_error", e.to_string())))?;
+            let body = reply.body().as_ref();
+            let reply: Value = serde_json::from_slice(body).map_err(|e| {
+                let message = format!("{e}: {}", String::from_utf8_lossy(body));
+                attempt.unusable(ModelError::retryable("parse_error", message))
+            })?;
             Ok(anthropic::parse(&reply))
         })
     }

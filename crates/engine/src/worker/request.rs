@@ -12,6 +12,7 @@ use shared::route::route;
 use super::Loop;
 use super::team::{Thread, roster};
 use crate::mcp::McpTool;
+use crate::model::retry::{LIMITS, log_failed};
 use crate::model::{CompactionMode, Message, ModelRequest};
 use crate::turn::policy::Toolbox;
 use crate::turn::prompt::{SkillInfo, system_prompt};
@@ -54,7 +55,7 @@ impl Loop {
         let max_tokens = match limits {
             Ok(limits) => limits.max_tokens(self.models.max_tokens),
             Err(e) => {
-                tracing::warn!(model = %agent.config.model.id, error = %e, "loop: the model's output cap could not be read");
+                log_failed(LIMITS, &agent.config.model.id, &e);
                 self.models.max_tokens.unwrap_or(crate::model::UNSTREAMED_MAX_TOKENS)
             }
         };

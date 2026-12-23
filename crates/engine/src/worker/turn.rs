@@ -4,7 +4,7 @@ use sessions::events::{Event, EventId, EventPayload, SessionEvent, SpanEvent, St
 use sessions::types::{Session, SessionId, ThreadId};
 use shared::Timestamp;
 
-use crate::model::ModelError;
+use crate::model::{ErrorClass, ModelError};
 
 /// Who a step's events belong to.
 pub(super) struct Turn {
@@ -43,7 +43,7 @@ impl Turn {
     /// A call of `session` that ended with no reply: its end, and the error, logged, when it failed.
     pub(super) fn failed(&self, session: &SessionId, start: &EventId, e: Option<&ModelError>) -> Vec<Event> {
         if let Some(e) = e {
-            tracing::warn!(%session, thread = %self.thread, code = e.kind, error = %e, "loop: the turn's model call failed for good");
+            self.log_ended(session, e);
         }
         let end = self.event(SpanEvent::ModelRequestEnd {
             model_request_start_id: start.clone(),
@@ -56,6 +56,20 @@ impl Turn {
             })
         });
         std::iter::once(end).chain(error).collect()
+    }
+
+    /// The turn's end on `e`. Each attempt's own line says who must act on
+    /// it; this one warns when the turn ran out of retries or of window.
+    fn log_ended(&self, session: &SessionId, e: &ModelError) {
+        macro_rules! line {
+            ($level:ident) => {
+                tracing::$level!(%session, thread = %self.thread, code = e.kind, error = %e, "loop: the turn ended on a model error")
+            };
+        }
+        match (e.class, e.kind.as_str()) {
+            (ErrorClass::Retryable, _) | (_, "context_full") => line!(warn),
+            (ErrorClass::Fatal, _) => line!(info),
+        }
     }
 
     /// The turn ends as `stop` says: the thread, then the session's usage as

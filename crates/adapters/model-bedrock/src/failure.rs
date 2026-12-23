@@ -6,7 +6,7 @@ use std::error::Error;
 use aws_common::role_refusal;
 use aws_sdk_bedrockruntime::error::{ProvideErrorMetadata, SdkError};
 use aws_smithy_runtime_api::client::orchestrator::HttpResponse;
-use engine::model::{ErrorClass, ModelError};
+use engine::model::{ErrorClass, ModelError, causes};
 
 use crate::answered::{Answered, Headers};
 
@@ -112,19 +112,17 @@ where
     match error {
         SdkError::ServiceError(context) => {
             let meta = context.err();
-            let body = context.raw().body().bytes().filter(|body| !body.is_empty());
-            let said = |message: &str| match (meta.message(), body) {
-                (None, Some(body)) => format!("{message}: {}", String::from_utf8_lossy(body)),
-                _ => message.to_owned(),
-            };
+            let said =
+                |absent: &str| meta.message().map_or_else(|| with_body(absent, context.raw()), str::to_owned);
             let Some(code) = meta.code() else {
-                let message = meta.message().unwrap_or("the response has no error code");
+                let absent = "the response has no error code";
+                let message = meta.message().unwrap_or(absent);
                 let error = ModelError::from_status(status, message, answered.wait);
-                return (ModelError { kind: "ServiceError".into(), ..error }, said(message));
+                return (ModelError { kind: "ServiceError".into(), ..error }, said(absent));
             };
-            let message = meta.message().unwrap_or("the response has no message");
-            let detail = said(message);
-            let message = format!("{status}: {code}: {message}");
+            let absent = "the response has no message";
+            let message = format!("{status}: {code}: {}", meta.message().unwrap_or(absent));
+            let detail = said(absent);
             let mapped = match RETRYABLE.contains(&code) {
                 true => ModelError::retryable(code, message).wait(answered.wait),
                 false => ModelError::fatal(code, message),
@@ -140,7 +138,7 @@ where
             let (kind, detail) = match (refusal, error) {
                 (Some(refused), _) => (ROLE_REFUSED, format!("{}: {}", refused.code, refused.message)),
                 (None, SdkError::TimeoutError(_)) => ("TimeoutError", causes(error)),
-                (None, SdkError::ResponseError(_)) => ("ResponseError", causes(error)),
+                (None, SdkError::ResponseError(e)) => ("ResponseError", with_body(&causes(error), e.raw())),
                 (None, _) => ("DispatchFailure", causes(error)),
             };
             (ModelError::retryable(kind, detail.clone()).wait(answered.wait), detail)
@@ -148,10 +146,12 @@ where
     }
 }
 
-/// `error` and what caused it, in words.
-fn causes(error: &(dyn Error + 'static)) -> String {
-    let causes = std::iter::successors(Some(error), |&e| e.source());
-    causes.map(ToString::to_string).collect::<Vec<_>>().join(": ")
+/// `said`, then the body of `response` when it has one.
+fn with_body(said: &str, response: &HttpResponse) -> String {
+    match response.body().bytes().filter(|body| !body.is_empty()) {
+        Some(body) => format!("{said}: {}", String::from_utf8_lossy(body)),
+        None => said.to_owned(),
+    }
 }
 
 #[cfg(test)]

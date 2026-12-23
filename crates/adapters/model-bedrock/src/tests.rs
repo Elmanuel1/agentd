@@ -233,6 +233,8 @@ async fn d_scenarios() {
         let said = [json!(model), json!(api), json!(kind), json!(class.as_str()), answered, wait_ms];
         assert_eq!(logged, said, "{scenario}");
         let page = answers.contains("no error code");
+        let unparsed = *answers == "a 200 whose body does not parse";
+        assert_eq!(fields["error"].as_str().unwrap().contains("{not json"), unparsed, "{scenario}: {fields}");
         assert_eq!(fields["error"].as_str().unwrap().contains("<html>"), page, "{scenario}: {fields}");
         assert!(!error.message.contains("<html>") && error.logged, "{scenario}");
         let named =
