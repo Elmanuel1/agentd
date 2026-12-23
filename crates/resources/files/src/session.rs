@@ -88,17 +88,23 @@ impl FilesService {
 
     /// `POST /v1/files` from a session's token: an output, scoped to the
     /// session whatever `scope_id` says, and downloadable, as live serves
-    /// outputs.
+    /// outputs. `path` is where under `/mnt/session/outputs/` it was written.
     pub async fn upload_for(
         &self,
         ctx: &AuthContext,
         caller: &SessionCaller,
         filename: Option<String>,
+        path: Option<String>,
         bytes: Bytes,
     ) -> Result<FileMetadata, ApiError> {
         let filename = shared::limits::required("file", filename)?;
         let filename = filename.rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
-        self.save_output(ctx, &caller.session, &filename, bytes).await
+        if path.as_deref().is_some_and(|p| !stays_inside(p)) {
+            return Err(ApiError::invalid_request(
+                "path: must be a relative path inside the outputs directory",
+            ));
+        }
+        self.save_output(ctx, &caller.session, &filename, path, bytes).await
     }
 
     /// `DELETE /v1/files/{id}` from a session's token: its own outputs only.
@@ -112,5 +118,25 @@ impl FilesService {
             return Err(map_store(StoreError::NotFound, raw_id));
         }
         self.delete(ctx, raw_id).await
+    }
+}
+
+/// Whether `path` names a file below the directory it is relative to.
+fn stays_inside(path: &str) -> bool {
+    !path.contains('\0') && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stays_inside;
+
+    #[test]
+    fn an_output_s_path_stays_inside_the_outputs_directory() {
+        for path in ["result.json", "u0/result.json", "u0/verify/a..b.json", "u0/a\\b"] {
+            assert!(stays_inside(path), "{path}");
+        }
+        for path in ["", "/etc/x", "../x", "u0/../../x", "u0//x", "u0/", "./x", "a\0b"] {
+            assert!(!stays_inside(path), "{path:?}");
+        }
     }
 }
