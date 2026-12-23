@@ -35,6 +35,8 @@ pub struct ModelError {
     pub message: String,
     /// Try again no sooner than this.
     pub after: Option<Duration>,
+    /// The provider's client has logged it, with more than the retry layer knows.
+    pub logged: bool,
 }
 
 impl std::fmt::Display for ModelError {
@@ -54,7 +56,13 @@ impl std::error::Error for ModelError {}
 impl ModelError {
     /// An error another attempt can get past.
     pub fn retryable(kind: impl Into<String>, message: impl Into<String>) -> Self {
-        Self { class: ErrorClass::Retryable, kind: kind.into(), message: message.into(), after: None }
+        Self {
+            class: ErrorClass::Retryable,
+            kind: kind.into(),
+            message: message.into(),
+            after: None,
+            logged: false,
+        }
     }
 
     /// An error no other attempt gets past.

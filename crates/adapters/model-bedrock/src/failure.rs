@@ -61,7 +61,7 @@ impl<'a> Attempt<'a> {
         let answered = self.headers.answered();
         let (mapped, detail) = map(error, &answered);
         self.log(&mapped, &detail, &answered);
-        mapped
+        ModelError { logged: true, ..mapped }
     }
 
     /// `error`, which agentd raises about a request it cannot build or a
@@ -73,7 +73,7 @@ impl<'a> Attempt<'a> {
             ErrorClass::Fatal => error,
         };
         self.log(&error, &error.message, &answered);
-        error
+        ModelError { logged: true, ..error }
     }
 
     fn log(&self, e: &ModelError, detail: &str, answered: &Answered) {
@@ -102,7 +102,8 @@ impl<'a> Attempt<'a> {
     }
 }
 
-/// The model error, and the provider's own message for the log.
+/// The model error, and what the provider said for the log: its message, or
+/// the whole body when the SDK finds no message in it.
 fn map<E>(error: &SdkError<E, HttpResponse>, answered: &Answered) -> (ModelError, String)
 where
     E: ProvideErrorMetadata + Error + 'static,
@@ -111,14 +112,19 @@ where
     match error {
         SdkError::ServiceError(context) => {
             let meta = context.err();
-            // The body itself is never quoted: it can repeat the request.
-            let Some(code) = meta.code() else {
-                let detail = meta.message().unwrap_or("the response has no error code").to_owned();
-                let error = ModelError::from_status(status, &detail, answered.wait);
-                return (ModelError { kind: "ServiceError".into(), ..error }, detail);
+            let body = context.raw().body().bytes().filter(|body| !body.is_empty());
+            let said = |message: &str| match (meta.message(), body) {
+                (None, Some(body)) => format!("{message}: {}", String::from_utf8_lossy(body)),
+                _ => message.to_owned(),
             };
-            let detail = meta.message().unwrap_or("the response has no message").to_owned();
-            let message = format!("{status}: {code}: {detail}");
+            let Some(code) = meta.code() else {
+                let message = meta.message().unwrap_or("the response has no error code");
+                let error = ModelError::from_status(status, message, answered.wait);
+                return (ModelError { kind: "ServiceError".into(), ..error }, said(message));
+            };
+            let message = meta.message().unwrap_or("the response has no message");
+            let detail = said(message);
+            let message = format!("{status}: {code}: {message}");
             let mapped = match RETRYABLE.contains(&code) {
                 true => ModelError::retryable(code, message).wait(answered.wait),
                 false => ModelError::fatal(code, message),

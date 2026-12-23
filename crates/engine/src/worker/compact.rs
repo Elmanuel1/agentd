@@ -86,7 +86,7 @@ impl Loop {
             }
             Err(e) => {
                 tracing::warn!(session = %claim.session, error = %e, "loop: a compaction call failed");
-                events.extend(turn.failed(start, None));
+                events.extend(turn.failed(&claim.session, start, None));
                 "failed"
             }
         };
@@ -126,7 +126,7 @@ impl Loop {
         e: &ModelError,
     ) -> Result<(), BackendError> {
         let Opened { turn, thread, start } = opened;
-        let mut events = turn.failed(start, Some(e));
+        let mut events = turn.failed(&claim.session, start, Some(e));
         let why = "The grader's model could not be called, before it gave a grade.";
         let (stopped, verdict) = abandoned(turn, session, thread, StopReason::RetriesExhausted {}, why);
         events.extend(stopped);

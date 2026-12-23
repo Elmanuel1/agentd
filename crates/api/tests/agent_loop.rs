@@ -632,6 +632,7 @@ async fn a_failing_model_is_retried_then_the_turn_stops_with_retries_exhausted()
     let Some(rig) = Rig::new().await else { return };
     let busy = || Say::Fail(ModelError::retryable("529", "529").wait(Some(Duration::from_millis(20))));
     let model = Scripted::new(vec![busy(), busy(), busy()]);
+    let (lines, _guard) = test_support::LogLines::capture();
     let (app, _worker) = on_loop(&rig, model.clone()).await;
     let env = rig.environment("cloud").await;
     let s = session(&app, &env, json!([])).await;
@@ -639,6 +640,9 @@ async fn a_failing_model_is_retried_then_the_turn_stops_with_retries_exhausted()
     let events = events_until(&app, &s, "session.status_idle", 1).await;
     assert_eq!(model.asked.lock().len(), 3, "all three attempts");
     assert!(types(&events).contains(&"session.error"));
+    let mut ended = lines.holding("loop: the turn's model call failed for good");
+    ended.retain(|line| line["session"] == s.as_str());
+    assert_eq!((ended.len(), ended[0]["code"].as_str()), (1, Some("529")), "{ended:?}");
     assert_eq!(events.last().unwrap()["stop_reason"], json!({"type": "retries_exhausted"}));
 }
 

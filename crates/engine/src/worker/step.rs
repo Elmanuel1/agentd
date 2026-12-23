@@ -154,7 +154,7 @@ impl Loop {
             answer = self.models.retry.call(self.models.client.as_ref(), request) => Ok(answer),
             interrupts = watch.interrupted() => Err(interrupts),
         };
-        let failed = |e: Option<&ModelError>| turn.failed(&start_id, e);
+        let failed = |e: Option<&ModelError>| turn.failed(id, &start_id, e);
         let mut verdict = None;
         let (done, end) = match answer {
             // As on live: the call's end, then the interrupt, then the idle.

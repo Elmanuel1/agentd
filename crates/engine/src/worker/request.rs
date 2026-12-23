@@ -53,7 +53,10 @@ impl Loop {
         let limits = self.models.client.limits(&agent.config.model.id).await;
         let max_tokens = match limits {
             Ok(limits) => limits.max_tokens(self.models.max_tokens),
-            Err(_) => self.models.max_tokens.unwrap_or(crate::model::UNSTREAMED_MAX_TOKENS),
+            Err(e) => {
+                tracing::warn!(model = %agent.config.model.id, error = %e, "loop: the model's output cap could not be read");
+                self.models.max_tokens.unwrap_or(crate::model::UNSTREAMED_MAX_TOKENS)
+            }
         };
         let model = &agent.config.model.id;
         let mode = route(model).map(|r| r.compaction(model, &lists()));

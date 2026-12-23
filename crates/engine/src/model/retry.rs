@@ -16,6 +16,9 @@ use crate::genai::Call;
 /// `error.type` of a call the step's deadline cancelled.
 const TIMEOUT: &str = "timeout";
 
+/// The errors an operator must act on: a key, an account or a setting.
+const OPERATOR: [&str; 5] = ["401", "402", "403", "not_configured", "unknown_provider"];
+
 /// How a step retries its model call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Retry {
@@ -45,10 +48,7 @@ impl Retry {
         let call = Call::start(&req.model);
         let failed = |e: &ModelError| {
             call.attempt_failed(e);
-            if e.kind == TIMEOUT {
-                let api = route(&req.model).map_or("none", |r| r.api(&req.model));
-                tracing::warn!(model = %req.model, api, "loop: the step's deadline cancelled a model call");
-            }
+            log_failed(&req.model, e);
         };
         let answer = self.attempts(|| client.complete(req.clone()), failed).instrument(call.span()).await;
         let outcome = if answer.is_ok() { "ok" } else { "error" };
@@ -61,7 +61,7 @@ impl Retry {
     /// `model`'s limits, read with the same retries as a call, so a
     /// transient failure of the provider's model list does not fail a turn.
     pub async fn limits(&self, client: &dyn ModelClient, model: &str) -> Result<Limits, ModelError> {
-        self.attempts(|| client.limits(model), |_| {}).await
+        self.attempts(|| client.limits(model), |e| log_failed(model, e)).await
     }
 
     /// Try until an answer, a fatal error, or the last try; `failed` hears
@@ -92,6 +92,29 @@ impl Retry {
             tokio::time::sleep(wait).await;
             backoff = backoff.saturating_mul(2);
         }
+    }
+}
+
+/// One line for a failed attempt, whole, unless the provider's client left one.
+fn log_failed(model: &str, e: &ModelError) {
+    if e.logged {
+        return;
+    }
+    let api = route(model).map_or("none", |r| r.api(model));
+    if e.kind == TIMEOUT {
+        tracing::warn!(model, api, "loop: the step's deadline cancelled a model call");
+        return;
+    }
+    let (code, class, wait_ms) = (e.kind.as_str(), e.class.as_str(), e.after.map(millis));
+    macro_rules! line {
+        ($level:ident) => {
+            tracing::$level!(model, api, code, class, wait_ms, error = e.message, "loop: a model call failed")
+        };
+    }
+    match (OPERATOR.contains(&code), e.class) {
+        (true, _) => line!(error),
+        (false, ErrorClass::Retryable) => line!(warn),
+        (false, ErrorClass::Fatal) => line!(info),
     }
 }
 

@@ -1,8 +1,10 @@
 //! Who a step's events belong to, and how one write's events are timed.
 
 use sessions::events::{Event, EventId, EventPayload, SessionEvent, SpanEvent, StopReason};
-use sessions::types::{Session, ThreadId};
+use sessions::types::{Session, SessionId, ThreadId};
 use shared::Timestamp;
+
+use crate::model::ModelError;
 
 /// Who a step's events belong to.
 pub(super) struct Turn {
@@ -38,8 +40,11 @@ impl Turn {
         ]
     }
 
-    /// A call that ended with no reply: its end, and the error when it failed.
-    pub(super) fn failed(&self, start: &EventId, e: Option<&crate::model::ModelError>) -> Vec<Event> {
+    /// A call of `session` that ended with no reply: its end, and the error, logged, when it failed.
+    pub(super) fn failed(&self, session: &SessionId, start: &EventId, e: Option<&ModelError>) -> Vec<Event> {
+        if let Some(e) = e {
+            tracing::warn!(%session, thread = %self.thread, code = e.kind, error = %e, "loop: the turn's model call failed for good");
+        }
         let end = self.event(SpanEvent::ModelRequestEnd {
             model_request_start_id: start.clone(),
             is_error: true,

@@ -232,7 +232,9 @@ async fn d_scenarios() {
         let wait_ms = if waits { json!(2_000) } else { Value::Null };
         let said = [json!(model), json!(api), json!(kind), json!(class.as_str()), answered, wait_ms];
         assert_eq!(logged, said, "{scenario}");
-        assert!(!fields.to_string().contains("<html>") && !error.message.contains("<html>"), "{scenario}");
+        let page = answers.contains("no error code");
+        assert_eq!(fields["error"].as_str().unwrap().contains("<html>"), page, "{scenario}: {fields}");
+        assert!(!error.message.contains("<html>") && error.logged, "{scenario}");
         let named =
             ["ERROR", "WARN", "INFO"].into_iter().find(|l| expected.contains(&format!("one {l} line")));
         assert_eq!(fields["level"].as_str(), named, "{scenario}: {expected}");
