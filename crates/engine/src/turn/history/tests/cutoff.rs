@@ -137,7 +137,7 @@ fn the_text_so_far_is_the_continued_calls_the_log_ends_with() {
 fn a_compaction_inside_a_continued_reply_keeps_the_text_before_it() {
     let mut kept = Kept::new();
     let (s0, s1, compaction, s2) = (start(), start(), start(), start());
-    kept.insert(compaction.id.clone(), crate::turn::compact::checkpoint::attempt());
+    kept.insert(compaction.id.clone(), crate::turn::compact::checkpoint::attempt("m"));
     let (e1, e2) = (continued(&s1, &mut kept), continued(&s2, &mut kept));
     let failed = ev(SpanEvent::ModelRequestEnd {
         model_request_start_id: compaction.id.clone(),
@@ -177,4 +177,94 @@ fn a_compaction_inside_a_continued_reply_keeps_the_text_before_it() {
     assert!(continues_across_compaction(&all[..10], &kept), "the step reads the thread whole");
     assert!(!continues_across_compaction(&all[..7], &kept), "no compaction inside the reply");
     assert!(!continues_across_compaction(&after_finished, &kept), "nothing to continue");
+}
+
+#[test]
+fn br_93_a_checkpoint_inside_a_turn_keeps_the_count_of_its_continuations() {
+    use crate::turn::compact::checkpoint::{Checkpoint, attempt, uncovered};
+    use crate::turn::sent::{as_sent, beside};
+
+    let mut kept = Kept::new();
+    let (first, second, third) = (user("first"), user("second"), user("third"));
+    let (s1, s2, s3, s4, compaction) = (start(), start(), start(), start(), start());
+    let (e3, call) = (continued(&s3, &mut kept), tool_use("bash", "allow"));
+    let compacted = ev(AgentEvent::ThreadContextCompacted {});
+    let cp = Checkpoint {
+        through: third.id.clone(),
+        through_seq: 6,
+        from_seq: Some(6),
+        continued: 0,
+        model: "m".into(),
+        block: None,
+        summary: None,
+    };
+    for (s, took) in [(&s1, Some(&first)), (&s2, Some(&second)), (&s3, Some(&third)), (&s4, None)] {
+        let took: Vec<EventId> = took.into_iter().map(|e| e.id.clone()).collect();
+        kept.insert(s.id.clone(), beside(&took, "m"));
+    }
+    kept.insert(compaction.id.clone(), attempt("m"));
+    kept.insert(compacted.id.clone(), cp.kept());
+    let whole = [
+        first.clone(),
+        s1.clone(),
+        end(&s1),
+        second.clone(),
+        s2.clone(),
+        third.clone(),
+        s3,
+        said("a"),
+        e3,
+        s4.clone(),
+        call.clone(),
+        end(&s4),
+        result(&call, "ok"),
+        compaction.clone(),
+        end(&compaction),
+        compacted,
+    ];
+    for (e, seq) in whole.iter().zip(1_i64..) {
+        kept.entry(e.id.clone()).or_insert_with(|| json!({}))["seq"] = seq.into();
+    }
+    // A read from the checkpoint: the client's messages, and all from `third` on.
+    let cut = [&[first, second][..], &whole[5..]].concat();
+    for read in [&whole[..], &cut] {
+        let own = uncovered(&read.iter().collect::<Vec<_>>(), &kept);
+        assert_eq!(continuations(&as_sent(&own, &kept), &kept), 1);
+    }
+}
+
+#[test]
+fn br_93_a_checkpoint_carries_the_continuations_the_next_read_leaves_out() {
+    use crate::turn::compact::checkpoint::Checkpoint;
+    use crate::turn::history::cutoff::continuations_below;
+
+    let mut kept = Kept::new();
+    let (s1, s2, s3) = (start(), start(), start());
+    let (e1, e2) = (continued(&s1, &mut kept), continued(&s2, &mut kept));
+    let compacted = ev(AgentEvent::ThreadContextCompacted {});
+    let checkpoint = |continued| Checkpoint {
+        through: s1.id.clone(),
+        through_seq: 4,
+        from_seq: Some(4),
+        continued,
+        model: "m".into(),
+        block: None,
+        summary: None,
+    };
+    let whole = [user("go"), s1.clone(), e1, s2.clone(), e2, compacted.clone(), s3.clone(), end(&s3)];
+    kept.insert(compacted.id.clone(), checkpoint(3).kept());
+    for (e, seq) in whole.iter().zip(1_i64..) {
+        kept.entry(e.id.clone()).or_insert_with(|| json!({}))["seq"] = seq.into();
+    }
+    let all: Vec<&Event> = whole.iter().collect();
+    assert_eq!(
+        continuations_below(&all[..5], &kept, 4),
+        1,
+        "the first call's, which a read from 4 leaves out"
+    );
+    assert_eq!(continuations(&all, &kept), 2, "a thread read whole counts its own");
+    assert_eq!(continuations(&all[3..], &kept), 4, "the read's one and the checkpoint's three");
+    assert_eq!(continuations_below(&all[3..], &kept, 7), 4, "the next checkpoint carries them on");
+    let next = user("next");
+    assert_eq!(continuations(&[&all[3..], &[&next]].concat(), &kept), 0, "a new turn starts at none");
 }

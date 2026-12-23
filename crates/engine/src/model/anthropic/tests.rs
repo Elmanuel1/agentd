@@ -1,5 +1,7 @@
+use serde_json::json;
+
 use super::*;
-use crate::model::ModelTool;
+use crate::model::{Compact, CompactionMode, Message, ModelTool, Role};
 
 #[test]
 fn tool_calls_and_results_use_the_messages_api_blocks() {
@@ -33,8 +35,7 @@ fn tool_calls_and_results_use_the_messages_api_blocks() {
         }],
         max_tokens: 100,
         effort: Some("low".into()),
-        compact: None,
-        summarized_thinking: false,
+        ..ModelRequest::default()
     };
     let b = body(&req);
     assert_eq!(b["system"][0]["text"], "be brief");
@@ -70,9 +71,7 @@ fn an_empty_system_prompt_sends_no_system_block() {
         messages: vec![Message { role: Role::User, content: vec![Block::text("hi")] }],
         tools: Vec::new(),
         max_tokens: 10,
-        effort: None,
-        compact: None,
-        summarized_thinking: false,
+        ..ModelRequest::default()
     };
     assert!(body(&req).get("system").is_none());
 }
@@ -95,9 +94,7 @@ fn thinking_is_adaptive_except_on_the_models_that_take_a_budget_and_goes_back_un
         ],
         tools: Vec::new(),
         max_tokens,
-        effort: None,
-        compact: None,
-        summarized_thinking: false,
+        ..ModelRequest::default()
     };
     let b = body(&req("claude-sonnet-4-6", 16000));
     assert_eq!(b["thinking"], json!({"type": "adaptive"}));
@@ -122,9 +119,8 @@ fn summarized_thinking_asks_an_adaptive_model_for_its_summary() {
         messages: vec![Message { role: Role::User, content: vec![Block::text("hi")] }],
         tools: Vec::new(),
         max_tokens: 16000,
-        effort: None,
-        compact: None,
         summarized_thinking: true,
+        ..ModelRequest::default()
     };
     assert_eq!(
         body(&req("claude-haiku-5-5"))["thinking"],
@@ -151,9 +147,9 @@ fn a_compaction_asks_with_its_instructions_and_its_block_goes_back_as_it_came() 
         ],
         tools: Vec::new(),
         max_tokens: 4096,
-        effort: None,
-        compact: Some("keep the goal".into()),
-        summarized_thinking: false,
+        compact: Some(Compact { mode: CompactionMode::Provider, instructions: "keep the goal".into() }),
+        compaction_blocks: true,
+        ..ModelRequest::default()
     };
     assert!(compacts(&req));
     let b = body(&req);
@@ -175,19 +171,56 @@ fn a_compaction_asks_with_its_instructions_and_its_block_goes_back_as_it_came() 
     assert_eq!((reply.usage.input_tokens, reply.usage.output_tokens), (144, 276));
 }
 
+fn over_a_checkpoint(compact: Option<CompactionMode>, compaction_blocks: bool) -> ModelRequest {
+    let block = Block::Compaction { content: "so far".into(), signature: "sig".into() };
+    ModelRequest {
+        model: "claude-haiku-4-5".into(),
+        messages: vec![
+            Message { role: Role::Assistant, content: vec![block] },
+            Message { role: Role::User, content: vec![Block::text("go on")] },
+        ],
+        max_tokens: 4096,
+        compact: compact.map(|mode| Compact { mode, instructions: "hand off".into() }),
+        compaction_blocks,
+        ..ModelRequest::default()
+    }
+}
+
 #[test]
-fn a_response_is_priced_as_the_model_that_served_it() {
-    // Haiku 4.5's list rates: $1 input, $1.25 cache write, $0.10 cache read, $5 output per MTok.
-    let reply = |model: &str| {
-        parse(&json!({
-            "model": model, "content": [], "stop_reason": "end_turn",
-            "usage": {"input_tokens": 1000, "output_tokens": 200, "cache_read_input_tokens": 10_000,
-                      "cache_creation_input_tokens": 400},
-        }))
-    };
-    let cost = reply("claude-haiku-4-5-20251001").cost.unwrap();
-    assert!((cost - (0.001 + 0.001 + 0.001 + 0.0005)).abs() < 1e-12, "{cost}");
-    assert_eq!(reply("claude-mythos-preview").cost, None, "a model with no list price");
+fn e48_e138_a_model_that_hands_off_reads_a_checkpoint_as_the_user_s_text_with_no_beta() {
+    for compact in [None, Some(CompactionMode::Handoff)] {
+        let req = over_a_checkpoint(compact, false);
+        assert!(!compacts(&req));
+        let b = body(&req);
+        assert!(b.get("compaction").is_none());
+        assert_eq!(
+            b["messages"][0],
+            json!({"role": "user", "content": [{"type": "text", "text": "so far"}]})
+        );
+    }
+}
+
+#[test]
+fn a_handoff_is_the_last_user_message_after_the_cached_conversation() {
+    let b = body(&over_a_checkpoint(Some(CompactionMode::Handoff), false));
+    let messages = b["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 3);
+    assert_eq!(messages[1]["content"][0]["cache_control"]["type"], "ephemeral");
+    assert_eq!(messages[2], json!({"role": "user", "content": [{"type": "text", "text": "hand off"}]}));
+}
+
+#[test]
+fn e123_an_empty_tool_output_says_so() {
+    assert_eq!(output(""), "(no output)");
+    assert_eq!(output(" \n"), "(no output)");
+    assert_eq!(output(" a"), " a");
+}
+
+#[test]
+fn a_full_context_window_is_its_own_stop() {
+    let r = parse(&json!({"content": [], "stop_reason": "model_context_window_exceeded"}));
+    assert_eq!((r.stop, r.finish.as_deref()), (StopKind::ContextFull, Some("model_context_window_exceeded")));
+    assert!(r.cut_off());
 }
 
 #[test]

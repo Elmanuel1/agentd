@@ -121,19 +121,40 @@ fn an_archived_or_terminated_session_takes_no_events() {
 
 #[test]
 fn a_budget_needs_a_list_price_for_every_model_the_agent_runs() {
+    test_support::install_prices();
     let mut agent = budgeted(10, None).agent;
     agent.config.model.id = "claude-haiku-4-5".into();
     check_budgetable(&agent).unwrap();
-    agent.config.model.id = "openai/gpt-6-luna".into();
+    agent.config.model.id = "openrouter/openai/gpt-6-luna".into();
     check_budgetable(&agent).unwrap();
     let mut roster = agent.clone();
-    roster.config.model.id = "claude-mythos-preview".into();
+    roster.config.model.id = "claude-unlisted-5".into();
     agent.config.multiagent = Some(agents::types::Multiagent::Coordinator {
         agents: vec![agents::types::RosterMember::Snapshot(Box::new(roster))],
     });
     let e = check_budgetable(&agent).unwrap_err();
     assert_eq!(
         (e.status, e.message.as_str()),
-        (400, "budget: no list price is available for model `claude-mythos-preview`")
+        (400, "budget: no list price is available for model `claude-unlisted-5`")
     );
+}
+
+#[test]
+fn e145_e146_a_budget_covers_a_roster_s_and_an_advisor_s_bedrock_models() {
+    use agents::types::{AdvisorMember, Multiagent, RosterMember};
+    test_support::install_prices();
+    let mut agent = budgeted(10, None).agent;
+    agent.config.model.id = "claude-opus-5-5".into();
+    let member = |id: &str| {
+        let mut member = agent.clone();
+        member.config.model.id = id.into();
+        RosterMember::Snapshot(Box::new(member))
+    };
+    let unlisted = member("bedrock/amazon.unlisted-v1:0");
+    let advisor = RosterMember::Advisor(AdvisorMember { model: "bedrock/amazon.nova-pro-v1:0".into() });
+    agent.config.multiagent = Some(Multiagent::Coordinator { agents: vec![unlisted] });
+    let refused = check_budgetable(&agent).unwrap_err();
+    assert!(refused.message.contains("`bedrock/amazon.unlisted-v1:0`"), "{}", refused.message);
+    agent.config.multiagent = Some(Multiagent::Coordinator { agents: vec![advisor] });
+    check_budgetable(&agent).unwrap();
 }

@@ -151,7 +151,7 @@ fn mcp_toolset(policy: Option<&str>) -> Value {
 
 /// A session of an agent with the server `url` as `docs`.
 async fn mcp_session(app: &Router, env: &str, url: &str, policy: Option<&str>, vaults: Value) -> String {
-    let agent = json!({"name": format!("mcp-{}", super::common::stamp()), "model": "claude-haiku-4-5",
+    let agent = json!({"name": format!("mcp-{}", super::common::stamp()), "model": "claude-haiku-5-5",
         "mcp_servers": [{"type": "url", "name": "docs", "url": url}], "tools": [mcp_toolset(policy)]});
     let (st, agent) = send_to(app, request("POST", "/v1/agents", Auth::Key(KEY), Some(agent))).await;
     assert_eq!(st, StatusCode::OK, "{agent}");

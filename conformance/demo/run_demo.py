@@ -193,7 +193,7 @@ def which_upload(result: dict, plan: dict) -> int | None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--model", default="openai/gpt-6-luna")
+    ap.add_argument("--model", default="openrouter/openai/gpt-6-luna")
     ap.add_argument("--data", type=Path, default=Path.home() / "tosspaper-eval-data")
     ap.add_argument("--max-iterations", type=int, default=5)
     ap.add_argument("--uploads", default="0,1,2")

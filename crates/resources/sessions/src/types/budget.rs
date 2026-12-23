@@ -30,7 +30,7 @@ impl Budget {
 pub fn check_budgetable(agent: &AgentSnapshot) -> Result<(), ApiError> {
     let others = agent.config.multiagent.as_ref().map(Multiagent::models).unwrap_or_default();
     let mut models = std::iter::once(agent.config.model.id.as_str()).chain(others);
-    match models.find(|m| !shared::prices::budgetable(m)) {
+    match models.find(|m| !shared::route::budgetable(m)) {
         Some(m) => {
             Err(ApiError::invalid_request(format!("budget: no list price is available for model `{m}`")))
         }

@@ -14,10 +14,13 @@ use sessions::events::{AgentEvent, Event, EventId, EventPayload, SpanEvent, User
 use crate::turn::history::Kept;
 
 const TOOK: &str = "took";
+/// The model a call went to, kept beside its start.
+pub const CALLED: &str = "model";
 
-/// What the loop keeps beside a call's start: the inputs its prompt `took`.
-pub fn beside(took: &[EventId]) -> Value {
-    json!({ TOOK: took })
+/// What the loop keeps beside a call's start: the inputs its prompt `took`,
+/// and the `model` it goes to.
+pub fn beside(took: &[EventId], model: &str) -> Value {
+    json!({ TOOK: took, CALLED: model })
 }
 
 /// The inputs `prompt` (as [`as_sent`] orders it) holds after its last call:

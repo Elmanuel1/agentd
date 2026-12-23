@@ -29,10 +29,10 @@ async fn a_round_starts_only_once_the_delegates_are_done_and_ends_with_its_verdi
         ("grader".to_owned(), vec![Say::Text(Box::leak(grade.to_string().into_boxed_str()))]),
     ]);
     let (app, _worker) = on_loop(&rig, model.clone()).await;
-    let helper = json!({"name": name, "model": "claude-haiku-4-5"});
+    let helper = json!({"name": name, "model": "claude-haiku-5-5"});
     let (_, helper) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(helper))).await;
     let coord = json!({
-        "name": coordinator, "model": "claude-haiku-4-5",
+        "name": coordinator, "model": "claude-haiku-5-5",
         "multiagent": {"type": "coordinator", "agents": [{"type": "agent", "id": helper["id"], "version": helper["version"]}]},
     });
     let (st, coord) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(coord))).await;
@@ -85,10 +85,10 @@ async fn a_round_waits_for_a_delegate_that_waits_on_a_tool() {
     ]);
     let (app, _worker) = on_loop(&rig, model.clone()).await;
     let lookup = json!([{"type": "custom", "name": "lookup", "description": "Look a value up.", "input_schema": {"type": "object"}}]);
-    let helper = json!({"name": name, "model": "claude-haiku-4-5", "tools": lookup});
+    let helper = json!({"name": name, "model": "claude-haiku-5-5", "tools": lookup});
     let (_, helper) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(helper))).await;
     let coord = json!({
-        "name": coordinator, "model": "claude-haiku-4-5",
+        "name": coordinator, "model": "claude-haiku-5-5",
         "multiagent": {"type": "coordinator", "agents": [{"type": "agent", "id": helper["id"], "version": helper["version"]}]},
     });
     let (_, coord) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(coord))).await;
@@ -131,7 +131,7 @@ async fn a_revision_starts_after_an_interrupt_in_an_earlier_turn() {
         ),
     ]);
     let (app, _worker) = on_loop(&rig, model.clone()).await;
-    let agent = json!({"name": name, "model": "claude-haiku-4-5"});
+    let agent = json!({"name": name, "model": "claude-haiku-5-5"});
     let (_, agent) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(agent))).await;
     let body = json!({"agent": agent["id"], "environment_id": env});
     let (_, created) = send_to(&app, request("POST", "/v1/sessions", Auth::Key(KEY), Some(body))).await;

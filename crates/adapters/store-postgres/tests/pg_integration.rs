@@ -95,7 +95,7 @@ async fn agents_service_over_pg() {
         return;
     }
     let store = Arc::new(PgAgentsStore::new(backend().await));
-    let svc = AgentsService::new(store, ModelCatalog::default_catalog());
+    let svc = AgentsService::new(store, ModelCatalog::default());
     let ws = uniq_ws("svc");
     let a = svc
         .create(

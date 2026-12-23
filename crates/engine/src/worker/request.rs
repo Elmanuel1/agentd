@@ -6,11 +6,13 @@ use agents::AgentSnapshot;
 use agents::types::SkillRef;
 use sessions::types::Session;
 use shared::WorkspaceId;
+use shared::prices::lists;
+use shared::route::route;
 
 use super::Loop;
 use super::team::{Thread, roster};
 use crate::mcp::McpTool;
-use crate::model::{Message, ModelRequest};
+use crate::model::{CompactionMode, Message, ModelRequest};
 use crate::turn::policy::Toolbox;
 use crate::turn::prompt::{SkillInfo, system_prompt};
 
@@ -53,8 +55,10 @@ impl Loop {
             Ok(limits) => limits.max_tokens(self.models.max_tokens),
             Err(_) => self.models.max_tokens.unwrap_or(crate::model::UNSTREAMED_MAX_TOKENS),
         };
+        let model = &agent.config.model.id;
+        let mode = route(model).map(|r| r.compaction(model, &lists()));
         let request = ModelRequest {
-            model: agent.config.model.id.clone(),
+            model: model.clone(),
             agent: agent.config.name.clone(),
             system: system_prompt(agent, &skills),
             messages,
@@ -62,6 +66,9 @@ impl Loop {
             max_tokens,
             effort,
             compact: None,
+            compaction_blocks: mode == Some(CompactionMode::Provider),
+            budgeted: session.budget.is_some(),
+            previous: None,
             summarized_thinking: self.models.summarized_thinking,
         };
         (tools, request)

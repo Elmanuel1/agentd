@@ -1,9 +1,32 @@
-//! A reply the output cap cut off, and the calls that continue it.
+//! A reply the output cap or a full context window cut off, and the calls
+//! that continue it.
 
-use sessions::events::{AgentEvent, Event, EventPayload, SpanEvent, UserEvent};
+use serde_json::{Value, json};
+use sessions::events::{AgentEvent, Event, EventId, EventPayload, SpanEvent, UserEvent};
 
-use super::{Kept, continued, texts};
-use crate::turn::compact::checkpoint::is_compaction;
+use super::{CONTINUED, Kept, continued, texts};
+use crate::model::ModelResponse;
+use crate::turn::compact::checkpoint::{is_compaction, left_out, seq_of};
+
+/// Kept beside the end of a call whose reply filled the context window.
+const CONTEXT_FULL: &str = "context_full";
+
+/// `kept` with what the next step needs of a reply that was cut off: whether
+/// the next call `continues` it, and whether the thread must compact first.
+pub fn cut_marker(kept: Option<Value>, reply: &ModelResponse, continues: bool) -> Option<Value> {
+    let full = reply.stop == crate::model::StopKind::ContextFull;
+    let marks = [(CONTINUED, reply.cut_off() && continues), (CONTEXT_FULL, full)];
+    marks.into_iter().filter(|(_, set)| *set).fold(kept, |kept, (mark, _)| {
+        let mut kept = kept.unwrap_or_else(|| json!({}));
+        crate::json::set(&mut kept, mark, Value::Bool(true));
+        Some(kept)
+    })
+}
+
+/// Whether the reply of the call that `end` ended filled the context window.
+pub fn filled_context(kept: &Kept, end: &EventId) -> bool {
+    kept.get(end).is_some_and(|k| k.get(CONTEXT_FULL) == Some(&Value::Bool(true)))
+}
 
 /// Whether `ev` starts a turn of its thread: an input from the client, a
 /// message from another thread, or a grader's feedback. Tool calls, their
@@ -28,13 +51,22 @@ fn opens_turn(ev: &Event) -> bool {
 
 /// The calls of the thread's current turn that continued a reply the output
 /// cap cut off, in `events` (one thread's, oldest first): every such call
-/// since the input that opened the turn.
+/// since the input that opened the turn, those a checkpoint covers included.
 pub fn continuations(events: &[&Event], kept: &Kept) -> u32 {
-    let turn = events.iter().rev().take_while(|ev| !opens_turn(ev));
+    continuations_below(events, kept, i64::MAX)
+}
+
+/// The [`continuations`] whose end is numbered below `seq`.
+pub fn continuations_below(events: &[&Event], kept: &Kept, seq: i64) -> u32 {
+    let opened = events.iter().rposition(|ev| opens_turn(ev));
+    let turn = events.iter().skip(opened.map_or(0, |i| i + 1));
     let marked = turn.filter(|ev| {
-        matches!(ev.payload, EventPayload::Span(SpanEvent::ModelRequestEnd { .. })) && continued(kept, &ev.id)
+        matches!(ev.payload, EventPayload::Span(SpanEvent::ModelRequestEnd { .. }))
+            && continued(kept, &ev.id)
+            && seq_of(ev, kept).is_none_or(|at| at < seq)
     });
-    u32::try_from(marked.count()).unwrap_or(u32::MAX)
+    let earlier = opened.map_or_else(|| left_out(events, kept), |_| 0);
+    earlier.saturating_add(u32::try_from(marked.count()).unwrap_or(u32::MAX))
 }
 
 /// The events of the reply the next call continues, newest first: the

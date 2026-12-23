@@ -164,7 +164,7 @@ fn update_clears_on_null_and_merges_metadata() {
         r#"{"description":null,"tools":null,"metadata":{"k":"v"},"execution_identity":null}"#,
     )
     .unwrap();
-    let draft = req.apply_to(&agent, &ModelCatalog::default_catalog()).unwrap();
+    let draft = req.apply_to(&agent, &ModelCatalog::default()).unwrap();
     assert_eq!(draft.config.description, None);
     assert!(draft.config.tools.is_empty());
     assert_eq!(draft.metadata, shared::Metadata::from([("k", "v")]));
@@ -198,7 +198,7 @@ fn docs_stored_before_configs_were_resolved_still_read() {
 fn an_advisor_model_the_catalog_refuses_gets_lives_error() {
     let refused = |body: &str| {
         let r: CreateAgentRequest = serde_json::from_str(body).unwrap();
-        r.into_draft(&ModelCatalog::default_catalog()).err().map(|e| e.message)
+        r.into_draft(&ModelCatalog::default()).err().map(|e| e.message)
     };
     assert_eq!(
         refused(

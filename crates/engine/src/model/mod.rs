@@ -9,15 +9,23 @@ use std::future::Future;
 pub mod anthropic;
 mod block;
 pub mod budget;
+mod error;
+mod http;
+mod limits;
 mod list_cost;
+pub mod list_reads;
 pub mod openai;
+pub mod openrouter_list;
 pub mod price_feed;
 pub mod retry;
 pub mod router;
 mod windows;
 
-pub use block::Block;
-pub use router::{ModelRouter, Provider as ModelProvider, ProviderConfig};
+pub use block::{Block, compactions_as_text};
+pub use error::{ErrorClass, ModelError, retry_after};
+pub use limits::{Limits, UNSTREAMED_MAX_TOKENS};
+pub use router::{ModelRouter, ProviderConfig};
+pub use shared::route::CompactionMode;
 
 /// Who said a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,10 +57,31 @@ pub struct ModelTool {
     pub input_schema: serde_json::Value,
 }
 
+/// A request to summarise the conversation instead of answering (CP-7, CP-8).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Compact {
+    /// Who writes the summary.
+    pub mode: CompactionMode,
+    /// What it must carry.
+    pub instructions: String,
+}
+
+/// The thread's last model call, when it went to the model of the next one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PreviousCall {
+    /// Every input token it reported, cached ones included.
+    pub prompt_tokens: u64,
+    /// How many of the thread's last two calls, newest first, were turns on
+    /// that model: each one's last message is in the request. 0 after a
+    /// compaction.
+    pub turns: usize,
+}
+
 /// A completion request.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ModelRequest {
-    /// Model id, as the agent names it.
+    /// Model id: as the agent names it to the router, and as the provider
+    /// names it to the provider's client.
     pub model: String,
     /// The agent's name, sent as the request's user; the scripted model
     /// plays each agent its own script.
@@ -67,35 +96,48 @@ pub struct ModelRequest {
     pub max_tokens: u32,
     /// Reasoning effort (`low` … `max`), when the agent sets one.
     pub effort: Option<String>,
-    /// Summarise the conversation instead of answering, with these
-    /// instructions (CP-7, CP-8).
-    pub compact: Option<String>,
+    /// Summarise the conversation instead of answering.
+    pub compact: Option<Compact>,
+    /// Send a signed compaction block as it came; otherwise its summary goes
+    /// as the user's text.
+    pub compaction_blocks: bool,
+    /// The session has a budget, so a call no list prices is not made.
+    pub budgeted: bool,
+    /// The thread's last model call, for the cache points of a model that
+    /// takes them.
+    pub previous: Option<PreviousCall>,
     /// Ask for a readable summary of the model's thinking
     /// (`AGENTD_THINKING_DISPLAY=summarized`); otherwise the API's default.
     pub summarized_thinking: bool,
 }
 
 /// Why the model stopped.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StopKind {
     /// It finished its turn.
+    #[default]
     EndTurn,
     /// It wants its tool calls run.
     ToolUse,
     /// It hit the output cap.
     MaxTokens,
+    /// The conversation filled its context window.
+    ContextFull,
     /// It summarised the conversation into a compaction block.
     Compaction,
 }
 
 /// A completion response.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ModelResponse {
     /// Text and tool calls, in order.
     pub content: Vec<Block>,
     /// Why it stopped.
     pub stop: StopKind,
+    /// The provider's own word for why it stopped.
+    #[serde(default)]
+    pub finish: Option<String>,
     /// Token usage.
     pub usage: ModelUsage,
     /// The model reasoned before answering (reported as `agent.thinking`).
@@ -113,14 +155,7 @@ pub struct ModelResponse {
 impl ModelResponse {
     /// A response that only says `text`.
     pub fn text(text: impl Into<String>) -> Self {
-        Self {
-            content: vec![Block::text(text)],
-            stop: StopKind::EndTurn,
-            usage: ModelUsage::default(),
-            thought: false,
-            reasoning: None,
-            cost: None,
-        }
+        Self { content: vec![Block::text(text)], ..Self::default() }
     }
 
     /// The tool calls it asks for.
@@ -130,63 +165,10 @@ impl ModelResponse {
             _ => None,
         })
     }
-}
 
-/// Errors from the model backend.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum ModelError {
-    /// Worth retrying: rate limits, overload, 5xx, transport.
-    #[error("model call failed (retryable): {0}")]
-    Retryable(String),
-    /// Worth retrying, no sooner than the provider's `retry-after`.
-    #[error("model call failed (retry after {1:?}): {0}")]
-    RetryAfter(String, std::time::Duration),
-    /// Not worth retrying: bad request, auth, unknown model.
-    #[error("model call failed: {0}")]
-    Fatal(String),
-}
-
-impl ModelError {
-    /// Classify an HTTP status from a provider, with its `retry-after`
-    /// seconds when it sent them.
-    pub fn from_status(status: u16, body: String, retry_after: Option<std::time::Duration>) -> Self {
-        let reason = format!("{status}: {body}");
-        let retryable = status == 408 || status == 409 || status == 429 || status >= 500;
-        match (retryable, retry_after) {
-            (false, _) => Self::Fatal(reason),
-            (true, Some(after)) => Self::RetryAfter(reason, after),
-            (true, None) => Self::Retryable(reason),
-        }
-    }
-
-    /// Read `retry-after` as seconds.
-    pub fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<std::time::Duration> {
-        let secs = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?.trim().parse::<f64>().ok()?;
-        (secs.is_finite() && secs >= 0.0).then(|| std::time::Duration::from_secs_f64(secs))
-    }
-}
-
-/// The output cap a request gets when nothing sets one: model requests are
-/// not streamed, and a longer unstreamed response risks the HTTP timeout
-/// (the Messages API's SDKs require streaming past about 21,000 tokens).
-pub const UNSTREAMED_MAX_TOKENS: u32 = 16_000;
-
-/// A model's limits, from its provider's model list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Limits {
-    /// Its context window in tokens.
-    pub window: u64,
-    /// The most output tokens one response may have, when the list gives it.
-    pub max_output: Option<u32>,
-}
-
-impl Limits {
-    /// The output cap of a request: `set` (`AGENTD_MAX_OUTPUT_TOKENS`) when
-    /// given, else [`UNSTREAMED_MAX_TOKENS`]; never above the model's own
-    /// maximum, which the provider would refuse.
-    pub fn max_tokens(&self, set: Option<u32>) -> u32 {
-        let want = set.unwrap_or(UNSTREAMED_MAX_TOKENS);
-        self.max_output.map_or(want, |max| want.min(max))
+    /// The reply was cut off: at the output cap, or by a full context window.
+    pub fn cut_off(&self) -> bool {
+        matches!(self.stop, StopKind::MaxTokens | StopKind::ContextFull)
     }
 }
 

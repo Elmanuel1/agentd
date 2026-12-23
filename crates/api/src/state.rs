@@ -65,7 +65,6 @@ impl AppState {
             system,
             fires,
             fire_sources,
-            extra_models,
             metrics,
             signals,
             live,
@@ -73,7 +72,7 @@ impl AppState {
             role,
             guard,
         } = backends;
-        let catalog = ModelCatalog::default_catalog().with(extra_models);
+        let catalog = ModelCatalog::default();
         let agents = Arc::new(AgentsService::new(stores.agents, catalog.clone()));
         let environments = Arc::new(EnvironmentsService::new(stores.environments));
         let probe = Arc::new(engine::mcp::Probe::new(guard.clone(), MCP_PROBE_TIMEOUT));

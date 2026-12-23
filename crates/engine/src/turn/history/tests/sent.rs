@@ -41,8 +41,8 @@ fn a_report_committed_while_a_call_was_read_replays_after_its_reply() {
     let thought = ev(AgentEvent::Thinking { content: None });
     let blocks = json!({"thinking": [{"type": "thinking", "thinking": "", "signature": "sig"}]});
     let kept: Kept = HashMap::from([
-        (s1.id.clone(), beside(std::slice::from_ref(&go.id))),
-        (s2.id.clone(), beside(&[])),
+        (s1.id.clone(), beside(std::slice::from_ref(&go.id), "m")),
+        (s2.id.clone(), beside(&[], "m")),
         (thought.id.clone(), blocks),
     ]);
     let log = [go, s1.clone(), call, end(&s1), done, late, s2.clone(), thought, end(&s2)];
@@ -68,7 +68,7 @@ fn a_message_still_queued_when_a_call_read_the_log_replays_after_it() {
     let seen = took(&view(&at_read.iter().collect::<Vec<_>>(), &HashMap::new()).prompt);
     assert!(seen.is_empty(), "a queued message is not read yet");
     queued.processed_at = Some(Timestamp::now());
-    let kept: Kept = HashMap::from([(s2.id.clone(), beside(&seen))]);
+    let kept: Kept = HashMap::from([(s2.id.clone(), beside(&seen, "m"))]);
     let h = sent(&[go, s1.clone(), end(&s1), queued, s2.clone(), end(&s2)], &kept);
     assert_eq!(texts(h.messages.last().unwrap()), ["also this"]);
 }
@@ -76,7 +76,7 @@ fn a_message_still_queued_when_a_call_read_the_log_replays_after_it() {
 #[test]
 fn an_input_the_call_took_stays_before_it() {
     let (go, s) = (user("go"), start());
-    let kept: Kept = HashMap::from([(s.id.clone(), beside(std::slice::from_ref(&go.id)))]);
+    let kept: Kept = HashMap::from([(s.id.clone(), beside(std::slice::from_ref(&go.id), "m"))]);
     let h = sent(&[go, s.clone(), end(&s)], &kept);
     assert_eq!(texts(&h.messages[0]), ["go"]);
 }
@@ -98,8 +98,8 @@ fn late_inputs_keep_their_order_and_land_before_the_call_that_took_them() {
     let e1 = end(&s1);
     let after = [a.id.clone(), stop.id.clone(), b.id.clone()];
     let kept: Kept = HashMap::from([
-        (s1.id.clone(), beside(std::slice::from_ref(&go.id))),
-        (s2.id.clone(), beside(&after)),
+        (s1.id.clone(), beside(std::slice::from_ref(&go.id), "m")),
+        (s2.id.clone(), beside(&after, "m")),
     ]);
     let log = [go.clone(), a.clone(), stop.clone(), b.clone(), s1.clone(), e1.clone(), s2.clone()];
     let moved = as_sent(&log.iter().collect::<Vec<_>>(), &kept);
@@ -110,11 +110,52 @@ fn late_inputs_keep_their_order_and_land_before_the_call_that_took_them() {
 fn inputs_no_call_took_yet_stay_at_the_end_in_their_order() {
     let (go, s1, s2) = (user("go"), start(), start());
     let (a, b) = (report("a"), report("b"));
-    let kept: Kept =
-        HashMap::from([(s1.id.clone(), beside(std::slice::from_ref(&go.id))), (s2.id.clone(), beside(&[]))]);
+    let kept: Kept = HashMap::from([
+        (s1.id.clone(), beside(std::slice::from_ref(&go.id), "m")),
+        (s2.id.clone(), beside(&[], "m")),
+    ]);
     let log = [go.clone(), a.clone(), b.clone(), s1.clone(), s2.clone()];
     let moved = as_sent(&log.iter().collect::<Vec<_>>(), &kept);
     assert_eq!(ids(&moved), ids(&[&go, &s1, &s2, &a, &b]));
+}
+
+#[test]
+fn a_message_the_summary_covers_does_not_come_back_as_a_new_one() {
+    let (first, second, s2, m2) = (
+        user("first"),
+        user("second"),
+        start(),
+        ev(AgentEvent::Message { content: vec![ContentBlock::text("two")] }),
+    );
+    let (e2, third, s3, e3) = (end(&s2), user("third"), start(), end(&s2));
+    let compacted = ev(AgentEvent::ThreadContextCompacted {});
+    let cp = Checkpoint {
+        through: second.id.clone(),
+        through_seq: 5,
+        from_seq: Some(5),
+        continued: 0,
+        model: "m".into(),
+        block: None,
+        summary: None,
+    };
+    let numbered = |mut kept: serde_json::Value, seq: i64| {
+        kept["seq"] = seq.into();
+        kept
+    };
+    let took = |e: &Event| beside(std::slice::from_ref(&e.id), "m");
+    let kept: Kept = HashMap::from([
+        (first.id.clone(), numbered(serde_json::json!({}), 1)),
+        (second.id.clone(), numbered(serde_json::json!({}), 5)),
+        (s2.id.clone(), numbered(took(&second), 6)),
+        (third.id.clone(), numbered(serde_json::json!({}), 9)),
+        (s3.id.clone(), numbered(took(&third), 10)),
+        (compacted.id.clone(), cp.kept()),
+    ]);
+    // A read from the checkpoint still brings every message of the client.
+    let log =
+        [first, second, s2.clone(), m2.clone(), e2.clone(), third.clone(), s3.clone(), e3.clone(), compacted];
+    let prompt = view(&log.iter().collect::<Vec<_>>(), &kept).prompt;
+    assert_eq!(ids(&prompt), ids(&[&s2, &m2, &e2, &third, &s3, &e3]));
 }
 
 #[test]
@@ -126,13 +167,14 @@ fn an_input_moved_past_a_checkpoint_s_cut_stays_in_the_prompt() {
         through: read.id.clone(),
         through_seq: 0,
         from_seq: None,
+        continued: 0,
         model: "m".into(),
         block: None,
         summary: None,
     };
     let kept: Kept = HashMap::from([
-        (s1.id.clone(), beside(std::slice::from_ref(&go.id))),
-        (s2.id.clone(), beside(std::slice::from_ref(&read.id))),
+        (s1.id.clone(), beside(std::slice::from_ref(&go.id), "m")),
+        (s2.id.clone(), beside(std::slice::from_ref(&read.id), "m")),
         (compacted.id.clone(), cp.kept()),
     ]);
     // The late report is numbered before `read`, which the summary covers, so

@@ -3,8 +3,10 @@
 use serde_json::{Value, json};
 use sessions::events::ModelUsage;
 
+use super::http::json as send;
 use super::{
     Block, Limits, Message, ModelError, ModelRequest, ModelResponse, NativeModelClient, Role, StopKind,
+    compactions_as_text,
 };
 
 /// A `ModelClient` over `POST {base_url}/chat/completions`.
@@ -31,12 +33,12 @@ impl OpenAiCompatModel {
 /// them follows as a user message.
 pub fn body(req: &ModelRequest) -> Value {
     let mut messages = vec![json!({"role": "system", "content": req.system})];
-    for m in &req.messages {
+    for m in &compactions_as_text(&req.messages) {
         push_message(&mut messages, m);
     }
     // No provider-side compaction: the summary is a reply to the handoff prompt.
     if let Some(handoff) = &req.compact {
-        messages.push(json!({"role": "user", "content": handoff}));
+        messages.push(json!({"role": "user", "content": handoff.instructions}));
     }
     let mut body = json!({
         "model": req.model,
@@ -117,7 +119,7 @@ fn push_message(out: &mut Vec<Value>, m: &Message) {
 pub fn parse(v: &Value) -> Result<ModelResponse, ModelError> {
     let choice = &crate::json::at(v, "/choices/0");
     if choice.is_null() {
-        return Err(ModelError::Retryable(format!("no choices in {v}")));
+        return Err(ModelError::retryable("parse_error", format!("no choices in {v}")));
     }
     let msg = &crate::json::at(choice, "/message");
     let mut content = Vec::new();
@@ -136,7 +138,8 @@ pub fn parse(v: &Value) -> Result<ModelResponse, ModelError> {
     let has_calls = content.iter().any(|b| matches!(b, Block::ToolUse { .. }));
     // A reply cut off at the output cap may end on a partial call: it is
     // continued, not run.
-    let stop = match crate::json::at(choice, "/finish_reason").as_str() {
+    let finish = crate::json::at(choice, "/finish_reason").as_str();
+    let stop = match finish {
         Some("length") => StopKind::MaxTokens,
         _ if has_calls => StopKind::ToolUse,
         _ => StopKind::EndTurn,
@@ -153,7 +156,7 @@ pub fn parse(v: &Value) -> Result<ModelResponse, ModelError> {
     let thought = crate::json::at(u, "/completion_tokens_details/reasoning_tokens").as_u64().unwrap_or(0) > 0
         || reasoning.is_some();
     let cost = crate::json::at(u, "/cost").as_f64();
-    Ok(ModelResponse { content, stop, usage, thought, reasoning, cost })
+    Ok(ModelResponse { content, stop, finish: finish.map(str::to_owned), usage, thought, reasoning, cost })
 }
 
 /// The reply's readable reasoning: `message.reasoning`, or else the summary
@@ -177,23 +180,10 @@ fn reasoning(msg: &Value) -> Option<String> {
 
 impl NativeModelClient for OpenAiCompatModel {
     async fn complete(&self, req: ModelRequest) -> Result<ModelResponse, ModelError> {
-        let resp = self
-            .http
-            .post(format!("{}/chat/completions", self.base_url.trim_end_matches('/')))
-            .bearer_auth(&self.api_key)
-            .json(&body(&req))
-            .send()
-            .await
-            .map_err(|e| ModelError::Retryable(e.to_string()))?;
-        let status = resp.status().as_u16();
-        let retry_after = ModelError::retry_after(resp.headers());
-        let text = resp.text().await.map_err(|e| ModelError::Retryable(e.to_string()))?;
-        if !(200..300).contains(&status) {
-            return Err(ModelError::from_status(status, text, retry_after));
-        }
-        let v: Value = serde_json::from_str(&text).map_err(|e| ModelError::Retryable(e.to_string()))?;
+        let url = format!("{}/chat/completions", self.base_url.trim_end_matches('/'));
+        let v = send(self.http.post(url).bearer_auth(&self.api_key).json(&body(&req))).await?;
         if let Some(err) = v.get("error") {
-            return Err(ModelError::Retryable(err.to_string()));
+            return Err(ModelError::retryable("200", err.to_string()));
         }
         parse(&v)
     }

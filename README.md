@@ -16,8 +16,8 @@ You need Git, Docker with Compose v2.20 or later, Python 3, and an Anthropic or 
    cp docker/.env.example docker/.env
    ```
 
-   Open `docker/.env` and set `AGENTD_ANTHROPIC_API_KEY`. For OpenRouter, set `AGENTD_OPENROUTER_API_KEY`
-   and list the models agents may use in `AGENTD_MODELS`, such as `anthropic/claude-opus-5.5`
+   Open `docker/.env` and set `AGENTD_ANTHROPIC_API_KEY`. For OpenRouter, set `AGENTD_OPENROUTER_API_KEY`;
+   agents then name OpenRouter's ids after `openrouter/`, such as `openrouter/anthropic/claude-opus-5.5`
    (OpenRouter's ids write versions with dots).
 
 2. Start the stack:
@@ -52,7 +52,7 @@ You need Git, Docker with Compose v2.20 or later, Python 3, and an Anthropic or 
    import anthropic
 
    client = anthropic.Anthropic(api_key=os.environ["AGENTD_API_KEY"], base_url="http://127.0.0.1:8080")
-   agent = client.beta.agents.create(name="hello", model="claude-opus-5-5")  # or an AGENTD_MODELS id
+   agent = client.beta.agents.create(name="hello", model="claude-opus-5-5")  # or an openrouter/ id
    print(agent.id)
    ```
 

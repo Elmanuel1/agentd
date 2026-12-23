@@ -20,7 +20,7 @@ use sessions::store::{
     AnswerCheck, EventFilter, NativeSessionEventLog, NativeSessionEventReads, NativeSessionReplace,
     NativeSessionsStore, SessionFilter, StoreError, Wake,
 };
-use sessions::types::{AgentRefInput, CreateSessionRequest, SessionStatus};
+use sessions::types::{AgentRefInput, Budget, CreateSessionRequest, MonetaryAmount, SessionStatus};
 use sessions::{NativeSessionDeps, NativeSessionWork, Session, SessionId, SessionsService};
 use shared::limits::ModelCatalog;
 use shared::{ApiError, AuthContext, OrgId, Pagination, Timestamp, WorkspaceId};
@@ -265,7 +265,7 @@ async fn two_overlapping_fired_creates_of_one_occurrence_make_one_session_and_ke
         let self_hosted = serde_json::json!({"config": {"type": "self_hosted"}});
         let deps = Arc::new(Deps { environments: Mutex::new([cloud, self_hosted].into()) });
         let service = Arc::new(
-            SessionsService::new(rows.clone(), Arc::new(Log), deps, ModelCatalog::default_catalog())
+            SessionsService::new(rows.clone(), Arc::new(Log), deps, ModelCatalog::default())
                 .with_work(queue.clone()),
         );
         let ctx = AuthContext {
@@ -324,7 +324,7 @@ async fn the_initial_events_of_two_overlapping_creates_are_queued_once_with_the_
         let environment = serde_json::json!({"config": {"type": "cloud"}});
         let deps = Arc::new(Deps { environments: Mutex::new([environment.clone(), environment].into()) });
         let service = Arc::new(
-            SessionsService::new(rows.clone(), Arc::new(Log), deps, ModelCatalog::default_catalog())
+            SessionsService::new(rows.clone(), Arc::new(Log), deps, ModelCatalog::default())
                 .with_work(queue.clone()),
         );
         let ctx = AuthContext {
@@ -363,8 +363,7 @@ async fn a_create_repeated_after_its_session_exists_returns_it_and_queues_nothin
         let script = Arc::new(Script(Mutex::default()));
         let rows = rows(&script, [(id.as_str().to_owned(), session.clone())].into());
         let deps = Arc::new(Deps { environments: Mutex::default() });
-        let service =
-            SessionsService::new(rows.clone(), Arc::new(Log), deps, ModelCatalog::default_catalog());
+        let service = SessionsService::new(rows.clone(), Arc::new(Log), deps, ModelCatalog::default());
         let ctx = AuthContext {
             org: OrgId::new("org_f"),
             workspace: WorkspaceId::new("wrkspc_f"),
@@ -380,4 +379,29 @@ async fn a_create_repeated_after_its_session_exists_returns_it_and_queues_nothin
         assert_eq!(made.unwrap(), session, "the stored session");
         assert!(rows.queued.lock().is_empty(), "no initial event is queued");
     }
+}
+
+#[tokio::test]
+async fn e104_e128_a_budgeted_create_waits_for_the_first_read_of_the_model_list() {
+    let script = Arc::new(Script(Mutex::new([("x", "insert")].into())));
+    let environment = serde_json::json!({"config": {"type": "cloud"}});
+    let deps = Arc::new(Deps { environments: Mutex::new([environment].into()) });
+    let service =
+        SessionsService::new(rows(&script, BTreeMap::new()), Arc::new(Log), deps, ModelCatalog::default());
+    let ctx = AuthContext {
+        org: OrgId::new("org_f"),
+        workspace: WorkspaceId::new("wrkspc_f"),
+        api_key_id: "k".into(),
+    };
+    let id = SessionId::derived("depl_01fired@2026-11-19T07:00:00.000000Z");
+    let budget = Some(Budget::Limit { max_list_cost: MonetaryAmount::usd(10) });
+    let req = CreateSessionRequest { budget, ..request("x", &id) };
+    shared::prices::reads::started();
+    let mut create = std::pin::pin!(service.create_fired(&ctx, req));
+    let held = tokio::time::timeout(Duration::from_millis(100), &mut create).await;
+    assert!(held.is_err(), "held while the first read runs");
+    test_support::install_prices();
+    shared::prices::reads::ended(Duration::from_secs(60));
+    let made = tokio::time::timeout(Duration::from_secs(5), create).await.expect("the read has ended");
+    assert_eq!(made.unwrap().id, id);
 }

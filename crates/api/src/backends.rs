@@ -49,8 +49,6 @@ pub struct Backends {
     /// What delivers fires, started once the handlers are registered; none
     /// in a rig that fires nothing.
     pub fire_sources: Option<FireSources>,
-    /// Model ids agents may name beyond the built-in ones (`AGENTD_MODELS`).
-    pub extra_models: Vec<String>,
     /// The instruments every boundary records into.
     pub metrics: Arc<Metrics>,
     /// How replicas tell each other a session has client events.
@@ -174,7 +172,6 @@ impl Backends {
         if role.runs_loop() {
             drop(crate::agent_loop::spawn(config, &stores, &valkey, signals.clone(), &system).await?);
         }
-        let extra_models = config.extra_models.clone();
         let environment_keys: Arc<dyn EnvironmentKeySource> = Arc::new(environment_keys);
         Ok(Self {
             stores,
@@ -184,7 +181,6 @@ impl Backends {
             system,
             fires,
             fire_sources: Some(sources),
-            extra_models,
             metrics,
             signals,
             live,

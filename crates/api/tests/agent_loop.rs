@@ -7,6 +7,8 @@
 mod common;
 #[path = "agent_loop/compact.rs"]
 mod compact;
+#[path = "agent_loop/context_full.rs"]
+mod context_full;
 #[path = "agent_loop/created.rs"]
 mod created;
 #[path = "agent_loop/cutoff.rs"]
@@ -21,7 +23,7 @@ mod stream;
 mod threads;
 
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use api::config::Role;
@@ -30,7 +32,9 @@ use axum::http::StatusCode;
 use common::{Auth, KEY, Rig, Streaming, request, send_to};
 use engine::model::budget::{Admit, ModelBudget, NativeModelBudget, Unlimited};
 use engine::model::retry::Retry;
-use engine::model::{Block, Limits, ModelError, ModelRequest, ModelResponse, NativeModelClient, StopKind};
+use engine::model::{
+    Block, CompactionMode, Limits, ModelError, ModelRequest, ModelResponse, NativeModelClient, StopKind,
+};
 use engine::worker::{Loop, Models, Settings, Stores as LoopStores};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -53,6 +57,8 @@ enum Say {
     Empty,
     /// Stop at the output cap after this text, and a call it cut off when given.
     Cut(&'static str, Option<&'static str>),
+    /// Fill the context window after unsigned thinking and this text, and a call it cut off.
+    Full(&'static str),
     Fail(ModelError),
 }
 
@@ -72,6 +78,10 @@ struct Scripted {
     summaries: Mutex<VecDeque<Option<&'static str>>>,
     /// The input tokens each turn reports.
     input: Mutex<u64>,
+    /// The provider refuses to write a compaction itself.
+    refuses_compaction: bool,
+    /// When set, that refusal waits for it.
+    refusal: Option<tokio::sync::Notify>,
 }
 
 impl Scripted {
@@ -94,24 +104,29 @@ impl Scripted {
 
 impl NativeModelClient for Scripted {
     async fn complete(&self, req: ModelRequest) -> Result<ModelResponse, ModelError> {
-        let compacting = req.compact.is_some();
+        let compacting = req.compact.as_ref().map(|c| c.mode);
         let agent = req.agent.clone();
         self.asked.lock().push(req);
-        if compacting {
+        if let Some(mode) = compacting {
             let usage = ModelUsage { input_tokens: 50, output_tokens: 5, ..ModelUsage::default() };
+            let refuses = mode == CompactionMode::Provider && self.refuses_compaction;
+            if let Some(refusal) = self.refusal.as_ref().filter(|_| refuses) {
+                refusal.notified().await;
+            }
+            if refuses {
+                let refused = "400: {\"error\":{\"type\":\"invalid_request_error\"}}";
+                return Err(ModelError::fatal("400", refused));
+            }
             let content = match self.summaries.lock().pop_front().unwrap_or(Some("the summary")) {
+                Some(s) if mode == CompactionMode::Handoff => vec![Block::text(s)],
                 Some(s) => vec![Block::Compaction { content: s.into(), signature: "sig".into() }],
                 None => Vec::new(),
             };
-            let stop = if content.is_empty() { StopKind::EndTurn } else { StopKind::Compaction };
-            return Ok(ModelResponse {
-                content,
-                stop,
-                usage,
-                thought: false,
-                reasoning: None,
-                cost: Some(0.001),
-            });
+            let stop = match content.first() {
+                Some(Block::Compaction { .. }) => StopKind::Compaction,
+                _ => StopKind::EndTurn,
+            };
+            return Ok(ModelResponse { content, stop, usage, cost: Some(0.001), ..ModelResponse::default() });
         }
         let own = self.agents.lock().get_mut(&agent).and_then(VecDeque::pop_front);
         let say = own.or_else(|| self.script.lock().pop_front()).unwrap_or(Say::Text("done"));
@@ -149,10 +164,17 @@ impl NativeModelClient for Scripted {
                 blocks.extend(cut);
                 (blocks, StopKind::MaxTokens)
             }
+            Say::Full(text) => {
+                let call =
+                    Block::ToolUse { id: "toolu_1".into(), name: "bash".into(), input: json!({"comm": ""}) };
+                let thinking = Block::Thinking { thinking: "hm".into(), signature: String::new() };
+                (vec![thinking, Block::text(text), call], StopKind::ContextFull)
+            }
             Say::Fail(e) => return Err(e),
         };
         let thought = content.iter().any(|b| matches!(b, Block::Thinking { .. }));
-        Ok(ModelResponse { content, stop, usage, thought, reasoning: None, cost: Some(0.004) })
+        let cost = Some(0.004);
+        Ok(ModelResponse { content, stop, usage, thought, cost, ..ModelResponse::default() })
     }
 
     async fn limits(&self, _: &str) -> Result<Limits, ModelError> {
@@ -321,6 +343,7 @@ async fn worker(rig: &Rig, model: Arc<Scripted>, tune: Tune) -> (Router, Worker)
         continuations,
     } = tune;
     let turn = SERIAL.lock().await;
+    LazyLock::force(&context_full::METRICS);
     let pg = db().await;
     let mut conn = pg.diesel.get().await.unwrap();
     // Earlier runs' steps, and the runtime queue's items other tests poll for.
@@ -360,7 +383,7 @@ async fn worker(rig: &Rig, model: Arc<Scripted>, tune: Tune) -> (Router, Worker)
 
 async fn session(app: &Router, env: &str, tools: Value) -> String {
     let agent =
-        json!({"name": format!("loop-{}", common::stamp()), "model": "claude-haiku-4-5", "tools": tools});
+        json!({"name": format!("loop-{}", common::stamp()), "model": "claude-haiku-5-5", "tools": tools});
     let (st, agent) = send_to(app, request("POST", "/v1/agents", Auth::Key(KEY), Some(agent))).await;
     assert_eq!(st, StatusCode::OK, "{agent}");
     let body = json!({"agent": agent["id"], "environment_id": env});
@@ -607,7 +630,7 @@ async fn an_interrupt_during_the_call_cancels_it_and_idles_the_session() {
 async fn a_failing_model_is_retried_then_the_turn_stops_with_retries_exhausted() {
     // M-2.
     let Some(rig) = Rig::new().await else { return };
-    let busy = || Say::Fail(ModelError::RetryAfter("529".into(), Duration::from_millis(20)));
+    let busy = || Say::Fail(ModelError::retryable("529", "529").wait(Some(Duration::from_millis(20))));
     let model = Scripted::new(vec![busy(), busy(), busy()]);
     let (app, _worker) = on_loop(&rig, model.clone()).await;
     let env = rig.environment("cloud").await;
@@ -626,7 +649,7 @@ async fn a_spent_budget_stops_the_turn_before_the_next_call() {
     let model = Scripted::new(vec![Say::Text("one"), Say::Text("two"), Say::Text("three")]);
     let (app, _worker) = on_loop(&rig, model.clone()).await;
     let env = rig.environment("cloud").await;
-    let agent = json!({"name": format!("loop-{}", common::stamp()), "model": "claude-haiku-4-5"});
+    let agent = json!({"name": format!("loop-{}", common::stamp()), "model": "claude-haiku-5-5"});
     let (_, agent) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(agent))).await;
     let body = json!({"agent": agent["id"], "environment_id": env, "budget": {"type": "limit", "max_list_cost": {"amount": "1", "currency": "USD"}}});
     let (_, created) = send_to(&app, request("POST", "/v1/sessions", Auth::Key(KEY), Some(body))).await;
@@ -672,10 +695,10 @@ async fn a_coordinator_delegates_to_a_roster_thread_and_hears_back() {
         (name.clone(), vec![Say::Text("done by the helper")]),
     ]);
     let (app, _worker) = on_loop(&rig, model.clone()).await;
-    let helper = json!({"name": name, "model": "claude-haiku-4-5"});
+    let helper = json!({"name": name, "model": "claude-haiku-5-5"});
     let (_, helper) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(helper))).await;
     let coord = json!({
-        "name": coordinator, "model": "claude-haiku-4-5",
+        "name": coordinator, "model": "claude-haiku-5-5",
         "multiagent": {"type": "coordinator", "agents": [{"type": "agent", "id": helper["id"], "version": helper["version"]}]},
     });
     let (st, coord) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(coord))).await;
