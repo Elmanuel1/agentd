@@ -112,7 +112,7 @@ pub(crate) fn log_failed(what: &str, model: &str, e: &ModelError) {
     }
     macro_rules! line {
         ($level:ident) => {
-            tracing::$level!(model, api, code, class, wait_ms, error = e.message, "loop: {what} failed")
+            tracing::$level!(model, api, code, class, wait_ms, error = e.for_log(), "loop: {what} failed")
         };
     }
     match (OPERATOR.contains(&code), e.class) {

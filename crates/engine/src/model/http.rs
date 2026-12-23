@@ -16,7 +16,7 @@ pub(super) async fn json(req: reqwest::RequestBuilder) -> Result<Value, ModelErr
     if !(200..300).contains(&status) {
         return Err(ModelError::from_status(status, &text, after));
     }
-    serde_json::from_str(&text).map_err(|e| ModelError::retryable("parse_error", format!("{e}: {text}")))
+    serde_json::from_str(&text).map_err(|e| ModelError::retryable("parse_error", e.to_string()).about(&text))
 }
 
 #[cfg(test)]
@@ -34,13 +34,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_answer_that_is_not_json_is_quoted_whole() {
+    async fn an_answer_that_is_not_json_is_whole_in_the_log_and_not_in_the_message() {
         let app = axum::Router::new().route("/", axum::routing::get(|| async { "<html>busy</html>" }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await.ok() });
         let error = json(reqwest::Client::new().get(&url)).await.unwrap_err();
         assert_eq!(error.kind, "parse_error");
-        assert!(error.message.ends_with("<html>busy</html>"), "{error}");
+        assert!(
+            error.for_log().ends_with("<html>busy</html>") && !error.to_string().contains("busy"),
+            "{error}"
+        );
     }
 }

@@ -236,7 +236,11 @@ async fn d_scenarios() {
         let unparsed = *answers == "a 200 whose body does not parse";
         assert_eq!(fields["error"].as_str().unwrap().contains("{not json"), unparsed, "{scenario}: {fields}");
         assert_eq!(fields["error"].as_str().unwrap().contains("<html>"), page, "{scenario}: {fields}");
-        assert!(!error.message.contains("<html>") && error.logged, "{scenario}");
+        let told = error.to_string();
+        assert!(
+            !told.contains("<html>") && !told.contains("{not json") && error.logged,
+            "{scenario}: {told}"
+        );
         let named =
             ["ERROR", "WARN", "INFO"].into_iter().find(|l| expected.contains(&format!("one {l} line")));
         assert_eq!(fields["level"].as_str(), named, "{scenario}: {expected}");

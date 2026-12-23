@@ -75,6 +75,7 @@ async fn every_failed_attempt_is_one_line_with_the_whole_error() {
     for (error, attempts, level) in [
         (ModelError::retryable("500", long).wait(Some(Duration::from_secs(1))), 5, "WARN"),
         (ModelError::fatal("400", "400: bad"), 1, "INFO"),
+        (ModelError::retryable("parse_error", "expected value").about("<html>"), 5, "WARN"),
         (ModelError::fatal("401", "401: no key"), 1, "ERROR"),
     ] {
         let (lines, _guard) = test_support::LogLines::capture();
@@ -86,7 +87,7 @@ async fn every_failed_attempt_is_one_line_with_the_whole_error() {
         for line in logged {
             let fields =
                 ["level", "model", "api", "code", "class", "error"].map(|f| line[f].as_str().unwrap());
-            let said = [level, MODEL, "messages", &error.kind, error.class.as_str(), &error.message];
+            let said = [level, MODEL, "messages", &error.kind, error.class.as_str(), &error.for_log()];
             assert_eq!(fields, said);
             assert_eq!(line["wait_ms"].as_u64(), error.after.map(millis));
         }

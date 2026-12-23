@@ -72,7 +72,7 @@ impl<'a> Attempt<'a> {
             ErrorClass::Retryable => error.wait(answered.wait),
             ErrorClass::Fatal => error,
         };
-        self.log(&error, &error.message, &answered);
+        self.log(&error, &error.for_log(), &answered);
         ModelError { logged: true, ..error }
     }
 
@@ -138,7 +138,11 @@ where
             let (kind, detail) = match (refusal, error) {
                 (Some(refused), _) => (ROLE_REFUSED, format!("{}: {}", refused.code, refused.message)),
                 (None, SdkError::TimeoutError(_)) => ("TimeoutError", causes(error)),
-                (None, SdkError::ResponseError(e)) => ("ResponseError", with_body(&causes(error), e.raw())),
+                (None, SdkError::ResponseError(e)) => {
+                    let said = causes(error);
+                    let detail = with_body(&said, e.raw());
+                    return (ModelError::retryable("ResponseError", said).wait(answered.wait), detail);
+                }
                 (None, _) => ("DispatchFailure", causes(error)),
             };
             (ModelError::retryable(kind, detail.clone()).wait(answered.wait), detail)
