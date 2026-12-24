@@ -22,6 +22,7 @@ members = [
     "crates/test-support",
     "crates/adapters/secrets-aws",
     "crates/adapters/aws-common",
+    "crates/adapters/model-bedrock",
     "crates/adapters/signals-valkey",
     "crates/adapters/changes-kafka",
     "crates/adapters/scheduler-temporal",
@@ -56,6 +57,7 @@ blobs-s3 = { path = "crates/adapters/blobs-s3" }
 test-support = { path = "crates/test-support" }
 secrets-aws = { path = "crates/adapters/secrets-aws" }
 aws-common = { path = "crates/adapters/aws-common" }
+model-bedrock = { path = "crates/adapters/model-bedrock" }
 signals-valkey = { path = "crates/adapters/signals-valkey" }
 changes-kafka = { path = "crates/adapters/changes-kafka" }
 scheduler-temporal = { path = "crates/adapters/scheduler-temporal" }
@@ -106,6 +108,10 @@ aws-sdk-s3 = { version = "1", default-features = false, features = ["default-htt
 aws-sdk-secretsmanager = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-kms = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-ssm = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-sts = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-bedrockruntime = { version = "1.161", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-smithy-http-client = { version = "1.6", features = ["rt-tokio", "rustls-aws-lc"] }
+aws-types = "1.7"
 aws-smithy-runtime-api = "1"
 aws-smithy-async = { version = "1", features = ["test-util"] }
 aws-credential-types = "1"

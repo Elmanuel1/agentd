@@ -75,6 +75,8 @@ struct Scripted {
     window: Mutex<u64>,
     /// The most output tokens the model list gives; `None`, it gives none.
     max_output: Mutex<Option<u32>>,
+    /// Whether each read of the limits fails, in order; one past the last does not.
+    unread: Mutex<VecDeque<bool>>,
     summaries: Mutex<VecDeque<Option<&'static str>>>,
     /// The input tokens each turn reports.
     input: Mutex<u64>,
@@ -178,6 +180,9 @@ impl NativeModelClient for Scripted {
     }
 
     async fn limits(&self, _: &str) -> Result<Limits, ModelError> {
+        if self.unread.lock().pop_front().unwrap_or(false) {
+            return Err(ModelError::retryable("503", "503: the list is down"));
+        }
         Ok(Limits { window: *self.window.lock(), max_output: *self.max_output.lock() })
     }
 }
@@ -632,6 +637,7 @@ async fn a_failing_model_is_retried_then_the_turn_stops_with_retries_exhausted()
     let Some(rig) = Rig::new().await else { return };
     let busy = || Say::Fail(ModelError::retryable("529", "529").wait(Some(Duration::from_millis(20))));
     let model = Scripted::new(vec![busy(), busy(), busy()]);
+    let (lines, _guard) = test_support::LogLines::capture();
     let (app, _worker) = on_loop(&rig, model.clone()).await;
     let env = rig.environment("cloud").await;
     let s = session(&app, &env, json!([])).await;
@@ -639,7 +645,27 @@ async fn a_failing_model_is_retried_then_the_turn_stops_with_retries_exhausted()
     let events = events_until(&app, &s, "session.status_idle", 1).await;
     assert_eq!(model.asked.lock().len(), 3, "all three attempts");
     assert!(types(&events).contains(&"session.error"));
+    let mut ended = lines.holding("loop: the turn ended on a model error");
+    ended.retain(|line| line["session"] == s.as_str());
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    assert_eq!([&ended[0]["level"], &ended[0]["code"]], ["WARN", "529"]);
     assert_eq!(events.last().unwrap()["stop_reason"], json!({"type": "retries_exhausted"}));
+}
+
+#[tokio::test]
+async fn a_turn_a_fatal_error_ends_is_one_info_line() {
+    let Some(rig) = Rig::new().await else { return };
+    let model = Scripted::new(vec![Say::Fail(ModelError::fatal("400", "400: bad"))]);
+    let (lines, _guard) = test_support::LogLines::capture();
+    let (app, _worker) = on_loop(&rig, model).await;
+    let env = rig.environment("cloud").await;
+    let s = session(&app, &env, json!([])).await;
+    send(&app, &s, message("hi")).await;
+    events_until(&app, &s, "session.status_idle", 1).await;
+    let mut ended = lines.holding("loop: the turn ended on a model error");
+    ended.retain(|line| line["session"] == s.as_str());
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    assert_eq!([&ended[0]["level"], &ended[0]["code"]], ["INFO", "400"]);
 }
 
 #[tokio::test]

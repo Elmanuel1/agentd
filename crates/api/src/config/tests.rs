@@ -188,6 +188,7 @@ fn aws_secret_options_come_from_config() {
     }
 }
 
+mod bedrock;
 mod connections;
 mod keys;
 mod output;

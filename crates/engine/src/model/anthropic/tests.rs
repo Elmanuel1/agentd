@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::model::{Compact, CompactionMode, Message, ModelTool, Role};
+use crate::model::{Compact, CompactionMode, ErrorClass, Message, ModelTool, Role};
 
 #[test]
 fn tool_calls_and_results_use_the_messages_api_blocks() {
@@ -53,7 +53,7 @@ fn a_response_maps_text_tool_use_stop_and_usage() {
                     {"type": "tool_use", "id": "t", "name": "read", "input": {"file_path": "/a"}}],
         "stop_reason": "tool_use",
         "usage": {"input_tokens": 3, "output_tokens": 4, "cache_read_input_tokens": 5, "cache_creation_input_tokens": 6},
-    }));
+    })).unwrap();
     assert!(r.thought);
     assert_eq!(r.stop, StopKind::ToolUse);
     assert_eq!(r.content.len(), 3);
@@ -165,7 +165,8 @@ fn a_compaction_asks_with_its_instructions_and_its_block_goes_back_as_it_came() 
         "stop_reason": "compaction",
         "usage": {"input_tokens": 0, "output_tokens": 0,
                   "iterations": [{"type": "compaction", "input_tokens": 144, "output_tokens": 276}]},
-    }));
+    }))
+    .unwrap();
     assert_eq!(reply.stop, StopKind::Compaction);
     assert_eq!(reply.content, [Block::Compaction { content: "new summary".into(), signature: "s2".into() }]);
     assert_eq!((reply.usage.input_tokens, reply.usage.output_tokens), (144, 276));
@@ -218,7 +219,7 @@ fn e123_an_empty_tool_output_says_so() {
 
 #[test]
 fn a_full_context_window_is_its_own_stop() {
-    let r = parse(&json!({"content": [], "stop_reason": "model_context_window_exceeded"}));
+    let r = parse(&json!({"content": [], "stop_reason": "model_context_window_exceeded"})).unwrap();
     assert_eq!((r.stop, r.finish.as_deref()), (StopKind::ContextFull, Some("model_context_window_exceeded")));
     assert!(r.cut_off());
 }
@@ -231,19 +232,32 @@ fn a_reply_with_iterations_counts_each_iteration_once() {
         "usage": {"input_tokens": 23000, "output_tokens": 1000, "iterations": [
             {"type": "compaction", "input_tokens": 180000, "output_tokens": 3500},
             {"type": "message", "input_tokens": 23000, "output_tokens": 1000}]},
-    }));
+    }))
+    .unwrap();
     assert_eq!((reply.usage.input_tokens, reply.usage.output_tokens), (203_000, 4_500));
     let cached = parse(&json!({
         "content": [], "stop_reason": "end_turn",
         "usage": {"input_tokens": 10, "output_tokens": 2, "cache_read_input_tokens": 50, "iterations": [
             {"type": "compaction", "input_tokens": 100, "output_tokens": 20, "cache_read_input_tokens": 70},
             {"type": "message", "input_tokens": 10, "output_tokens": 2, "cache_read_input_tokens": 50}]},
-    }));
+    }))
+    .unwrap();
     assert_eq!(cached.usage.cache_read_input_tokens, 120, "a cache count the iterations carry is their sum");
     let uncached = parse(&json!({
         "content": [], "stop_reason": "end_turn",
         "usage": {"input_tokens": 10, "output_tokens": 2, "cache_read_input_tokens": 50,
                   "iterations": [{"type": "message", "input_tokens": 10, "output_tokens": 2}]},
-    }));
+    }))
+    .unwrap();
     assert_eq!(uncached.usage.cache_read_input_tokens, 50, "one they leave out comes from the top level");
+}
+
+#[test]
+fn a_json_answer_with_no_content_list_is_not_a_reply() {
+    for answer in [json!({"message": "the gateway is busy"}), json!({"content": "busy"}), json!([])] {
+        let error = parse(&answer).unwrap_err();
+        assert_eq!((error.kind.as_str(), error.class), ("parse_error", ErrorClass::Retryable));
+        assert!(error.for_log().ends_with(&answer.to_string()), "{error}");
+        assert!(!error.to_string().contains("busy"), "{error}");
+    }
 }

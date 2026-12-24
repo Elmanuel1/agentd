@@ -58,7 +58,8 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    drop(engine::model::price_feed::spawn(config.model_prices_url.clone(), None));
+    let region = config.bedrock.as_ref().map(|b| b.region.clone());
+    drop(engine::model::price_feed::spawn(config.model_prices_url.clone(), region));
     drop(engine::model::openrouter_list::spawn(&config.agent_loop.model_base_url));
     if config.cloud_swap_misses_secrets() {
         tracing::warn!(

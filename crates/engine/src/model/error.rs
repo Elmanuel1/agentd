@@ -35,6 +35,11 @@ pub struct ModelError {
     pub message: String,
     /// Try again no sooner than this.
     pub after: Option<Duration>,
+    /// The reply behind it, for the log alone: a client that reads the
+    /// session's error never gets it.
+    pub reply: Option<String>,
+    /// The provider's client has logged it, with more than the retry layer knows.
+    pub logged: bool,
 }
 
 impl std::fmt::Display for ModelError {
@@ -54,7 +59,14 @@ impl std::error::Error for ModelError {}
 impl ModelError {
     /// An error another attempt can get past.
     pub fn retryable(kind: impl Into<String>, message: impl Into<String>) -> Self {
-        Self { class: ErrorClass::Retryable, kind: kind.into(), message: message.into(), after: None }
+        Self {
+            class: ErrorClass::Retryable,
+            kind: kind.into(),
+            message: message.into(),
+            after: None,
+            reply: None,
+            logged: false,
+        }
     }
 
     /// An error no other attempt gets past.
@@ -66,6 +78,21 @@ impl ModelError {
     #[must_use]
     pub fn wait(self, after: Option<Duration>) -> Self {
         Self { after, ..self }
+    }
+
+    /// The same error, with the reply it is about for the log.
+    #[must_use]
+    pub fn about(self, reply: &str) -> Self {
+        Self { reply: Some(reply.to_owned()), ..self }
+    }
+
+    /// What a log line says of it: the message, and the reply behind it.
+    #[must_use]
+    pub fn for_log(&self) -> String {
+        match &self.reply {
+            Some(reply) => format!("{}: {reply}", self.message),
+            None => self.message.clone(),
+        }
     }
 
     /// Classify an HTTP status from a provider, with its `retry-after`
@@ -86,6 +113,14 @@ impl ModelError {
         self.kind == "ValidationException"
             || (self.kind == "400" && self.message.contains("invalid_request_error"))
     }
+}
+
+/// `error` and what caused it, in words: an HTTP client's own text names only
+/// the URL, and its causes say why.
+#[must_use]
+pub fn causes(error: &(dyn std::error::Error + 'static)) -> String {
+    let causes = std::iter::successors(Some(error), |&e| e.source());
+    causes.map(ToString::to_string).collect::<Vec<_>>().join(": ")
 }
 
 /// Read a `retry-after` value as seconds.

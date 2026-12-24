@@ -151,6 +151,25 @@ async fn a_call_s_output_cap_is_the_model_s_own_maximum_when_lower_than_the_unst
 }
 
 #[tokio::test]
+async fn an_output_cap_that_cannot_be_read_is_logged_and_the_unstreamed_one_is_sent() {
+    let Some(rig) = Rig::new().await else { return };
+    let model = Scripted::new(vec![Say::Text("one")]);
+    *model.max_output.lock() = Some(9_000);
+    *model.unread.lock() = [false, true].into();
+    let (lines, _guard) = test_support::LogLines::capture();
+    let (app, _worker) = worker(&rig, model.clone(), Tune { max_tokens: None, ..Tune::default() }).await;
+    let env = rig.environment("cloud").await;
+    let s = session(&app, &env, json!([])).await;
+    send(&app, &s, message("hello")).await;
+    events_until(&app, &s, "session.status_idle", 1).await;
+    assert_eq!(model.asked.lock()[0].max_tokens, UNSTREAMED_MAX_TOKENS);
+    let logged = lines.holding("loop: a read of the model's limits failed");
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    let fields = ["level", "model", "code", "error"].map(|f| logged[0][f].as_str().unwrap());
+    assert_eq!(fields, ["WARN", "claude-haiku-5-5", "503", "503: the list is down"]);
+}
+
+#[tokio::test]
 async fn a_helper_s_continued_reply_reaches_its_coordinator_whole() {
     let Some(rig) = Rig::new().await else { return };
     let name = format!("helper-{}", super::common::stamp());

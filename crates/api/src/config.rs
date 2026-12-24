@@ -3,6 +3,7 @@
 //! [`Config::from_lookup`]; nothing else in agentd reads the environment.
 
 use blobs_s3::S3Config;
+use model_bedrock::BedrockConfig;
 
 /// LiteLLM's model list.
 const MODEL_LIST: &str =
@@ -26,6 +27,8 @@ pub struct Config {
     /// `AGENTD_MODEL_PRICES_URL`: the list of the Anthropic API's and
     /// Bedrock's models, LiteLLM's unless set.
     pub model_prices_url: String,
+    /// Amazon Bedrock, when `AGENTD_BEDROCK_REGION` is set.
+    pub bedrock: Option<BedrockConfig>,
     /// How workers reach agentd.
     pub work: WorkConfig,
     /// Session streams across replicas, and event retention.
@@ -69,6 +72,7 @@ impl Config {
         let telemetry = TelemetryConfig::from_lookup(&get)?;
         let model_prices_url = get("AGENTD_MODEL_PRICES_URL").filter(|u| !u.is_empty());
         let model_prices_url = model_prices_url.unwrap_or_else(|| MODEL_LIST.into());
+        let bedrock = bedrock::from_lookup(&get)?;
         let work = WorkConfig::from_lookup(&get)?;
         let streams = StreamsConfig::from_lookup(&get)?;
         let agent_loop = LoopConfig::from_lookup(&get)?;
@@ -82,6 +86,7 @@ impl Config {
             keys,
             telemetry,
             model_prices_url,
+            bedrock,
             work,
             streams,
             agent_loop,
@@ -141,7 +146,9 @@ pub(super) fn flag(
 fn endpoint(get: &impl Fn(&str) -> Option<String>, var: &'static str) -> Result<Option<String>, ConfigError> {
     match get(var) {
         Some(e) => match aws_common::endpoint_problem(&e) {
-            Some(problem) => Err(ConfigError { var, reason: format!("`{e}` {problem}") }),
+            Some(problem) => {
+                Err(ConfigError { var, reason: format!("`{}` {problem}", aws_common::authority(&e)) })
+            }
             None => Ok(Some(e)),
         },
         None => Ok(None),
@@ -161,6 +168,7 @@ fn s3_config(get: &impl Fn(&str) -> Option<String>) -> Result<S3Config, ConfigEr
     })
 }
 
+mod bedrock;
 mod hooks;
 mod kafka;
 mod keys;

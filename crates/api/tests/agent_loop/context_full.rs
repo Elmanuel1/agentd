@@ -117,8 +117,13 @@ async fn filled_twice(refuses_compaction: bool) {
     let error = events.iter().find(|e| e["type"] == "session.error").unwrap();
     let said = error["error"]["message"].as_str().unwrap();
     assert!(said.contains("claude-haiku-5-5") && said.contains("context window"), "{said}");
-    let refilled = logged(&lines, "the context window is still exceeded after a compaction", &s);
-    assert_eq!(refilled["level"], "WARN", "BR-78");
+    let mut refilled = lines.holding("the turn ended on a model error");
+    refilled.retain(|line| line["session"] == s.as_str());
+    assert_eq!(refilled.len(), 1, "{refilled:?}");
+    assert_eq!([&refilled[0]["level"], &refilled[0]["code"]], ["WARN", "context_full"], "BR-78");
+    let why = refilled[0]["error"].as_str().unwrap();
+    assert!(why.contains("still exceeded after a compaction") && why.contains("claude-haiku-5-5"), "{why}");
+    assert!(refilled[0]["thread"].as_str().is_some_and(|t| !t.is_empty()));
     let calls = if refuses_compaction { 6 } else { 5 };
     assert_eq!(model.asked.lock().len(), calls, "the failing step calls no model");
 }

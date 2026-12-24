@@ -17,8 +17,10 @@ use aws_credential_types::provider::SharedCredentialsProvider;
 
 pub use aws_config::SdkConfig;
 pub use iam::{MskAuthToken, RdsAuthToken};
+pub use regional::{RegionalConfig, RoleRefusal, regional_config, role_refusal};
 
 mod iam;
+mod regional;
 
 /// The shared configuration in `region` (`None` takes `AWS_REGION`,
 /// `AWS_DEFAULT_REGION` or the profile's, else `us-east-1`), calling as
@@ -31,14 +33,14 @@ pub async fn sdk_config(region: Option<&str>, role_arn: Option<&str>) -> SdkConf
         .or_else(ProfileFileRegionProvider::new())
         .or_else(Region::from_static("us-east-1"));
     let shared = aws_config::defaults(BehaviorVersion::latest()).region(region).load().await;
-    match role_arn {
-        None => shared,
-        Some(role_arn) => {
-            let role =
-                AssumeRoleProvider::builder(role_arn).session_name("agentd").configure(&shared).build().await;
-            shared.into_builder().credentials_provider(SharedCredentialsProvider::new(role)).build()
-        }
-    }
+    as_role(shared, role_arn).await
+}
+
+/// `shared`, calling as `role_arn` when one is given.
+async fn as_role(shared: SdkConfig, role_arn: Option<&str>) -> SdkConfig {
+    let Some(role_arn) = role_arn else { return shared };
+    let role = AssumeRoleProvider::builder(role_arn).session_name("agentd").configure(&shared).build().await;
+    shared.into_builder().credentials_provider(SharedCredentialsProvider::new(role)).build()
 }
 
 /// Why `endpoint` may not be used, if it may not: an endpoint override is
@@ -63,11 +65,21 @@ pub fn endpoint_problem(endpoint: &str) -> Option<&'static str> {
     )
 }
 
+/// The host and port of `url`, without any user info, path or query.
+#[must_use]
+pub fn authority(url: &str) -> &str {
+    authority_in(url.split_once("://").map_or(url, |(_, rest)| rest))
+}
+
+fn authority_in(rest: &str) -> &str {
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    authority.rsplit('@').next().unwrap_or_default()
+}
+
 /// The host of `rest`, the part of a URL after its scheme: up to the port or
 /// path, without IPv6 brackets.
 fn host(rest: &str) -> &str {
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let authority = authority.rsplit('@').next().unwrap_or_default();
+    let authority = authority_in(rest);
     match authority.strip_prefix('[') {
         Some(v6) => v6.split(']').next().unwrap_or_default(),
         None => authority.split(':').next().unwrap_or_default(),
@@ -77,6 +89,12 @@ fn host(rest: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_authority_is_the_host_and_port_alone() {
+        assert_eq!(authority("https://user:pass@vpce-1.example:443/path?q=1"), "vpce-1.example:443");
+        assert_eq!(authority("http://[::1]:4566"), "[::1]:4566");
+    }
 
     #[test]
     fn an_endpoint_is_tls_or_stays_on_a_private_name() {

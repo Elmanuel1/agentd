@@ -16,6 +16,13 @@ use crate::genai::Call;
 /// `error.type` of a call the step's deadline cancelled.
 const TIMEOUT: &str = "timeout";
 
+/// What an attempt was for, in its failure's log line.
+const CALL: &str = "a model call";
+pub(crate) const LIMITS: &str = "a read of the model's limits";
+
+/// The errors an operator must act on: a key, an account or a setting.
+const OPERATOR: [&str; 5] = ["401", "402", "403", "not_configured", "unknown_provider"];
+
 /// How a step retries its model call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Retry {
@@ -45,10 +52,7 @@ impl Retry {
         let call = Call::start(&req.model);
         let failed = |e: &ModelError| {
             call.attempt_failed(e);
-            if e.kind == TIMEOUT {
-                let api = route(&req.model).map_or("none", |r| r.api(&req.model));
-                tracing::warn!(model = %req.model, api, "loop: the step's deadline cancelled a model call");
-            }
+            log_failed(CALL, &req.model, e);
         };
         let answer = self.attempts(|| client.complete(req.clone()), failed).instrument(call.span()).await;
         let outcome = if answer.is_ok() { "ok" } else { "error" };
@@ -61,7 +65,7 @@ impl Retry {
     /// `model`'s limits, read with the same retries as a call, so a
     /// transient failure of the provider's model list does not fail a turn.
     pub async fn limits(&self, client: &dyn ModelClient, model: &str) -> Result<Limits, ModelError> {
-        self.attempts(|| client.limits(model), |_| {}).await
+        self.attempts(|| client.limits(model), |e| log_failed(LIMITS, model, e)).await
     }
 
     /// Try until an answer, a fatal error, or the last try; `failed` hears
@@ -85,13 +89,36 @@ impl Retry {
             failed(&error);
             let jitter = Duration::from_millis(rand::rng().random_range(0..=millis(backoff)));
             let wait = jitter.max(error.after.unwrap_or_default());
-            let last = tried >= self.attempts || Instant::now() + wait >= end;
+            let last = tried >= self.attempts || wait >= end.saturating_duration_since(Instant::now());
             if error.class == ErrorClass::Fatal || last {
                 return Err(error);
             }
             tokio::time::sleep(wait).await;
             backoff = backoff.saturating_mul(2);
         }
+    }
+}
+
+/// One line for a failed attempt at `what`, whole, unless the provider's client left one.
+pub(crate) fn log_failed(what: &str, model: &str, e: &ModelError) {
+    if e.logged {
+        return;
+    }
+    let api = route(model).map_or("none", |r| r.api(model));
+    let (code, class, wait_ms) = (e.kind.as_str(), e.class.as_str(), e.after.map(millis));
+    if code == TIMEOUT {
+        tracing::warn!(model, api, code, class, "loop: the step's deadline cancelled {what}");
+        return;
+    }
+    macro_rules! line {
+        ($level:ident) => {
+            tracing::$level!(model, api, code, class, wait_ms, error = e.for_log(), "loop: {what} failed")
+        };
+    }
+    match (OPERATOR.contains(&code), e.class) {
+        (true, _) => line!(error),
+        (false, ErrorClass::Retryable) => line!(warn),
+        (false, ErrorClass::Fatal) => line!(info),
     }
 }
 
