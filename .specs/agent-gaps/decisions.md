@@ -44,11 +44,11 @@ Each row names who decided and when. "Claude" rows are open to the user's veto.
 |---|---|---|
 | D15 | Dreams are built now from live's documentation. | User, 2026-12-27 ("Build now from the docs"), knowing live answers 404 on this account |
 | D16 | A dream is one job with live's five routes. The schedule, pause, runs, proposer and review gate of the unserved `dreams` crate are removed. | Live, dependencies D1; follows from D15 |
-| D17 | `dream_runs` is dropped, and `dreams` loses `name` and gains `due_at` and `archived_at`. | **Awaiting the user's yes.** No route has ever served these tables |
+| D17 | `dream_runs` is dropped, and `dreams` loses `name` and gains `due_at` and `archived_at`. | Dropping `dream_runs`: user, 2026-12-27 ("Build now from the docs", an option that named it). `name` and `archived_at`: live's fields (DRC). `due_at`: Claude, 2026-12-27, for D18, open to veto on this spec's PR |
 | D18 | The `dreams` row is its own queue: a replica claims a due row under a lease. The cron fire queue is not used, because it drops a fire that has no repeating schedule. | Claude, 2026-12-27: `ports/fire/worker.rs` |
 | D19 | A dream runs as an ordinary session on a `cloud` environment with no outbound hosts, with one agent that has `read`, `write`, `edit`, `glob` and `grep`. | Live runs a dream as a session (D3); the tools follow Anthropic's recipe (D7), since transcripts are untrusted text |
 | D20 | The dream's instructions follow Anthropic's published recipe. | Live's prompt is not published; dependencies D7 |
 | D21 | A dream not ended 6 hours after it was created fails with `timeout`. | Claude, 2026-12-27: live publishes no limit; the recipe's 50 long transcripts took about 10 minutes |
 | D22 | A dream has no approval step. | Live has none; explained to the user 2026-12-27 |
-| D23 | The dream runner's claim token is the `due_at` value it wrote, so no owner column is added. | Claude, 2026-12-27: each later write matches on it |
-| D24 | Dreams is a PR of its own. | It waits for the answer to D17; the other work does not |
+| D23 | The dream runner's claim token is the `due_at` value it last wrote, so no owner column is added. | Claude, 2026-12-27: each later write matches on it, and a cancel changes it |
+| D24 | Dreams is a PR of its own. | Claude, 2026-12-27: it rewrites a crate and its tables and shares no code with the other work, and one PR of both would near the 100-file review limit |
