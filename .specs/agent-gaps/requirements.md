@@ -140,7 +140,8 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 
 ### PR 1: this spec
 
-Adds `.specs/agent-gaps/` and brings the runtime-parity rows on repeated MCP calls (D8, MC-25, its accepted risk, the MCP cost row) in line.
+Adds `.specs/agent-gaps/` and brings the runtime-parity rows on repeated MCP calls (D8, MC-25, its accepted risk, the
+MCP cost row) in line.
 
 ### PR 2: sandbox image, in `agentd-worker` (AG-6)
 
@@ -149,31 +150,34 @@ Adds `.specs/agent-gaps/` and brings the runtime-parity rows on repeated MCP cal
 | `image/sandbox/Dockerfile` | create `/mnt/memory` with `/mnt/session`'s owner |
 | the image check script | write a file under `/mnt/memory` as the worker's user |
 
-It is deployed before PR 3 (D7). Open worker PR 11 rebuilds this image and needs the same folder; its owner session is told.
+It is deployed before PR 3 (D7). Open worker PR 11 rebuilds this image and needs the same folder; its owner session is
+told.
 
 ### PR 3: memory, grader and MCP, one PR of ordered commits
 
-1. **Splits, no behaviour change.** `sessions/types/resources.rs` (172 lines without imports): the memory store input and resource
-   move to `types/memory_mount.rs`. `api/src/deps.rs` (176): the deployment dependencies move to their own file.
+1. **Splits, no behaviour change.** `sessions/types/resources.rs` (172 lines without imports): the memory store input
+   and resource move to `types/memory_mount.rs`. `api/src/deps.rs` (176): the deployment dependencies move to their
+   own file.
 2. **Memory (AG-1 to AG-5, AG-7).** `SessionDeps` gains `memory_stores(ctx, ids)`. A new `sessions/service/attach.rs`
-   checks and maps the resources, since `lifecycle.rs` has 187 lines. `session_grants.rs` reads the new resource type. `turn/prompt.rs` describes the stores.
+   checks and maps the resources, since `lifecycle.rs` has 187 lines. `session_grants.rs` reads the new resource type.
+   `turn/prompt.rs` describes the stores.
 3. **Grader (AG-10 to AG-15).** `SessionDeps` gains `rubric_text(ctx, file_id)`. `attach.rs` resolves rubrics for both
    entry points. `worker/rubrics.rs` and the `rubrics` argument of `rebuild`, `take`, `fit` and `conversation` are
-   removed, and the stored event type keeps only the text form. A new input type
-   for client events takes both forms, in `types/requests.rs`, `routes/events.rs`, `service/events.rs` and `service/waiting.rs`; `api/src/deps.rs`
-   and `tests/fired_creates.rs` build it; `attach.rs` turns it into the
-   stored type. `turn/history/tests.rs` uses the text form. This lands before commit 4, so `turn/history.rs` (202 lines)
-   shrinks before the mark passes through it. `grade.rs` checks the grade.
-4. **MCP (AG-20 to AG-29, AG-62).** `mcp/servers.rs` (200 lines without imports) gives its open step a name of its own by moving it to a
-   new file, so `worker/mcp.rs` opens the server, marks, then sends. The mark reaches the step through
-   `history/builder.rs` and `history/unanswered.rs`. `StepWrite` (`sessions/steps.rs`) gains the notes to set or remove
-   on stored events, applied in `loop_steps/land.rs` beside the `processed_at` stamp; `worker/write.rs`,
-   `worker/keep.rs` and `tests/pg_steps.rs` build it. `sessions/live_feed.rs` skips an update to an event
-   no client sent: the processed stamp changes only client events and a mark only `agent.mcp_tool_use`.
-   `worker/take/cut.rs`
-   picks an interrupt's text by the mark. The mark and an answer given for the client (an interrupt, a
-   deny) each lock the call's event row first and check in a second statement, which under READ COMMITTED sees what the
-   other committed. A write refused by AG-28 or AG-29 while the claim holds releases the step, due at once. `sessions/tests/live_feed.rs` stamps a client event in place of an `agent.message`.
+   removed, and the stored event type keeps only the text form. A new input type for client events takes both forms,
+   in `types/requests.rs`, `routes/events.rs`, `service/events.rs` and `service/waiting.rs`; `api/src/deps.rs` and
+   `tests/fired_creates.rs` build it; `attach.rs` turns it into the stored type. `turn/history/tests.rs` uses the text
+   form. This lands before commit 4, so `turn/history.rs` (202 lines) shrinks before the mark passes through it.
+   `grade.rs` checks the grade.
+4. **MCP (AG-20 to AG-29, AG-62).** `mcp/servers.rs` (200 lines without imports) gives its open step a name of its own
+   by moving it to a new file, so `worker/mcp.rs` opens the server, marks, then sends. The mark reaches the step
+   through `history/builder.rs` and `history/unanswered.rs`. `StepWrite` (`sessions/steps.rs`) gains the notes to set
+   or remove on stored events, applied in `loop_steps/land.rs` beside the `processed_at` stamp; `worker/write.rs`,
+   `worker/keep.rs` and `tests/pg_steps.rs` build it. `sessions/live_feed.rs` skips an update to an event no client
+   sent: the processed stamp changes only client events and a mark only `agent.mcp_tool_use`. `worker/take/cut.rs` and
+   `worker/take.rs` pick the text of an interrupt and of a deny by the mark. The mark and an answer given for the
+   client (an interrupt, a deny) each lock the call's event row first and check in a second statement, which under
+   READ COMMITTED sees what the other committed. A write refused by AG-28 or AG-29 while the claim holds releases the
+   step, due at once. `sessions/tests/live_feed.rs` stamps a client event in place of an `agent.message`.
 
 | Operation | Statements added |
 |---|---|
@@ -182,17 +186,16 @@ It is deployed before PR 3 (D7). Open worker PR 11 rebuilds this image and needs
 | MCP step with n calls | at most one commit per call more than today; each mark is one `SELECT ... FOR UPDATE` of the call's row by primary key, then one `UPDATE` that checks the call has no result and the session is not archived |
 | Interrupt or deny of unanswered MCP calls | one `SELECT ... FOR UPDATE` of those calls' rows, in the commit that answers them, before the results are inserted |
 
-Tests: conformance cases for AG-1 to AG-3, AG-7, AG-10, AG-11 and AG-14 with `ant`; the slug rules as a table test; the prompt text for a `read_only` and a `read_write` store, on the
-primary and the grader's thread;
-grades that contradict themselves, list nothing or name an unknown result; a Postgres test that kills a step after the
-mark and asserts the server saw one call; two calls
-where the second's server fails to open or is put off, which keeps the first's result and leaves no mark; a kill
-while the second's server opens, which keeps the first's result; a refused call put off and then sent once; a lost claim that sends nothing; an interrupt while a call is out, and one between two calls, which
-sends no second call; an interrupt that
-races a mark, in both orders, with the later one waiting on the earlier's open transaction; an `allow` then a `deny` of
-one call; a refused call whose reconnect fails in agentd, which leaves no mark; a mark refused on an archived session; a tool list refresh that
-fails after an answer; a mark set on an event
-already streamed, which the stream and list neither show nor repeat.
+Tests: conformance cases for AG-1 to AG-3, AG-7, AG-10, AG-11 and AG-14 with `ant`; the slug rules as a table test;
+the prompt text for a `read_only` and a `read_write` store, on the primary and the grader's thread; grades that
+contradict themselves, list nothing or name an unknown result; a Postgres test that kills a step after the mark and
+asserts the server saw one call; two calls where the second's server fails to open or is put off, which keeps the
+first's result and leaves no mark; a kill while the second's server opens, which keeps the first's result; a refused
+call put off and then sent once; a lost claim that sends nothing; an interrupt while a call is out, and one between
+two calls, which sends no second call; an interrupt that races a mark, in both orders, with the later one waiting on
+the earlier's open transaction; an `allow` then a `deny` of one call; a refused call whose reconnect fails in agentd,
+which leaves no mark; a mark refused on an archived session; a tool list refresh that fails after an answer; a mark
+set on an event already streamed, which the stream and list neither show nor repeat.
 
 Removed: the `id` on a session's memory store resource (live has none, A1), and rubric files read at grading time.
 
@@ -200,16 +203,16 @@ Removed: the `id` on a session's memory store resource (live has none, A1), and 
 
 - **Migration.** Drop `dream_runs`. On `dreams`, drop `name`, add `due_at timestamptz` (null once nothing is left to
   do) and `archived_at timestamptz`, an index on `due_at` where it is not null, and a unique index on the workspace
-  and store of `update_existing` dreams whose `due_at` is not null (AG-32). Remove `dream_runs` from the feed's
-  table list in `docker/debezium/application.properties`, and have `tests/debezium_include.rs`, which reads the migrations'
+  and store of `update_existing` dreams whose `due_at` is not null (AG-32). Remove `dream_runs` from the feed's table
+  list in `docker/debezium/application.properties`, and have `tests/debezium_include.rs`, which reads the migrations'
   text, leave out dropped tables and count 21.
 - **Crate `dreams`.** `types.rs`, `service.rs` (264 lines today) and `store.rs` are rewritten as `types`, `service`,
-  `routes` and `store`, each under 200 lines; `fire.rs` is deleted. New `runner.rs` (claim and pass), `start.rs` (copy, files,
-  session), `finish.rs` (end and clean-up), `transcript.rs` (rendering) and `prompt.md`.
+  `routes` and `store`, each under 200 lines; `fire.rs` is deleted. New `runner.rs` (claim and pass), `start.rs`
+  (copy, files, session), `finish.rs` (end and clean-up), `transcript.rs` (rendering) and `prompt.md`.
 - **Memory crate.** An internal store create takes the store's id and treats an existing one as made (AG-41).
 - **Store adapter and tests.** `store-postgres/src/entities/dreams.rs` and `schema.rs` follow the tables;
-  `tests/pg_organizations.rs` inserts the new shape. `deployments/routes.rs` and `shared/ports/scheduler.rs` stop naming
-  dreams as a fire kind.
+  `tests/pg_organizations.rs` inserts the new shape. `deployments/routes.rs` and `shared/ports/scheduler.rs` stop
+  naming dreams as a fire kind.
 - **Loop.** `worker/step.rs` ends a step of an archived session before it reads the log's work (AG-57), and
   `loop_steps/land.rs` refuses a write when the session row it locked is archived, as for a lost claim (AG-61).
 - **Assembly.** `state.rs` builds the module; the runner starts beside the loop workers.
@@ -224,18 +227,18 @@ Removed: the `id` on a session's memory store resource (live has none, A1), and 
 | Pass while running | the claim, one session read, one read of its messages, interrupts and last idle event, and one `UPDATE` of `due_at`, every 30 s per dream |
 | Clean-up | one session read and an interrupt if it runs; one archive each for the session, agent and environment; one delete per transcript; one claimed `UPDATE` |
 
-`dreams` is a table the change feed carries, so each `UPDATE` also emits one change record: four a minute for a running
-dream. A pass's renewals and writes run one after the other, since each sets the claim the next one matches.
+`dreams` is a table the change feed carries, so each `UPDATE` also emits one change record: four a minute for a
+running dream. A pass's renewals and writes run one after the other, since each sets the claim the next one matches.
 
 Tests: conformance with `ant beta:dreams`; two runners and one dream; a kill at each point of the start, asserting one
-store, one session and every note; cancel in each status and during a pass, asserting no session is
-left at work and the dream stays `canceled`; a step of an archived session with a message queued; two passes copying one
-store; a client's interrupt; an archived input under each `output_behavior`; a pass running as its creator; archive in each status; a stalled runner whose claim was taken, asserting the next pass's store, session and
-files survive and the first's spare agent does not; a session archived between a step's read and its commit, which
-stays `terminated`; 409 on one store until clean-up is done;
-each failure of AG-46, AG-47 and AG-53 to AG-55; nothing left after clean-up; the prompt's rules with the caller's
-`instructions` after them; the transcript's
-rendering; a scripted model run from create to `completed`.
+store, one session and every note; cancel in each status and during a pass, asserting no session is left at work and
+the dream stays `canceled`; a step of an archived session with a message queued; two passes copying one store; a
+client's interrupt; an archived input under each `output_behavior`; a pass running as its creator; archive in each
+status; a stalled runner whose claim was taken, asserting the next pass's store, session and files survive and the
+first's spare agent does not; a session archived between a step's read and its commit, which stays `terminated`; 409
+on one store until clean-up is done; each failure of AG-46, AG-47 and AG-53 to AG-55; nothing left after clean-up; the
+prompt's rules with the caller's `instructions` after them; the transcript's rendering; a scripted model run from
+create to `completed`.
 
 Removed, none ever served: the cron schedule, pause and unpause, run records, the proposer, the review gate, and
 `content_at_path` in the memory crate, whose only caller is the gate. `tests/pg_fires.rs` loses its dream case.
@@ -243,15 +246,15 @@ Removed, none ever served: the cron schedule, pause and unpause, run records, th
 ### Overlaps with open pull requests
 
 PR 84 and PR 116 change `worker/mcp.rs` and `worker/step.rs`. PR 116 also changes `worker/rubrics.rs` and
-`dreams/fire.rs`, which this plan deletes, `store-postgres/src/entities/dreams.rs`, and `worker/write.rs`, `keep.rs` and `request.rs`. PR 86 changes
-`mcp/client.rs`. PR 88 changes which models an agent may name, which AG-31 follows. Whichever merges
-second merges `main` in. PR 84 adds migrations, so PR 4 numbers its own at merge time.
+`dreams/fire.rs`, which this plan deletes, `store-postgres/src/entities/dreams.rs`, and `worker/write.rs`, `keep.rs`
+and `request.rs`. PR 86 changes `mcp/client.rs`. PR 88 changes which models an agent may name, which AG-31 follows.
+Whichever merges second merges `main` in. PR 84 adds migrations, so PR 4 numbers its own at merge time.
 
 ### Docs to reconcile after the code merges
 
 `docs/configuration.md` (a step run again after a crash; the dreams module), `docs/architecture.md` (Dreams),
-`docs/history.md` (`dream_runs`), `README.md` (the Dreams row), and in
-`.specs/runtime-parity/requirements.md` the three lines that say the loop reads rubric files.
+`docs/history.md` (`dream_runs`), `README.md` (the Dreams row), and in `.specs/runtime-parity/requirements.md` the
+three lines that say the loop reads rubric files.
 
 ## Out of scope
 
