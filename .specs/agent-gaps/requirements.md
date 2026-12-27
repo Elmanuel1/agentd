@@ -1,0 +1,224 @@
+# Requirements: agent gaps
+
+**Date:** 2026-12-27
+**Format:** EARS (Easy Approach to Requirements Syntax). Each requirement uses one pattern:
+
+| Pattern | Template |
+|---|---|
+| Ubiquitous | The `<system>` shall `<response>`. |
+| Event-driven | When `<trigger>`, the `<system>` shall `<response>`. |
+| State-driven | While `<state>`, the `<system>` shall `<response>`. |
+| Unwanted behaviour | If `<condition>`, then the `<system>` shall `<response>`. |
+
+**Systems:** *the API* (agentd serving requests), *the loop* (agentd's loop workers), *the dream runner* (the task on
+`loop` and `all` replicas that moves dreams forward), *the sandbox image* (`agentd-worker`'s image).
+
+**Terms:**
+- **Live:** Anthropic's hosted Managed Agents API.
+- **Mount:** the sandbox folder a memory store is synced to.
+- **Started mark:** the private note on an `agent.mcp_tool_use` event that says its call was sent.
+- **Input store, output store:** the memory store a dream reads, and the one it writes.
+- **Pass:** one claimed run of the dream runner on one dream.
+- **Claim:** the `due_at` value a pass wrote when it took the dream; the pass holds the dream while the row still has it.
+
+**Build order:** this spec, then the sandbox image, then memory, grader and MCP, then Dreams.
+
+Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](dependencies.md). The decision record for
+Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
+
+## Memory stores (D5 to D7)
+
+| ID | Requirement |
+|---|---|
+| AG-1 | When a session is created with a memory store, the API shall store and return the resource with the fields of dependencies A1, `access` set to `read_write` when left out. |
+| AG-2 | The API shall set each store's `mount_path` to `/mnt/memory/<slug>`, in request order, by the rules of dependencies A2 to A4. |
+| AG-3 | If a create names a store twice, an archived store, a missing store or more than eight stores, then the API shall refuse it with the status and text of dependencies A5. |
+| AG-4 | While a session has memory stores, the loop shall describe each in the system prompt of every thread, the grader's included: name, `mount_path`, access mode, description and instructions. |
+| AG-5 | The loop shall say in that text that a `read_only` store cannot be changed. |
+| AG-7 | If a session resource is read or deleted by id, then the API shall find no memory store by it, since a store's resource has no id. |
+| AG-6 | The sandbox image shall hold `/mnt/memory`, writable by the worker's user. |
+
+## Grader (D8 to D11)
+
+| ID | Requirement |
+|---|---|
+| AG-10 | When a `user.define_outcome` with a rubric file is accepted, by `events send` or at session create, the API shall store the event with the file's text as a `text` rubric. |
+| AG-11 | If the rubric file is missing, deleted or expired, then the API shall answer 400 ``rubric file `<id>` not found`` and store nothing. |
+| AG-14 | If an outcome's rubric file has no `file_id`, then the API shall answer 400 `<field>.<i>.rubric.file_id: value is required`, where `<field>` is `events` or `initial_events`. |
+| AG-15 | The stored `user.define_outcome` event shall have no file form of a rubric, so that no step can grade against an unread file. |
+| AG-12 | If a grade says `satisfied` and any criterion is not marked met, then the loop shall record the round as `needs_revision`, or `max_iterations_reached` on the last round. |
+| AG-13 | If a grade's `result` is not `satisfied`, `needs_revision` or `failed`, or a `satisfied` or `needs_revision` grade lists no criterion, then the loop shall ask the grader for its grade again, as it does for a reply with no grade. |
+
+## MCP calls (D12 to D14)
+
+| ID | Requirement |
+|---|---|
+| AG-20 | When the call's server is open and before the loop sends the call, the loop shall commit the started mark on that call's event, in the commit that writes the previous call's result where there is one. |
+| AG-21 | If a step finds an unanswered MCP call that carries a started mark, then the loop shall not send it, and shall commit an `agent.mcp_tool_result` with `is_error` true and the text `The connection was lost after this call was sent, so it may have run. Check its effect before calling it again.` |
+| AG-22 | If a server refuses a sent call with a 404 for its ended session and the reconnect is put off for a token refresh, then the loop shall remove the started mark before it puts the step off. |
+| AG-25 | If opening a call's server fails or is put off, then the loop shall set no started mark. |
+| AG-23 | If the loop's claim is gone when it commits the started mark, then the loop shall not send the call. |
+| AG-24 | The API shall return no started mark on any route or stream, and shall send no event again on an open stream because its mark changed. |
+
+## Dreams: the API (D15 to D17, D22)
+
+| ID | Requirement |
+|---|---|
+| AG-30 | The API shall serve create, list, retrieve, cancel and archive under `/v1/dreams`, with live's fields, behind the beta header `dreaming-2026-04-21`. |
+| AG-31 | When a dream is created, the API shall check the request against dependencies D2 and the model against the model catalog, store the dream as `pending` and return it. |
+| AG-32 | If an `update_existing` create names a store that another `update_existing` dream still holds, then the API shall answer 409. A dream holds its store until its clean-up (AG-48) is done. |
+| AG-33 | When a `pending` or `running` dream is canceled, the API shall set it to `canceled` and interrupt its session in that request. |
+| AG-36 | When a `canceled` dream is canceled, the API shall return it unchanged. |
+| AG-37 | If a `completed` or `failed` dream is canceled, then the API shall answer 400. |
+| AG-34 | When an ended dream is archived, the API shall set `archived_at` if it is unset and return the dream. |
+| AG-38 | If a `pending` or `running` dream is archived, then the API shall answer 400. |
+| AG-35 | The API shall list dreams as dependencies D5 says. |
+
+## Dreams: the run (D18 to D21)
+
+| ID | Requirement |
+|---|---|
+| AG-40 | The dream runner shall claim due dreams with `FOR UPDATE SKIP LOCKED` under a 60 s lease it renews every 20 s while a pass runs, and keep no dream state in memory between passes. |
+| AG-50 | The dream runner shall match every write to a dream's row on its claim, and shall check the claim before it creates the output store, a file, an agent, an environment or a session. |
+| AG-51 | If the claim is gone, then the dream runner shall stop the pass. |
+| AG-41 | When a dream starts with `create_new`, the dream runner shall create the output store under an id fixed when the dream was created and copy every note of the input store to it by path, skipping paths already copied, before the session starts. |
+| AG-42 | When a dream starts, the dream runner shall render each input session as one text file, with thinking, usage and status events left out, and mount the files in the dream's session. |
+| AG-43 | The dream runner shall create the dream's session under an id fixed when the dream was created, with no first message, the output store attached `read_write` and the agent and environment of decisions D19, then set the dream to `running` with its `session_id`. |
+| AG-52 | While a dream is `running` and its session holds no message, the dream runner shall send the session its first message, so that a session whose dream was taken over or canceled never starts work. |
+| AG-44 | The dream's agent shall be told the rules of dependencies D7, with the caller's `instructions` after them. |
+| AG-45 | When the dream's session is idle and its last `session.status_idle` has the stop reason `end_turn`, the dream runner shall set the dream to `completed` with its outputs and the session's usage. |
+| AG-46 | If the session is gone, terminated, or idle with any other stop reason, then the dream runner shall set the dream to `failed` with `internal_error`. |
+| AG-53 | If a dream has not ended 6 hours after it was created, then the dream runner shall set it to `failed` with `timeout`. |
+| AG-47 | If the input store or an input session is missing when the dream starts, then the dream runner shall fail it with `input_memory_store_unavailable` or `input_session_unavailable`. |
+| AG-54 | If the store of an `update_existing` dream is archived when the dream starts, then the dream runner shall fail it with `input_memory_store_unavailable`. |
+| AG-55 | If any other step of the start is refused with a 4xx, then the dream runner shall fail the dream with `internal_error`. |
+| AG-56 | Where a dream uses `create_new`, the dream runner shall read an archived input store as it reads a live one. |
+| AG-48 | When a dream ends, canceled included, the dream runner shall find its session by the id fixed at create, interrupt it if it still runs, archive the session, its agent and its environment, and delete its transcript files, trying again until all are done. |
+| AG-49 | If a dream was canceled while a pass ran, then the dream runner shall keep it `canceled`. |
+
+## Industry practice
+
+| Pattern | Source | Here |
+|---|---|---|
+| A call that cannot be made idempotent is not blindly retried; its state is checked first | AWS Builders' Library, "Making retries safe with idempotent APIs"; Temporal, activity idempotency | Followed (AG-20 to AG-22). MCP has no idempotency key (C1), so the model does the check. |
+| Record intent before the side effect | Write-ahead logging, PostgreSQL documentation chapter 28 | Followed: the mark commits before the call. |
+| Resolve a reference when the request is accepted | Live (B2) | Followed (AG-10). |
+| Jobs as rows claimed with `SKIP LOCKED` | PostgreSQL `SELECT` documentation; agentd's step and work queues | Followed (AG-40). |
+| Untrusted text gets the fewest tools | OWASP LLM01, prompt injection; Anthropic's recipe (D7) | Followed (decisions D19). |
+
+## Security
+
+- Transcripts are untrusted. The dream's agent has no shell, web or MCP tool and its environment allows no outbound
+  host, so text in a transcript cannot send data out. It can still write a false note, which is why `create_new` is the default.
+- A dream reads only sessions and stores of the caller's workspace, by the workspace of its own row.
+- `memory_store_org_limit_exceeded` and `input_memory_store_too_large` are never reported: agentd limits neither.
+- A work token does not reach `/v1/dreams`. Transcript files expire after 7 days if a clean-up never runs.
+
+## Accepted risks
+
+| Risk | Bound | Reopens when |
+|---|---|---|
+| A crash between the started mark and the send reports a call that never ran as one that may have | one call per crash; the model checks and calls again | the MCP specification gains idempotency keys |
+| A crash between creating a dream's agent or environment and saving its id leaves that row behind | one row of each per crash; neither runs anything | rows left behind are seen in use |
+| With no worker polling the runtime queue, a dream stays `running` until its 6 hours pass | one dream; cancel ends it at once | live documents a queue limit |
+| agentd's Dreams error texts and prompt may differ from live's (D8) | Dreams only | access to live's Dreams is granted |
+
+## Plan
+
+### PR 1: this spec
+
+Adds `.specs/agent-gaps/` and brings the runtime-parity rows on repeated MCP calls (D8, MC-25, its accepted risk, the MCP cost row) in line.
+
+### PR 2: sandbox image, in `agentd-worker` (AG-6)
+
+| File | Change |
+|---|---|
+| `image/sandbox/Dockerfile` | create `/mnt/memory` with `/mnt/session`'s owner |
+| the image check script | write a file under `/mnt/memory` as the worker's user |
+
+It is deployed before PR 3 (D7). Open worker PR 11 rebuilds this image and needs the same folder; its owner session is told.
+
+### PR 3: memory, grader and MCP, one PR of ordered commits
+
+1. **Splits, no behaviour change.** `sessions/types/resources.rs` (172 lines without imports): the memory store input and resource
+   move to `types/memory_mount.rs`. `api/src/deps.rs` (176): the deployment dependencies move to their own file.
+2. **Memory (AG-1 to AG-5).** `SessionDeps` gains `memory_stores(ctx, ids)`. A new `sessions/service/attach.rs`
+   checks and maps the resources, since `lifecycle.rs` has 187 lines. `session_grants.rs` reads the new resource type. `turn/prompt.rs` describes the stores.
+3. **Grader (AG-10 to AG-13).** `SessionDeps` gains `rubric_text(ctx, file_id)`. `attach.rs` resolves rubrics for both
+   entry points. `worker/rubrics.rs` and the `rubrics` argument of `rebuild`, `take`, `fit` and `conversation` are
+   removed, and the event type keeps only the text form. This lands before commit 4, so `turn/history.rs` (202 lines)
+   shrinks before the mark passes through it. `grade.rs` checks the grade.
+4. **MCP (AG-20 to AG-25).** `mcp/servers.rs` (200 lines without imports) gives its open step a name of its own by moving it to a
+   new file, so `worker/mcp.rs` opens the server, marks, then sends. The mark reaches the step through
+   `history/builder.rs` and `history/unanswered.rs`. `StepWrite` (`sessions/steps.rs`) gains the notes to set or remove
+   on stored events, applied in `loop_steps/land.rs` beside the `processed_at` stamp; `worker/write.rs`,
+   `worker/keep.rs` and `tests/pg_steps.rs` build it. `sessions/live_feed.rs` skips an update to an event that was
+   already processed, so a mark puts nothing on a stream.
+
+| Operation | Statements added |
+|---|---|
+| Session create with stores | one `SELECT` of the named stores |
+| Outcome with a rubric file | one file row read and one content read, in place of the same reads on every step |
+| MCP step with n calls | one commit; each mark is one `UPDATE` by primary key, sharing the commit of the result before it |
+
+Tests: conformance cases for AG-1 to AG-3, AG-7, AG-10, AG-11 and AG-14 with `ant`; the slug rules as a table test; the prompt text for a `read_only` and a `read_write` store;
+grades that contradict themselves, list nothing or name an unknown result; a Postgres test that kills a step after the
+mark and asserts the server saw one call; a server that fails to open and
+leaves no mark; a refused call put off and then sent once; a lost claim that sends nothing; a mark set on an event
+already streamed, which the stream and list neither show nor repeat.
+
+Removed: the `id` on a session's memory store resource (live has none, A1), and rubric files read at grading time.
+
+### PR 4: Dreams (AG-30 to AG-49), after the user's yes to D17
+
+- **Migration.** Drop `dream_runs`. On `dreams`, drop `name`, add `due_at timestamptz` (null once nothing is left to
+  do) and `archived_at timestamptz`, an index on `due_at` where it is not null, and a unique index on the workspace
+  and store of `update_existing` dreams whose `due_at` is not null (AG-32). Remove `dream_runs` from the feed's
+  table list in `docker/debezium/application.properties`, and have `tests/debezium_include.rs`, which reads the migrations'
+  text, leave out dropped tables.
+- **Crate `dreams`.** `types.rs`, `service.rs` (264 lines today) and `store.rs` are rewritten as `types`, `service`,
+  `routes` and `store`, each under 200 lines; `fire.rs` is deleted. New `runner.rs` (claim and pass), `start.rs` (copy, files,
+  session), `finish.rs` (end and clean-up), `transcript.rs` (rendering) and `prompt.md`.
+- **Memory crate.** An internal store create takes the store's id and treats an existing one as made (AG-41).
+- **Store adapter and tests.** `store-postgres/src/entities/dreams.rs` and `schema.rs` follow the tables;
+  `tests/pg_organizations.rs` inserts the new shape. `deployments/routes.rs` and `shared/ports/scheduler.rs` stop naming
+  dreams as a fire kind.
+- **Assembly.** `state.rs` builds the module; the runner starts beside the loop workers.
+
+| Operation | Statements |
+|---|---|
+| Create, retrieve, list | one each |
+| Cancel, archive | one read and one claimed `UPDATE` |
+| Claim | one `UPDATE ... RETURNING` over a `FOR UPDATE SKIP LOCKED` CTE |
+| Start | one read per input session's events; one read and one write per note copied; one insert each for the store, agent, environment and session; one file write per transcript; claimed `UPDATE`s of the row |
+| Pass while running | one session read, one read of its last idle event when idle, and one `UPDATE` of `due_at`, every 30 s per dream |
+| Clean-up | one archive each for the session, agent and environment; one delete per transcript; one claimed `UPDATE` |
+
+`dreams` is a table the change feed carries, so each `UPDATE` also emits one change record: two a minute for a running
+dream.
+
+Tests: conformance with `ant beta:dreams`; two runners and one dream; a kill at each point of the start, asserting one
+store, one session and every note; cancel in each status and during a pass, asserting no session is
+left at work; archive in each status; a stalled runner whose claim was taken; 409 on one store until clean-up is done;
+each failure of AG-46, AG-47 and AG-53 to AG-55; nothing left after clean-up; the prompt's rules with the caller's
+`instructions` after them; the transcript's
+rendering; a scripted model run from create to `completed`.
+
+Removed, none ever served: the cron schedule, pause and unpause, run records, the proposer, the review gate, and
+`content_at_path` in the memory crate, whose only caller is the gate. `tests/pg_fires.rs` loses its dream case.
+
+### Overlaps with open pull requests
+
+PR 84 and PR 116 change `worker/mcp.rs` and `worker/step.rs`. PR 116 also changes `worker/rubrics.rs` and
+`dreams/fire.rs`, which this plan deletes, and `worker/write.rs`, `keep.rs` and `request.rs`. PR 86 changes
+`mcp/client.rs`. PR 88 changes which models an agent may name, which AG-31 follows. Whichever merges
+second merges `main` in. PR 84 adds migrations, so PR 4 numbers its own at merge time.
+
+### Docs to reconcile after the code merges
+
+`docs/configuration.md` (a step run again after a crash; the dreams module), `docs/architecture.md` (Dreams),
+`docs/history.md` (`dream_runs`) and `README.md` (the Dreams row).
+
+## Out of scope
+
+`async_tools` (D2), the weekly quality check (D3), and recording file versions on a grade (D10).
