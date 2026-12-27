@@ -58,9 +58,9 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 | AG-22 | If a server refuses a sent call with a 404 for its ended session and the reconnect is put off or fails in agentd itself, then the loop shall remove the started mark before the step ends. |
 | AG-25 | If opening a call's server fails or is put off, then the loop shall set no started mark on that call. |
 | AG-26 | When a call's server is not open, the loop shall commit the previous call's result before it opens the server. |
-| AG-27 | When a `user.interrupt` ends a turn with an unanswered MCP call that carries a started mark, the loop shall answer that call with `is_error` true and the text `This call was interrupted after it was sent, so it may have run. Check its effect before calling it again.` |
+| AG-27 | When a `user.interrupt` or a denying `user.tool_confirmation` answers an MCP call that carries a started mark, the loop shall answer that call with `is_error` true and the text `This call was stopped after it was sent, so it may have run. Check its effect before calling it again.` |
 | AG-28 | If a call already has a result, or its session is archived, when the loop commits its started mark, then the loop shall not send the call. |
-| AG-29 | If a call's started mark was set after an interrupt's step read the call, then the loop shall commit nothing of that step and run it again. |
+| AG-29 | If a call's started mark was set after a step that answers it for the client read the call, then the loop shall commit nothing of that step and run it again at once. |
 | AG-62 | If refreshing a server's tool list fails after the server answered a call, then the loop shall still commit that call's result. |
 | AG-23 | If the loop's claim is gone when it commits the started mark, then the loop shall not send the call. |
 | AG-24 | The API shall return no started mark on any route or stream, and shall send no event again on an open stream because its mark changed. |
@@ -171,15 +171,16 @@ It is deployed before PR 3 (D7). Open worker PR 11 rebuilds this image and needs
    `worker/keep.rs` and `tests/pg_steps.rs` build it. `sessions/live_feed.rs` skips an update to an event
    no client sent: the processed stamp changes only client events and a mark only `agent.mcp_tool_use`.
    `worker/take/cut.rs`
-   picks an interrupt's text by the mark. The mark's `UPDATE` and an interrupt's answer both lock the call's event row, so
-   one sees the other. `sessions/tests/live_feed.rs` stamps a client event in place of an `agent.message`.
+   picks an interrupt's text by the mark. The mark and an answer given for the client (an interrupt, a
+   deny) each lock the call's event row first and check in a second statement, which under READ COMMITTED sees what the
+   other committed. A write refused by AG-28 or AG-29 while the claim holds releases the step, due at once. `sessions/tests/live_feed.rs` stamps a client event in place of an `agent.message`.
 
 | Operation | Statements added |
 |---|---|
 | Session create with stores | one `SELECT` of the named stores |
 | Outcome with a rubric file | one file row read and one content read, in place of the same reads on every step |
-| MCP step with n calls | at most one commit per call more than today; each mark is one `UPDATE` by primary key that also checks the call has no result and the session is not archived |
-| Interrupt with unanswered MCP calls | one locking read of those calls' rows, in the commit that answers them |
+| MCP step with n calls | at most one commit per call more than today; each mark is one `SELECT ... FOR UPDATE` of the call's row by primary key, then one `UPDATE` that checks the call has no result and the session is not archived |
+| Interrupt or deny of unanswered MCP calls | one `SELECT ... FOR UPDATE` of those calls' rows, in the commit that answers them, before the results are inserted |
 
 Tests: conformance cases for AG-1 to AG-3, AG-7, AG-10, AG-11 and AG-14 with `ant`; the slug rules as a table test; the prompt text for a `read_only` and a `read_write` store, on the
 primary and the grader's thread;
@@ -187,7 +188,9 @@ grades that contradict themselves, list nothing or name an unknown result; a Pos
 mark and asserts the server saw one call; two calls
 where the second's server fails to open or is put off, which keeps the first's result and leaves no mark; a kill
 while the second's server opens, which keeps the first's result; a refused call put off and then sent once; a lost claim that sends nothing; an interrupt while a call is out, and one between two calls, which
-sends no second call; an interrupt that races a mark; a mark refused on an archived session; a tool list refresh that
+sends no second call; an interrupt that
+races a mark, in both orders, with the later one waiting on the earlier's open transaction; an `allow` then a `deny` of
+one call; a refused call whose reconnect fails in agentd, which leaves no mark; a mark refused on an archived session; a tool list refresh that
 fails after an answer; a mark set on an event
 already streamed, which the stream and list neither show nor repeat.
 
