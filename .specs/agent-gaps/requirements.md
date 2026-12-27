@@ -55,9 +55,13 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 |---|---|
 | AG-20 | When the call's server is open and before the loop sends the call, the loop shall commit the started mark on that call's event, together with the previous call's result where that is not yet committed. |
 | AG-21 | If a step finds an unanswered MCP call that carries a started mark, then the loop shall not send it, and shall commit an `agent.mcp_tool_result` with `is_error` true and the text `The connection was lost after this call was sent, so it may have run. Check its effect before calling it again.` |
-| AG-22 | If a server refuses a sent call with a 404 for its ended session and the reconnect is put off for a token refresh, then the loop shall remove the started mark before it puts the step off. |
+| AG-22 | If a server refuses a sent call with a 404 for its ended session and the reconnect is put off or fails in agentd itself, then the loop shall remove the started mark before the step ends. |
 | AG-25 | If opening a call's server fails or is put off, then the loop shall set no started mark on that call. |
-| AG-26 | Before the loop opens a server that is not open, it shall commit the previous call's result. |
+| AG-26 | When a call's server is not open, the loop shall commit the previous call's result before it opens the server. |
+| AG-27 | When a `user.interrupt` ends a turn with an unanswered MCP call that carries a started mark, the loop shall answer that call with `is_error` true and the text `This call was interrupted after it was sent, so it may have run. Check its effect before calling it again.` |
+| AG-28 | If a call already has a result, or its session is archived, when the loop commits its started mark, then the loop shall not send the call. |
+| AG-29 | If a call's started mark was set after an interrupt's step read the call, then the loop shall commit nothing of that step and run it again. |
+| AG-62 | If refreshing a server's tool list fails after the server answered a call, then the loop shall still commit that call's result. |
 | AG-23 | If the loop's claim is gone when it commits the started mark, then the loop shall not send the call. |
 | AG-24 | The API shall return no started mark on any route or stream, and shall send no event again on an open stream because its mark changed. |
 
@@ -82,14 +86,15 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 | AG-40 | The dream runner shall claim due dreams with `FOR UPDATE SKIP LOCKED` under a 60 s lease it renews every 20 s while a pass runs, and keep no dream state in memory between passes. |
 | AG-50 | The dream runner shall match every write to a dream's row on its claim, and shall check the claim before it creates the output store, a file, an agent, an environment or a session, or sends the first message. |
 | AG-51 | If the claim is gone, then the dream runner shall stop the pass and leave the output store and the session as they are, since the next pass uses both. |
-| AG-59 | If the claim is gone, then the dream runner shall archive or delete each agent, environment and file the pass created since its last claimed write and the dream's session does not use. |
-| AG-60 | If the claim is gone and the dream has ended, then the dream runner shall also interrupt the dream's session if it runs, and archive it. |
+| AG-59 | If the claim is gone, then the dream runner shall archive or delete each agent, environment and file the pass created whose id the dream's row does not hold. |
+| AG-60 | If the claim is gone and the dream has ended, then the dream runner shall also run the clean-up of AG-48 on what the row holds. |
 | AG-57 | While a session is archived, the loop shall end its steps with no model call and no change to its status. |
-| AG-61 | If a session is archived between a step's read and its commit, then the loop shall commit nothing of that step. |
+| AG-61 | If a session is archived between a step's read and its commit, then the loop shall commit no step that changes the session's row. |
 | AG-58 | The dream runner shall act as the organization, workspace and key that created the dream, kept in the dream's stored document and returned on no route. |
 | AG-41 | When a dream starts with `create_new`, the dream runner shall create the output store under an id fixed when the dream was created and copy every note of the input store to it by path, counting a path already taken as copied, before the session starts. |
 | AG-42 | When a dream starts, the dream runner shall render each input session as one text file, with thinking, usage and status events left out, and mount the files in the dream's session. |
-| AG-43 | The dream runner shall create the dream's session under an id fixed when the dream was created, with no first message, the output store attached `read_write` and the agent and environment of decisions D19, then set the dream to `running` with its `session_id`. |
+| AG-43 | The dream runner shall save the ids of the dream's agent, environment and files on its row, and then create the dream's session under an id fixed when the dream was created, with no first message, the output store attached `read_write` and the agent and environment of decisions D19. |
+| AG-63 | When the dream's session exists, the dream runner shall set the dream to `running` with its `session_id`. |
 | AG-52 | While a dream is `running` and its session holds no message, the dream runner shall send the session its first message, so that no session works for a dream the row does not call `running`. |
 | AG-44 | The dream's agent shall be told the rules of dependencies D7, with the caller's `instructions` after them. |
 | AG-45 | When the dream's session is idle and its last `session.status_idle` has the stop reason `end_turn` and no `user.interrupt` was sent to it, the dream runner shall set the dream to `completed` with its outputs and the session's usage. |
@@ -127,6 +132,7 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 | A crash between the started mark and the send reports a call that never ran as one that may have | one call per crash; the model checks and calls again | the MCP specification gains idempotency keys |
 | A crash between creating a dream's agent, environment or file and saving its id leaves it behind | one of each per crash; none runs anything, and files expire after 7 days | rows left behind are seen in use |
 | A crash after creating a dream's session, while a cancel's clean-up finishes, leaves the session behind | one per crash; it holds no message, so nothing runs | sessions left behind are seen in use |
+| A thread's step that is ending when its session is archived can still add its last events | that step's events; the status stays `terminated` and no MCP call is sent after the archive | a client is seen to depend on `session.status_terminated` being last |
 | With no worker polling the runtime queue, a dream stays `running` until its 6 hours pass | one dream; cancel ends it at once | live documents a queue limit |
 | agentd's Dreams error texts and prompt may differ from live's (D8) | Dreams only | access to live's Dreams is granted |
 
@@ -158,31 +164,36 @@ It is deployed before PR 3 (D7). Open worker PR 11 rebuilds this image and needs
    and `tests/fired_creates.rs` build it; `attach.rs` turns it into the
    stored type. `turn/history/tests.rs` uses the text form. This lands before commit 4, so `turn/history.rs` (202 lines)
    shrinks before the mark passes through it. `grade.rs` checks the grade.
-4. **MCP (AG-20 to AG-26).** `mcp/servers.rs` (200 lines without imports) gives its open step a name of its own by moving it to a
+4. **MCP (AG-20 to AG-29, AG-62).** `mcp/servers.rs` (200 lines without imports) gives its open step a name of its own by moving it to a
    new file, so `worker/mcp.rs` opens the server, marks, then sends. The mark reaches the step through
    `history/builder.rs` and `history/unanswered.rs`. `StepWrite` (`sessions/steps.rs`) gains the notes to set or remove
    on stored events, applied in `loop_steps/land.rs` beside the `processed_at` stamp; `worker/write.rs`,
    `worker/keep.rs` and `tests/pg_steps.rs` build it. `sessions/live_feed.rs` skips an update to an event
    no client sent: the processed stamp changes only client events and a mark only `agent.mcp_tool_use`.
-   `sessions/tests/live_feed.rs` stamps a client event in place of an `agent.message`.
+   `worker/take/cut.rs`
+   picks an interrupt's text by the mark. The mark's `UPDATE` and an interrupt's answer both lock the call's event row, so
+   one sees the other. `sessions/tests/live_feed.rs` stamps a client event in place of an `agent.message`.
 
 | Operation | Statements added |
 |---|---|
 | Session create with stores | one `SELECT` of the named stores |
 | Outcome with a rubric file | one file row read and one content read, in place of the same reads on every step |
-| MCP step with n calls | one commit; each mark is one `UPDATE` by primary key, sharing the commit of the result before it |
+| MCP step with n calls | at most one commit per call more than today; each mark is one `UPDATE` by primary key that also checks the call has no result and the session is not archived |
+| Interrupt with unanswered MCP calls | one locking read of those calls' rows, in the commit that answers them |
 
 Tests: conformance cases for AG-1 to AG-3, AG-7, AG-10, AG-11 and AG-14 with `ant`; the slug rules as a table test; the prompt text for a `read_only` and a `read_write` store, on the
 primary and the grader's thread;
 grades that contradict themselves, list nothing or name an unknown result; a Postgres test that kills a step after the
 mark and asserts the server saw one call; two calls
 where the second's server fails to open or is put off, which keeps the first's result and leaves no mark; a kill
-while the second's server opens, which keeps the first's result; a refused call put off and then sent once; a lost claim that sends nothing; a mark set on an event
+while the second's server opens, which keeps the first's result; a refused call put off and then sent once; a lost claim that sends nothing; an interrupt while a call is out, and one between two calls, which
+sends no second call; an interrupt that races a mark; a mark refused on an archived session; a tool list refresh that
+fails after an answer; a mark set on an event
 already streamed, which the stream and list neither show nor repeat.
 
 Removed: the `id` on a session's memory store resource (live has none, A1), and rubric files read at grading time.
 
-### PR 4: Dreams (AG-30 to AG-61)
+### PR 4: Dreams (AG-30 to AG-61, AG-63)
 
 - **Migration.** Drop `dream_runs`. On `dreams`, drop `name`, add `due_at timestamptz` (null once nothing is left to
   do) and `archived_at timestamptz`, an index on `due_at` where it is not null, and a unique index on the workspace

@@ -34,7 +34,7 @@ Each row names who decided and when. "Claude" rows are open to the user's veto.
 
 | # | Decision | Source |
 |---|---|---|
-| D12 | agentd saves a started mark before each MCP call. After a crash the call is not repeated: the model is told it may have run and to check first. | User, 2026-12-27 ("Don't repeat, tell the model") |
+| D12 | agentd saves a started mark before each MCP call. After a crash the call is not repeated: the model is told it may have run and to check first. An interrupt of a sent call is answered the same way. | User, 2026-12-27 ("Don't repeat, tell the model"). Live's "Please retry" is recorded for built-in calls only (runtime-parity L-6) |
 | D13 | The mark is a private note on the call's own event row, beside the notes the loop already keeps there. No table, column or event is added. | Claude, 2026-12-27: runtime-parity D3 allows no event live does not have |
 | D14 | A server's tool annotations never decide a retry. | MCP specification: annotations are untrusted (dependencies C2) |
 
