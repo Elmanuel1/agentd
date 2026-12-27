@@ -18,7 +18,7 @@ D8), so its documentation is the only source.
 2. It runs as an ordinary agentd session, with the output store attached and the past sessions mounted as text files.
    The loop, budget, compaction, usage and sandbox are the ones every session has.
 3. The `dreams` row is the queue. A runner on any replica claims a due row, does one pass and sets when it is next due.
-   Ids for the output store and the session are fixed at create, so a pass that is repeated finds what it already made. The
+   Ids for the output store, the session and its first message are fixed at create, so a pass that is repeated finds what it already made. The
    session gets its first message only once the row says `running`, and an archived session's steps call no model, so a
    canceled dream's session does no work once clean-up is done.
 4. Transcripts are untrusted: the agent gets file tools only and no network.
