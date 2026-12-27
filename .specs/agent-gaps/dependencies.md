@@ -61,3 +61,33 @@ CFG = https://github.com/confluentinc/librdkafka/blob/master/CONFIGURATION.md, r
 | E2 | A consumer that does not poll within `max.poll.interval.ms`, 300 s by default, counts as failed and its partitions move. | VERIFIED | CFG |
 | E3 | A group rebalances each time a consumer joins or leaves it. | VERIFIED | https://github.com/confluentinc/librdkafka/blob/master/INTRODUCTION.md, "Static consumer groups", read 2026-12-27 |
 | E4 | agentd reads with `cooperative-sticky`, commits by hand after a record is handled, and drops an attempt whose partition is gone at its next check, at most 1 s later. | VERIFIED | `changes-kafka/src/lib.rs`, `retry.rs` |
+| E5 | Kafka deletes records past a topic's retention whether or not a group has read them, and a group whose offset is gone starts again where `auto.offset.reset` says; agentd sets `earliest`. | VERIFIED | https://kafka.apache.org/39/generated/consumer_config.html, `auto.offset.reset`: "if the current offset does not exist any more on the server", read 2026-12-27; `changes-kafka/src/lib.rs` |
+| E6 | A group's offsets expire once it has had no consumer for `offsets.retention.minutes`, 10080 (7 days) by default. | VERIFIED | https://kafka.apache.org/39/configuration/broker-configs/, read 2026-12-27 |
+| E7 | A topic takes record batches up to `max.message.bytes`, 1048588 by default. CI raises it for the session events' topic only; compose raises the broker's. | VERIFIED | https://kafka.apache.org/39/generated/topic_config.html, read 2026-12-27; `docker/kafka/start.sh`, `docker-compose.yml` |
+| E8 | Partitions added to a topic do not move its existing records, and a key's later records can go to another partition. | VERIFIED | https://kafka.apache.org/39/operations/basic-kafka-operations/: "this partitioning will potentially be shuffled by adding partitions", read 2026-12-27 |
+| E9 | librdkafka before 2.14.2 can crash when a consumer closes while its coordinator is unavailable, and from 2.11.0 until 2.16.0 a client can keep asking stale brokers. agentd's `rdkafka` 0.39 bundles 2.12.1; 0.40 bundles 2.16.0. | VERIFIED | https://github.com/confluentinc/librdkafka/blob/v2.16.0/CHANGELOG.md; rust-rdkafka `changelog.md` 0.40.0; `Cargo.lock`, read 2026-12-27 |
+| E10 | The result of an asynchronous commit reaches only the consumer context's commit callback. agentd commits asynchronously and has no callback. | VERIFIED | rust-rdkafka 0.39 `ConsumerContext::commit_callback`; `changes-kafka/src/lib.rs`, `client.rs` |
+| E11 | `group.protocol` is `classic` by default and is documented to become `consumer`, which does not take `partition.assignment.strategy`. | VERIFIED | https://github.com/confluentinc/librdkafka/blob/v2.12.1/CONFIGURATION.md, `group.protocol`, read 2026-12-27 |
+| E12 | A fetch the broker refuses, such as for a missing permission, is raised to the application. agentd makes a new consumer after 1 s for every such error but an unknown topic. | VERIFIED | https://github.com/confluentinc/librdkafka/blob/v2.12.1/INTRODUCTION.md, "Unknown or unauthorized topics"; `changes-kafka/src/lib.rs` |
+| E13 | Cooperative and eager assignment strategies must not be mixed in one group. | VERIFIED | https://github.com/confluentinc/librdkafka/blob/v2.12.1/CONFIGURATION.md, `partition.assignment.strategy`, read 2026-12-27 |
+
+## F. Debezium and PostgreSQL
+
+DBZ = https://debezium.io/documentation/reference/3.5/connectors/postgresql.html, read 2026-12-27.
+
+| # | Fact | Status | Evidence |
+|---|---|---|---|
+| F1 | A slot that falls further behind than `max_slot_wal_keep_size` is lost for good. | VERIFIED | https://www.postgresql.org/docs/16/view-pg-replication-slots.html: "lost means that this slot is no longer usable", read 2026-12-27 |
+| F2 | The connector does not start when Postgres no longer holds the WAL of its saved position. | VERIFIED | DBZ, "Configuration and startup errors" |
+| F3 | With `snapshot.mode=no_data` and no saved position, the connector is documented to stream from the point where the slot was created. The page does not say what a slot already confirmed past that point gives. | VERIFIED for the documented part; the test of PR 5 records the rest | DBZ, `snapshot.mode` |
+| F4 | A Postgres outage stops the connector with an error, and it must be started again. CI and compose restart the container when its process ends. | VERIFIED | DBZ, "PostgreSQL becomes unavailable"; `start-ci.sh`, `docker-compose.yml` |
+| F5 | After a crash the connector can send changes again that it had already sent. | VERIFIED | DBZ, "Behavior when things go wrong" |
+| F6 | An unchanged large value is left out of an update and replaced by a placeholder, unless the table has `REPLICA IDENTITY FULL`. `sessions` has it. `session_events` does not, and its one update changes the large value itself. | VERIFIED | DBZ, "Toasted values"; `V16__history_capture.sql`; `session_events/writes.rs` |
+
+## G. Valkey Streams
+
+| # | Fact | Status | Evidence |
+|---|---|---|---|
+| G1 | With `appendfsync everysec` a crash can lose the last second of writes, and a failover can lose writes already acknowledged. | VERIFIED | https://valkey.io/topics/persistence/ and https://valkey.io/topics/replication/, read 2026-12-27 |
+| G2 | Debezium's Redis sink retries when Valkey is unreachable or out of memory, waiting up to 10 s between tries. | VERIFIED | https://debezium.io/documentation/reference/3.5/operations/debezium-server.html, `retry.max.delay.ms`, read 2026-12-27 |
+| G3 | agentd takes a stream's 30 s lease once per pass of up to 100 entries and does not renew it inside the pass, and the next holder claims pending entries at once. | VERIFIED | `signals-valkey/src/changes.rs` |

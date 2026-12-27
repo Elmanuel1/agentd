@@ -45,6 +45,8 @@ Each row names who decided and when. "Claude" rows are open to the user's veto.
 | D25 | CI breaks the real services while agentd works: Kafka rebalances, and killed, stopped and hung brokers, databases and replicas. | User, 2026-12-27 ("Fault testing. Trigger rebalances on Kafka etc.") |
 | D26 | Faults are injected with `docker` commands, signals and `pg_terminate_backend`, in a CI job of its own. | Claude, 2026-12-27: no new dependency, and a broken service cannot fail an unrelated test |
 | D27 | A fault that shows a bug is fixed in the PR whose test shows it. | Claude, 2026-12-27: a known failure does not land on `main` |
+| D28 | The fault tests come from the documentation of Kafka, librdkafka, Debezium, PostgreSQL and Valkey: each documented way to lose, repeat, reorder or stall a change has a test, a setting that prevents it, or a stated reason for no test. | User, 2026-12-27 ("Check all Kafka and debezium documentation and see which can have adverse effects so we can fault test it") |
+| D29 | A record that cannot be read is an `ERROR` and is passed over, as the handlers already do for a row that does not decode. | Claude, 2026-12-27: a person must act, and one bad record does not stop the ones behind it |
 
 ## Dreams
 

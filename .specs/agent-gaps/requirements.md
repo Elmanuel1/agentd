@@ -118,6 +118,11 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 | AG-73 | If the broker, Debezium Server, Postgres or Valkey stops, crashes or hangs, then once it is back the change feed shall handle every change committed meanwhile, with no restart of agentd. |
 | AG-74 | If a loop replica is killed during a step, then another replica shall finish the turn, and an MCP server shall see each call at most once. |
 | AG-75 | If the replica that runs a dream's pass is killed, then another replica shall finish the dream with one output store and one session. |
+| AG-76 | If a record of the change feed cannot be read as a change and is not a tombstone, a truncate or a heartbeat, then the change feed shall log one `ERROR` that names its topic and position, and shall go on to the next record. |
+| AG-77 | While a replica handles a pass of an ordered Valkey stream, however long the pass takes, the change feed shall give that stream's entries to no other replica. |
+| AG-78 | When the replication slot is lost and the steps of `docs/history.md` ("After a lost slot") are done, the change feed shall handle every change committed after them. |
+| AG-79 | If a consumer group's offsets are gone, then the change feed shall read again from the oldest record kept, send a repeated webhook with its first `webhook-id`, and leave each schedule at its last change. |
+| AG-80 | If Kafka refuses an offset commit, then the change feed shall log one `WARN` that names the topic, partition and offset. |
 
 ## Industry practice
 
@@ -258,7 +263,7 @@ transcript's rendering; a scripted model run from create to `completed`.
 Removed, none ever served: the cron schedule, pause and unpause, run records, the proposer, the review gate, and
 `content_at_path` in the memory crate, whose only caller is the gate. `tests/pg_fires.rs` loses its dream case.
 
-### PR 5: fault tests of the change feed (AG-70 to AG-73)
+### PR 5: fault tests of the change feed (AG-70 to AG-73, AG-76 to AG-80)
 
 It needs no other PR and is built first after this spec, so that later PRs land on a tested feed. AG-74 is tested in
 PR 3 and AG-75 in PR 4, in the job this PR adds.
@@ -267,7 +272,11 @@ PR 3 and AG-75 in PR 4, in the job this PR adds.
 |---|---|
 | `.github/workflows/ci.yml` | a `faults` job with its own Postgres, Valkey, Kafka and Debezium Server; the test job drops `AGENTD_FAULT_TESTS` and `AGENTD_POSTGRES_CONTAINER`, which no test reads |
 | `changes-kafka/tests/rebalance.rs` | the rebalances below, on topics of three partitions and of one |
-| `api/tests/feed_faults.rs`, `api/tests/feed_faults/kit.rs` | the outages below, on Kafka and again on Valkey Streams |
+| `api/tests/feed_faults.rs`, `api/tests/feed_faults/kit.rs` | the outages and the lost or refused data below, on Kafka and again on Valkey Streams |
+| `Cargo.toml`, `Cargo.lock` | `rdkafka` 0.40, whose librdkafka 2.16.0 fixes a crash when a consumer closes while Kafka is down, and a client that keeps asking brokers that are gone (E9) |
+| `changes-kafka/src/client.rs`, `changes-kafka/src/lib.rs` | a commit callback that logs a refused commit (AG-80); `group.protocol=classic` set by name (E11) |
+| `shared/src/ports/changes/delivery.rs` | the error of AG-76, where such a record is passed over with no log line today |
+| `signals-valkey/src/changes.rs` | the lease is renewed while a pass runs, and a pass whose lease is lost stops before its next entry (AG-77) |
 
 | Rebalance | How it is made |
 |---|---|
@@ -282,6 +291,32 @@ PR 3 and AG-75 in PR 4, in the job this PR adds.
 | Kafka, Debezium Server, Postgres, Valkey | `docker stop`, `kill` and `pause`, each while sessions, webhooks and schedules change |
 | Kafka down past Debezium's own retries | `docker stop` for 90 s |
 | Cut connections | `pg_terminate_backend` on every client connection |
+| Kafka is down while a reader closes (E9) | the broker paused, then a reader dropped; the process lives and the feed resumes |
+
+| Lost or refused data | How it is made |
+|---|---|
+| The slot is lost (F1, F2) | `max_slot_wal_keep_size` at 16 MB, Debezium stopped, more WAL than that written, then the steps of `docs/history.md` (AG-78) |
+| Debezium's offsets are lost, its slot is not (F3) | the row of `debezium_offsets` deleted while Debezium is stopped; no change committed meanwhile is missing |
+| The group's offsets are lost (E6) | the group deleted while agentd is stopped (AG-79) |
+| Records expire unread (E5) | the topic's `retention.ms` shortened while agentd is stopped; the feed goes on from the oldest record kept, and an open stream reads the missing events from Postgres |
+| A topic is deleted and made again | `kafka-topics.sh --delete` under a running agentd; the records written after it are handled |
+| A record is too large (E7) | a memory above the topic's `max.message.bytes`; the test shows that the feed stops, that the slot's retained WAL grows, and that raising the limit moves it on |
+| A record cannot be read | a value that is not JSON, and one with no `op` (AG-76) |
+| A commit is refused (E10) | the partition moves to a second consumer before the first one commits (AG-80) |
+| A read is refused (E12) | `receive.message.max.bytes` below one record, then raised; the reader reconnects each second and no change is missing |
+| A pass outlives the lease (G3) | a handler held open for longer than the lease on one of two replicas (AG-77) |
+| Valkey is full (G2) | `maxmemory` with `noeviction`, then raised; no change is missing |
+| A large value is not in an update (F6) | an update that leaves a large `doc` unchanged on `sessions`, whose records carry whole rows |
+
+These faults have no test, for the reason given:
+
+| Fault | Why |
+|---|---|
+| A broker is lost, an out-of-date replica leads | needs three brokers; production runs `min.insync.replicas=2` (`docs/configuration.md`) |
+| Valkey fails over, or crashes within a second of a write (G1) | the loss is documented by Valkey and in `docs/history.md`; `appendfsync always` or the Kafka feed closes it |
+| Postgres fails over or has a major upgrade | needs two servers; both lose the slot, and AG-78 tests the recovery |
+| Consumers with another assignment strategy join the group (E13) | every replica sets the same one, and no other program reads in agentd's groups |
+| Partitions are added to a topic in use (E8) | Kafka documents that a key's records can change partition; `docs/configuration.md` gains the rule to stop Debezium and let agentd read the topic to its end first |
 
 After each fault the tests check that no change is missing, that an ordered topic was handled in order, that the
 committed offset never fell, that each session event reached its live stream, that each webhook delivery reached its
@@ -296,9 +331,10 @@ Whichever merges second merges `main` in. PR 84 adds migrations, so PR 4 numbers
 
 ### Docs to reconcile after the code merges
 
-`docs/development.md` (`AGENTD_FAULT_TESTS`), `docs/configuration.md` (a step run again after a crash; the dreams
-module), `docs/architecture.md` (Dreams), `docs/history.md` (`dream_runs`), `README.md` (the Dreams row), and in
-`.specs/runtime-parity/requirements.md` the three lines that say the loop reads rubric files.
+`docs/development.md` (`AGENTD_FAULT_TESTS`), `docs/configuration.md` (a step run again after a crash; adding
+partitions to a topic in use; the dreams module), `docs/architecture.md` (Dreams), `docs/history.md` (`dream_runs`),
+`README.md` (the Dreams row), and in `.specs/runtime-parity/requirements.md` the three lines that say the loop reads
+rubric files.
 
 ## Out of scope
 
