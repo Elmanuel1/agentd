@@ -196,15 +196,15 @@ told.
    event no client sent: the processed stamp changes only client events and a mark only `agent.mcp_tool_use`.
    `worker/take/cut.rs` and `worker/take.rs` pick the text of an interrupt and of a deny by the mark. `worker/step.rs`
    ends a step of an archived session before it reads the log's work (AG-57), and `loop_steps/land.rs` refuses a write
-   when the session row it locked is archived, as for a lost claim (AG-61). The mark and every result of a call lock
-   the call's event row first and check in a second statement, which under READ COMMITTED sees what the other
-   committed. A write locks all its calls' rows, marks and results together, in one statement in log order, so two
-   writes cannot deadlock. An `agent.tool_result` or `agent.mcp_tool_result` whose call already has one, in the log or
-   earlier in the same write, is left out of the write and of its count of events, and the rest of the write lands
-   (AG-64). The interrupt branch of `worker/session.rs` adds the answers its step took, which it leaves out today, to
-   its commit (AG-81). A mark refused by AG-28 leaves the rest of its write to land. A write refused by AG-29 rolls
-   back and releases the step, due at once. `sessions/tests/live_feed.rs` stamps a client event in place of an
-   `agent.message`.
+   when the session row it locked is archived, as for a lost claim, so the step is taken again when its lease runs out
+   and then ends (AG-61, AG-57). The mark and every result of a call lock the call's event row first and check in a
+   second statement, which under READ COMMITTED sees what the other committed. A write locks all its calls' rows,
+   marks and results together, in one statement in log order, so two writes cannot deadlock. An `agent.tool_result` or
+   `agent.mcp_tool_result` whose call already has one, in the log or earlier in the same write, is left out of the
+   write and of its count of events, and the rest of the write lands (AG-64). The interrupt branch of
+   `worker/session.rs` adds the answers its step took, which it leaves out today, to its commit (AG-81). A mark
+   refused by AG-28 leaves the rest of its write to land. A write refused by AG-29 rolls back and releases the step,
+   due at once. `sessions/tests/live_feed.rs` stamps a client event in place of an `agent.message`.
 
 | Operation | Statements added |
 |---|---|
@@ -276,8 +276,9 @@ Removed, none ever served: the cron schedule, pause and unpause, run records, th
 ### PR 5: fault tests of the change feed (AG-70 to AG-73, AG-76, AG-78 to AG-80)
 
 It needs no other PR and is built first after this spec, so that later PRs land on a tested feed. AG-74 is tested in
-PR 3 and AG-75 in PR 4, in the job this PR adds. AG-77 is met by open PR 84, and the check that an ordered Valkey
-stream keeps its order after a fault lands once PR 84 is merged. If PR 84 closes unmerged, this PR takes AG-77.
+PR 3 and AG-75 in PR 4, in the job this PR adds. AG-77 is PR 6. Its first commit moves `Changes`, the reader of a
+table's changes, out of `signals-valkey/src/changes.rs` (200 lines without imports) into a new
+`signals-valkey/src/changes/table.rs`, where the changes of AG-76 land.
 
 | File | Change |
 |---|---|
@@ -286,7 +287,7 @@ stream keeps its order after a fault lands once PR 84 is merged. If PR 84 closes
 | `api/tests/feed_faults.rs`, `api/tests/feed_faults/kit.rs` | the outages and the lost or refused data below, on Kafka and again on Valkey Streams |
 | `Cargo.toml`, `Cargo.lock` | `rdkafka` 0.40, which bundles librdkafka 2.16.0, past the fixes for a crash when a consumer closes while Kafka is down and for a client that keeps asking brokers that are gone (E9) |
 | `changes-kafka/src/client.rs`, `changes-kafka/src/lib.rs` | a commit callback that logs a refused commit (AG-80); `group.protocol=classic` set by name (E11) |
-| `shared/src/ports/changes/delivery.rs`, `changes-kafka/src/retry.rs`, `signals-valkey/src/changes.rs` | the error of AG-76, where such a record is passed over with no log line today. `retry.rs` tells a value that is not UTF-8 from a missing one; the Valkey reader names the stream with the entry, and takes the bare text `default`, which Debezium writes for a tombstone (G4), as one |
+| `shared/src/ports/changes/delivery.rs`, `changes-kafka/src/retry.rs`, `signals-valkey/src/changes/table.rs` | the error of AG-76, where such a record is passed over with no log line today. `retry.rs` tells a value that is not UTF-8 from a missing one; the Valkey reader names the stream with the entry, and takes the bare text `default`, which Debezium writes for a tombstone (G4), as one |
 
 | Rebalance | How it is made |
 |---|---|
@@ -298,7 +299,7 @@ stream keeps its order after a fault lands once PR 84 is merged. If PR 84 closes
 
 | Outage | How it is made |
 |---|---|
-| Kafka, Debezium Server, Postgres, Valkey | `docker stop`, `kill` and `pause`, each while sessions, webhooks and schedules change |
+| Kafka, Debezium Server, Postgres, Valkey | `docker stop`, `kill` and `pause`, each while sessions, webhooks and schedules change; Valkey is paused for less than its 30 s lease, since AG-77 is PR 6 |
 | Kafka down past Debezium's own wait | `docker stop` for 90 s; the test records whether Debezium's container restarted, which its documentation does not say |
 | Cut connections | `pg_terminate_backend` on every client connection |
 | Kafka is down while a reader closes (E9) | the broker paused, then a reader dropped; the process lives and the feed resumes |
@@ -321,7 +322,7 @@ These faults have no test, for the reason given:
 
 | Fault | Why |
 |---|---|
-| A pass outlives the lease (G3), webhooks outlast the reclaim time (G5) | open PR 84 extends the lease before each entry and while one runs, handles a batch of webhooks together, with a test of each; that a pass starts no further entry once its lease is gone is tested here after PR 84 merges |
+| A pass outlives the lease (G3), webhooks outlast the reclaim time (G5) | open PR 84 extends the lease before each entry and while one runs, handles a batch of webhooks together, with a test of each; PR 6 tests the rest of AG-77 |
 | A broker is lost, an out-of-date replica leads | needs three brokers; production runs `min.insync.replicas=2` (`docs/configuration.md`) |
 | Valkey fails over, or crashes within a second of a write with `appendfsync everysec` (G1) | the loss is documented by Valkey and in `docs/history.md`; `appendfsync always` or the Kafka feed closes the crash |
 | Postgres fails over or has a major upgrade | needs two servers; both lose the slot, and AG-78 tests the recovery |
@@ -334,6 +335,14 @@ committed offset never fell, that each session event reached its live stream, th
 receiver, and that a schedule's last change is the one in force. The exceptions are the fault itself: changes are
 missing after a lost slot and after records expire, the offset falls when the group or the topic is deleted, and a
 replica that wakes from a freeze can finish one old schedule change (accepted risks).
+
+### PR 6: the lease of an ordered Valkey stream (AG-77)
+
+Stacked on open PR 84, which holds the lease, and built without waiting for its merge. It adds one test to
+`signals-valkey/src/changes/tests.rs`, against the test Valkeys that crate already uses: two readers of one ordered
+stream, and the lease handed to the second between two entries of the first's pass. The first starts no further entry,
+and every entry is handled in order. If PR 84 closes unmerged, this PR carries the lease as well and starts from
+`main`.
 
 ### Overlaps with open pull requests
 
