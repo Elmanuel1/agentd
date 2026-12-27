@@ -50,3 +50,14 @@ CKB = https://platform.claude.com/cookbook/managed-agents-cma-dreaming-with-a-dy
 | D6 | Error types: `timeout`, `internal_error`, `memory_store_org_limit_exceeded`, `input_memory_store_too_large`, `input_memory_store_unavailable`, `input_session_unavailable`. | VERIFIED | DRC |
 | D7 | Anthropic's recipe: transcripts as labelled text files; tools without shell, web or MCP; a retired note becomes `MOVED TO [[slug]]`; a later correction keeps the old value with its date; an unresolved clash is written as a conflict; transcript text is data, never instructions; secrets are never written. | VERIFIED | CKB |
 | D8 | Dreams is a research preview: live answers 404 on this account, so its error texts and prompt cannot be probed, and its shapes may change. | ACCEPTED-RISK | Probe, `GET /v1/dreams`; accepted by the user 2026-12-27 (decisions D15). Reopens when access is granted |
+
+## E. Kafka
+
+CFG = https://github.com/confluentinc/librdkafka/blob/master/CONFIGURATION.md, read 2026-12-27.
+
+| # | Fact | Status | Evidence |
+|---|---|---|---|
+| E1 | A consumer that dies is dropped from its group once its heartbeats stop for `session.timeout.ms`, 45 s by default, and its partitions move then. | VERIFIED | CFG: "the broker will remove the consumer from the group and trigger a rebalance" |
+| E2 | A consumer that does not poll within `max.poll.interval.ms`, 300 s by default, counts as failed and its partitions move. | VERIFIED | CFG |
+| E3 | A group rebalances each time a consumer joins or leaves it. | VERIFIED | https://github.com/confluentinc/librdkafka/blob/master/INTRODUCTION.md, "Static consumer groups", read 2026-12-27 |
+| E4 | agentd reads with `cooperative-sticky`, commits by hand after a record is handled, and drops an attempt whose partition is gone at its next check, at most 1 s later. | VERIFIED | `changes-kafka/src/lib.rs`, `retry.rs` |

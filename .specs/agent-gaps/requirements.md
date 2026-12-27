@@ -21,7 +21,7 @@
 - **Pass:** one claimed run of the dream runner on one dream.
 - **Claim:** the `due_at` value a pass last wrote, its lease renewals included; the pass holds the dream while the row still has it.
 
-**Build order:** this spec, then the sandbox image, then memory, grader and MCP, then Dreams.
+**Build order:** this spec, then the sandbox image, then memory, grader and MCP, then Dreams. The fault tests of the change feed need none of these and come right after this spec.
 
 Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](dependencies.md). The decision record for
 Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
@@ -58,8 +58,9 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 | AG-22 | If a server refuses a sent call with a 404 for its ended session and the reconnect is put off or fails in agentd itself, then the loop shall remove the started mark before the step ends. |
 | AG-25 | If opening a call's server fails or is put off, then the loop shall set no started mark on that call. |
 | AG-26 | When a call's server is not open, the loop shall commit the previous call's result before it opens the server. |
-| AG-27 | When a `user.interrupt` or a denying `user.tool_confirmation` answers an MCP call that carries a started mark, the loop shall answer that call with `is_error` true and the text `This call was stopped after it was sent, so it may have run. Check its effect before calling it again.` |
-| AG-28 | If a call already has a result, or its session is archived, when the loop commits its started mark, then the loop shall not send the call. |
+| AG-27 | When a `user.interrupt` or a denying `user.tool_confirmation` answers an unanswered MCP call that carries a started mark, the loop shall answer that call with `is_error` true and the text `This call was stopped after it was sent, so it may have run. Check its effect before calling it again.` |
+| AG-28 | If a call already has a result, or its session is archived, when the loop commits its started mark, then the loop shall set no mark, shall not send the call, and shall still commit the previous call's result. |
+| AG-64 | If a denied call already has a result, then the loop shall add no second result to it. |
 | AG-29 | If a call's started mark was set after a step that answers it for the client read the call, then the loop shall commit nothing of that step and run it again at once. |
 | AG-62 | If refreshing a server's tool list fails after the server answered a call, then the loop shall still commit that call's result. |
 | AG-23 | If the loop's claim is gone when it commits the started mark, then the loop shall not send the call. |
@@ -107,6 +108,17 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 | AG-48 | When a dream ends, canceled included, the dream runner shall find its session by the id fixed at create, interrupt it if it still runs, archive the session, its agent and its environment, and delete its transcript files, trying again until all are done. |
 | AG-49 | If a dream was canceled while a pass ran, then the dream runner shall keep it `canceled`. |
 
+## Faults (D25 to D27)
+
+| ID | Requirement |
+|---|---|
+| AG-70 | If a Kafka partition moves between replicas while its records are handled, then the change feed shall have every record handled to success at least once. |
+| AG-71 | While a topic is read by an ordered handler, the change feed shall start no record before the one ahead of it has succeeded, rebalances included. |
+| AG-72 | If a partition leaves a replica and returns to it while an attempt runs, then the change feed shall not move the group's committed offset back. |
+| AG-73 | If the broker, Debezium Server, Postgres or Valkey stops, crashes or hangs, then once it is back the change feed shall handle every change committed meanwhile, with no restart of agentd. |
+| AG-74 | If a loop replica is killed during a step, then another replica shall finish the turn, and an MCP server shall see each call at most once. |
+| AG-75 | If the replica that runs a dream's pass is killed, then another replica shall finish the dream with one output store and one session. |
+
 ## Industry practice
 
 | Pattern | Source | Here |
@@ -132,7 +144,7 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 | A crash between the started mark and the send reports a call that never ran as one that may have | one call per crash; the model checks and calls again | the MCP specification gains idempotency keys |
 | A crash between creating a dream's agent, environment or file and saving its id leaves it behind | one of each per crash; none runs anything, and files expire after 7 days | rows left behind are seen in use |
 | A crash after creating a dream's session, while a cancel's clean-up finishes, leaves the session behind | one per crash; it holds no message, so nothing runs | sessions left behind are seen in use |
-| A thread's step that is ending when its session is archived can still add its last events | that step's events; the status stays `terminated` and no MCP call is sent after the archive | a client is seen to depend on `session.status_terminated` being last |
+| A thread's step that is ending when its session is archived can still add its last events | that step's events; the status stays `terminated` and no call is marked after the archive; one already marked may still be sent | a client is seen to depend on `session.status_terminated` being last |
 | With no worker polling the runtime queue, a dream stays `running` until its 6 hours pass | one dream; cancel ends it at once | live documents a queue limit |
 | agentd's Dreams error texts and prompt may differ from live's (D8) | Dreams only | access to live's Dreams is granted |
 
@@ -168,16 +180,19 @@ told.
    `tests/fired_creates.rs` build it; `attach.rs` turns it into the stored type. `turn/history/tests.rs` uses the text
    form. This lands before commit 4, so `turn/history.rs` (202 lines) shrinks before the mark passes through it.
    `grade.rs` checks the grade.
-4. **MCP (AG-20 to AG-29, AG-62).** `mcp/servers.rs` (200 lines without imports) gives its open step a name of its own
-   by moving it to a new file, so `worker/mcp.rs` opens the server, marks, then sends. The mark reaches the step
-   through `history/builder.rs` and `history/unanswered.rs`. `StepWrite` (`sessions/steps.rs`) gains the notes to set
-   or remove on stored events, applied in `loop_steps/land.rs` beside the `processed_at` stamp; `worker/write.rs`,
-   `worker/keep.rs` and `tests/pg_steps.rs` build it. `sessions/live_feed.rs` skips an update to an event no client
-   sent: the processed stamp changes only client events and a mark only `agent.mcp_tool_use`. `worker/take/cut.rs` and
-   `worker/take.rs` pick the text of an interrupt and of a deny by the mark. The mark and an answer given for the
+4. **MCP (AG-20 to AG-29, AG-57, AG-61, AG-62, AG-64).** `mcp/servers.rs` (200 lines without imports) gives its open
+   step a name of its own by moving it to a new file, so `worker/mcp.rs` opens the server, marks, then sends. The mark
+   reaches the step through `history/builder.rs` and `history/unanswered.rs`. `StepWrite` (`sessions/steps.rs`) gains
+   the notes to set or remove on stored events, applied in `loop_steps/land.rs` beside the `processed_at` stamp;
+   `worker/write.rs`, `worker/keep.rs` and `tests/pg_steps.rs` build it. `sessions/live_feed.rs` skips an update to an
+   event no client sent: the processed stamp changes only client events and a mark only `agent.mcp_tool_use`.
+   `worker/take/cut.rs` and `worker/take.rs` pick the text of an interrupt and of a deny by the mark. `worker/step.rs`
+   ends a step of an archived session before it reads the log's work (AG-57), and `loop_steps/land.rs` refuses a write
+   when the session row it locked is archived, as for a lost claim (AG-61). The mark and an answer given for the
    client (an interrupt, a deny) each lock the call's event row first and check in a second statement, which under
-   READ COMMITTED sees what the other committed. A write refused by AG-28 or AG-29 while the claim holds releases the
-   step, due at once. `sessions/tests/live_feed.rs` stamps a client event in place of an `agent.message`.
+   READ COMMITTED sees what the other committed. A mark refused by AG-28 leaves the rest of its write to land. A write
+   refused by AG-29 rolls back and releases the step, due at once. `sessions/tests/live_feed.rs` stamps a client event
+   in place of an `agent.message`.
 
 | Operation | Statements added |
 |---|---|
@@ -193,13 +208,16 @@ asserts the server saw one call; two calls where the second's server fails to op
 first's result and leaves no mark; a kill while the second's server opens, which keeps the first's result; a refused
 call put off and then sent once; a lost claim that sends nothing; an interrupt while a call is out, and one between
 two calls, which sends no second call; an interrupt that races a mark, in both orders, with the later one waiting on
-the earlier's open transaction; an `allow` then a `deny` of one call; a refused call whose reconnect fails in agentd,
-which leaves no mark; a mark refused on an archived session; a tool list refresh that fails after an answer; a mark
-set on an event already streamed, which the stream and list neither show nor repeat.
+the earlier's open transaction; an `allow` then a `deny` of one call, with the call before it finished, and with the
+denied call finished; a step of an archived session with a message or an allowed call queued; a session archived
+between a step's read and its commit, which stays `terminated`; a refused call whose reconnect fails in agentd, which
+leaves no mark; a mark refused on an archived session; a replica killed with `SIGKILL` while an MCP call is out, which
+another replica finishes (AG-74); a tool list refresh that fails after an answer; a mark set on an event already
+streamed, which the stream and list neither show nor repeat.
 
 Removed: the `id` on a session's memory store resource (live has none, A1), and rubric files read at grading time.
 
-### PR 4: Dreams (AG-30 to AG-61, AG-63)
+### PR 4: Dreams (AG-30 to AG-56, AG-58 to AG-60, AG-63)
 
 - **Migration.** Drop `dream_runs`. On `dreams`, drop `name`, add `due_at timestamptz` (null once nothing is left to
   do) and `archived_at timestamptz`, an index on `due_at` where it is not null, and a unique index on the workspace
@@ -213,8 +231,6 @@ Removed: the `id` on a session's memory store resource (live has none, A1), and 
 - **Store adapter and tests.** `store-postgres/src/entities/dreams.rs` and `schema.rs` follow the tables;
   `tests/pg_organizations.rs` inserts the new shape. `deployments/routes.rs` and `shared/ports/scheduler.rs` stop
   naming dreams as a fire kind.
-- **Loop.** `worker/step.rs` ends a step of an archived session before it reads the log's work (AG-57), and
-  `loop_steps/land.rs` refuses a write when the session row it locked is archived, as for a lost claim (AG-61).
 - **Assembly.** `state.rs` builds the module; the runner starts beside the loop workers.
 
 | Operation | Statements |
@@ -232,16 +248,44 @@ running dream. A pass's renewals and writes run one after the other, since each 
 
 Tests: conformance with `ant beta:dreams`; two runners and one dream; a kill at each point of the start, asserting one
 store, one session and every note; cancel in each status and during a pass, asserting no session is left at work and
-the dream stays `canceled`; a step of an archived session with a message queued; two passes copying one store; a
-client's interrupt; an archived input under each `output_behavior`; a pass running as its creator; archive in each
-status; a stalled runner whose claim was taken, asserting the next pass's store, session and files survive and the
-first's spare agent does not; a session archived between a step's read and its commit, which stays `terminated`; 409
-on one store until clean-up is done; each failure of AG-46, AG-47 and AG-53 to AG-55; nothing left after clean-up; the
-prompt's rules with the caller's `instructions` after them; the transcript's rendering; a scripted model run from
-create to `completed`.
+the dream stays `canceled`;  two passes copying one store; a client's interrupt; an archived input under each
+`output_behavior`; a pass running as its creator; archive in each status; a stalled runner whose claim was taken,
+asserting the next pass's store, session and files survive and the first's spare agent does not; 409 on one store
+until clean-up is done; a runner killed with `SIGKILL` during its pass (AG-75); each failure of AG-46, AG-47 and AG-53
+to AG-55; nothing left after clean-up; the prompt's rules with the caller's `instructions` after them; the
+transcript's rendering; a scripted model run from create to `completed`.
 
 Removed, none ever served: the cron schedule, pause and unpause, run records, the proposer, the review gate, and
 `content_at_path` in the memory crate, whose only caller is the gate. `tests/pg_fires.rs` loses its dream case.
+
+### PR 5: fault tests of the change feed (AG-70 to AG-73)
+
+It needs no other PR and is built first after this spec, so that later PRs land on a tested feed. AG-74 is tested in
+PR 3 and AG-75 in PR 4, in the job this PR adds.
+
+| File | Change |
+|---|---|
+| `.github/workflows/ci.yml` | a `faults` job with its own Postgres, Valkey, Kafka and Debezium Server; the test job drops `AGENTD_FAULT_TESTS` and `AGENTD_POSTGRES_CONTAINER`, which no test reads |
+| `changes-kafka/tests/rebalance.rs` | the rebalances below, on topics of three partitions and of one |
+| `api/tests/feed_faults.rs`, `api/tests/feed_faults/kit.rs` | the outages below, on Kafka and again on Valkey Streams |
+
+| Rebalance | How it is made |
+|---|---|
+| A replica joins, then leaves, under steady writes | a second and third consumer start and close |
+| A replica dies without leaving | its process gets `SIGKILL`; the partitions move after a shortened session timeout (E1) |
+| A replica hangs and comes back | `SIGSTOP` past the session timeout, then `SIGCONT`, while the next owner commits (AG-72) |
+| A partition leaves and returns during one attempt | a second consumer joins and leaves while a handler is held open (AG-72) |
+| Replicas are replaced one by one | three consumers restart in turn, as a rolling deploy does |
+
+| Outage | How it is made |
+|---|---|
+| Kafka, Debezium Server, Postgres, Valkey | `docker stop`, `kill` and `pause`, each while sessions, webhooks and schedules change |
+| Kafka down past Debezium's own retries | `docker stop` for 90 s |
+| Cut connections | `pg_terminate_backend` on every client connection |
+
+After each fault the tests check that no change is missing, that an ordered topic was handled in order, that the
+committed offset never fell, that each session event reached its live stream, that each webhook delivery reached its
+receiver, and that a schedule's last change is the one in force.
 
 ### Overlaps with open pull requests
 
@@ -252,9 +296,9 @@ Whichever merges second merges `main` in. PR 84 adds migrations, so PR 4 numbers
 
 ### Docs to reconcile after the code merges
 
-`docs/configuration.md` (a step run again after a crash; the dreams module), `docs/architecture.md` (Dreams),
-`docs/history.md` (`dream_runs`), `README.md` (the Dreams row), and in `.specs/runtime-parity/requirements.md` the
-three lines that say the loop reads rubric files.
+`docs/development.md` (`AGENTD_FAULT_TESTS`), `docs/configuration.md` (a step run again after a crash; the dreams
+module), `docs/architecture.md` (Dreams), `docs/history.md` (`dream_runs`), `README.md` (the Dreams row), and in
+`.specs/runtime-parity/requirements.md` the three lines that say the loop reads rubric files.
 
 ## Out of scope
 

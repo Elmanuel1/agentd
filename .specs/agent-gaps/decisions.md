@@ -38,6 +38,14 @@ Each row names who decided and when. "Claude" rows are open to the user's veto.
 | D13 | The mark is a private note on the call's own event row, beside the notes the loop already keeps there. No table, column or event is added. | Claude, 2026-12-27: runtime-parity D3 allows no event live does not have |
 | D14 | A server's tool annotations never decide a retry. | MCP specification: annotations are untrusted (dependencies C2) |
 
+## Fault tests
+
+| # | Decision | Source |
+|---|---|---|
+| D25 | CI breaks the real services while agentd works: Kafka rebalances, and killed, stopped and hung brokers, databases and replicas. | User, 2026-12-27 ("Fault testing. Trigger rebalances on Kafka etc.") |
+| D26 | Faults are injected with `docker` commands, signals and `pg_terminate_backend`, in a CI job of its own. | Claude, 2026-12-27: no new dependency, and a broken service cannot fail an unrelated test |
+| D27 | A fault that shows a bug is fixed in the PR whose test shows it. | Claude, 2026-12-27: a known failure does not land on `main` |
+
 ## Dreams
 
 | # | Decision | Source |
