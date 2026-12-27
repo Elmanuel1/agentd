@@ -195,8 +195,8 @@ told.
    event no client sent: the processed stamp changes only client events and a mark only `agent.mcp_tool_use`.
    `worker/take/cut.rs` and `worker/take.rs` pick the text of an interrupt and of a deny by the mark. `worker/step.rs`
    ends a step of an archived session before it reads the log's work (AG-57), and `loop_steps/land.rs` refuses a write
-   when the session row it locked is archived, as for a lost claim (AG-61). The mark and every result of an MCP call
-   lock the call's event row first and check in a second statement, which under READ COMMITTED sees what the other
+   when the session row it locked is archived, as for a lost claim (AG-61). The mark and every result of a call lock
+   the call's event row first and check in a second statement, which under READ COMMITTED sees what the other
    committed. A write locks all its calls' rows, marks and results together, in one statement in log order, so two
    writes cannot deadlock. A result whose call already has one, in the log or earlier in the same write, is left out,
    and the rest of the write lands (AG-64). The interrupt branch of `worker/session.rs` adds the answers its step
@@ -336,9 +336,10 @@ replica that wakes from a freeze can finish one old schedule change (accepted ri
 ### Overlaps with open pull requests
 
 PR 84 and PR 116 change `worker/mcp.rs` and `worker/step.rs`. PR 116 also changes `worker/rubrics.rs` and
-`dreams/fire.rs`, which this plan deletes, `store-postgres/src/entities/dreams.rs`, and `worker/write.rs`, `keep.rs`
-and `request.rs`. PR 86 changes `mcp/client.rs`. PR 88 changes which models an agent may name, which AG-31 follows.
-Whichever merges second merges `main` in. PR 84 adds migrations, so PR 4 numbers its own at merge time.
+`dreams/fire.rs`, which this plan deletes, `store-postgres/src/entities/dreams.rs`, and `worker/session.rs`,
+`write.rs`, `keep.rs` and `request.rs`. PR 86 changes `mcp/client.rs`. PR 88 changes which models an agent may name,
+which AG-31 follows. Whichever merges second merges `main` in. PR 84 adds migrations, so PR 4 numbers its own at merge
+time.
 
 ### Docs to reconcile after the code merges
 
