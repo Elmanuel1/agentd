@@ -60,7 +60,8 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 | AG-26 | When a call's server is not open, the loop shall commit the previous call's result before it opens the server. |
 | AG-27 | When a `user.interrupt` or a denying `user.tool_confirmation` answers an unanswered MCP call that carries a started mark, the loop shall answer that call with `is_error` true and the text `This call was stopped after it was sent, so it may have run. Check its effect before calling it again.` |
 | AG-28 | If a call already has a result, or its session is archived, when the loop commits its started mark, then the loop shall set no mark, shall not send the call, and shall still commit the previous call's result, subject to AG-64. |
-| AG-64 | If a call already has a result when the loop commits one for it, whether from the server, an interrupt or a deny, then the loop shall add no second result to it. |
+| AG-64 | When the loop commits results of calls, the loop shall leave each call with one result: the one already committed, else the first in the commit. |
+| AG-81 | When the loop takes an interrupt together with denials or tool results, the loop shall commit the denials' answers and the tool results with the interrupt's own answers, and shall send none of the denied calls. |
 | AG-29 | If a call's started mark was set after a step that answers it for the client read the call, then the loop shall commit nothing of that step and run it again at once. |
 | AG-62 | If refreshing a server's tool list fails after the server answered a call, then the loop shall still commit that call's result. |
 | AG-23 | If the loop's claim is gone when it commits the started mark, then the loop shall not send the call. |
@@ -149,7 +150,7 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 | A crash between the started mark and the send reports a call that never ran as one that may have | one call per crash; the model checks and calls again | the MCP specification gains idempotency keys |
 | A crash between creating a dream's agent, environment or file and saving its id leaves it behind | one of each per crash; none runs anything, and files expire after 7 days | rows left behind are seen in use |
 | A crash after creating a dream's session, while a cancel's clean-up finishes, leaves the session behind | one per crash; it holds no message, so nothing runs | sessions left behind are seen in use |
-| A thread's step that is ending when its session is archived can still add its last events | that step's events; the status stays `terminated` and no call is marked after the archive; one already marked may still be sent | a client is seen to depend on `session.status_terminated` being last |
+| A thread's step that is ending when its session is archived can still add its last events | that step's events; the status stays `terminated` and a call marked before the archive, or whose mark commits together with it, may still be sent | a client is seen to depend on `session.status_terminated` being last |
 | With no worker polling the runtime queue, a dream stays `running` until its 6 hours pass | one dream; cancel ends it at once | live documents a queue limit |
 | agentd's Dreams error texts and prompt may differ from live's (D8) | Dreams only | access to live's Dreams is granted |
 | A replica frozen for longer than its lease or session timeout, in the middle of a schedule change, finishes that change when it wakes, over a newer one | one change per frozen replica; the deployment's next change corrects it | it is seen in use. The fix is a column on `schedules` that holds the last applied change's number |
@@ -186,27 +187,29 @@ told.
    `tests/fired_creates.rs` build it; `attach.rs` turns it into the stored type. `turn/history/tests.rs` uses the text
    form. This lands before commit 4, so `turn/history.rs` (202 lines) shrinks before the mark passes through it.
    `grade.rs` checks the grade.
-4. **MCP (AG-20 to AG-29, AG-57, AG-61, AG-62, AG-64).** `mcp/servers.rs` (200 lines without imports) gives its open
-   step a name of its own by moving it to a new file, so `worker/mcp.rs` opens the server, marks, then sends. The mark
-   reaches the step through `history/builder.rs` and `history/unanswered.rs`. `StepWrite` (`sessions/steps.rs`) gains
-   the notes to set or remove on stored events, applied in `loop_steps/land.rs` beside the `processed_at` stamp;
+4. **MCP (AG-20 to AG-29, AG-57, AG-61, AG-62, AG-64, AG-81).** `mcp/servers.rs` (200 lines without imports) gives its
+   open step a name of its own by moving it to a new file, so `worker/mcp.rs` opens the server, marks, then sends. The
+   mark reaches the step through `history/builder.rs` and `history/unanswered.rs`. `StepWrite` (`sessions/steps.rs`)
+   gains the notes to set or remove on stored events, applied in `loop_steps/land.rs` beside the `processed_at` stamp;
    `worker/write.rs`, `worker/keep.rs` and `tests/pg_steps.rs` build it. `sessions/live_feed.rs` skips an update to an
    event no client sent: the processed stamp changes only client events and a mark only `agent.mcp_tool_use`.
    `worker/take/cut.rs` and `worker/take.rs` pick the text of an interrupt and of a deny by the mark. `worker/step.rs`
    ends a step of an archived session before it reads the log's work (AG-57), and `loop_steps/land.rs` refuses a write
    when the session row it locked is archived, as for a lost claim (AG-61). The mark and every result of an MCP call
-   (from the server, an interrupt or a deny) each lock the call's event row first and check in a second statement,
-   which under READ COMMITTED sees what the other committed. A result whose call already has one is left out, and the
-   rest of its write lands (AG-64). A mark refused by AG-28 leaves the rest of its write to land. A write refused by
-   AG-29 rolls back and releases the step, due at once. `sessions/tests/live_feed.rs` stamps a client event in place
-   of an `agent.message`.
+   lock the call's event row first and check in a second statement, which under READ COMMITTED sees what the other
+   committed. A write locks all its calls' rows, marks and results together, in one statement in log order, so two
+   writes cannot deadlock. A result whose call already has one, in the log or earlier in the same write, is left out,
+   and the rest of the write lands (AG-64). The interrupt branch of `worker/session.rs` adds the answers its step
+   took, which it leaves out today, to its commit (AG-81). A mark refused by AG-28 leaves the rest of its write to
+   land. A write refused by AG-29 rolls back and releases the step, due at once. `sessions/tests/live_feed.rs` stamps
+   a client event in place of an `agent.message`.
 
 | Operation | Statements added |
 |---|---|
 | Session create with stores | one `SELECT` of the named stores |
 | Outcome with a rubric file | one file row read and one content read, in place of the same reads on every step |
-| MCP step with n calls | at most one commit per call more than today; each mark is one `SELECT ... FOR UPDATE` of the call's row by primary key, then one `UPDATE` that checks the call has no result and the session is not archived |
-| Commit of an MCP result, from the server, an interrupt or a deny | one `SELECT ... FOR UPDATE` of the answered calls' rows, then one `SELECT` of the results they have, before the results are inserted |
+| MCP step with n calls | at most one commit per call more than today; each write is one `SELECT ... FOR UPDATE` of its calls' rows, ordered by `seq`, then for a mark one `UPDATE` that checks the call has no result and the session is not archived |
+| Commit of results | the same `SELECT ... FOR UPDATE`, then one `SELECT` of the results those calls have, before the results are inserted |
 
 Tests: conformance cases for AG-1 to AG-3, AG-7, AG-10, AG-11 and AG-14 with `ant`; the slug rules as a table test;
 the prompt text for a `read_only` and a `read_write` store, on the primary and the grader's thread; grades that
@@ -215,10 +218,12 @@ asserts the server saw one call; two calls where the second's server fails to op
 first's result and leaves no mark; a kill while the second's server opens, which keeps the first's result; a refused
 call put off and then sent once; a lost claim that sends nothing; an interrupt while a call is out, after which the
 call has one result, and one between two calls, which sends no second call; an interrupt that races a mark, in both
-orders, with the later one waiting on the earlier's open transaction; an `allow` then a `deny` of one call, with the
-call before it finished, and with the denied call finished; a step of an archived session with a message or an allowed
-call queued; a session archived between a step's read and its commit, which stays `terminated`; a refused call whose
-reconnect fails in agentd, which leaves no mark; a mark refused on an archived session; a replica killed with
+orders, with the later one waiting on the earlier's open transaction; a deny and an interrupt in one request, with the
+denied call out and with it waiting, and a tool result and an interrupt in one request, each leaving one result per
+call and sending no waiting call; two denies of one call in one request; an `allow` then a `deny` of one call, with
+the call before it finished, and with the denied call finished; a step of an archived session with a message or an
+allowed call queued; a session archived between a step's read and its commit, which stays `terminated`; a refused call
+whose reconnect fails in agentd, which leaves no mark; a mark refused on an archived session; a replica killed with
 `SIGKILL` while an MCP call is out, which another replica finishes (AG-74); a tool list refresh that fails after an
 answer; a mark set on an event already streamed, which the stream and list neither show nor repeat.
 
@@ -278,7 +283,7 @@ PR 3 and AG-75 in PR 4, in the job this PR adds.
 | `Cargo.toml`, `Cargo.lock` | `rdkafka` 0.40, which bundles librdkafka 2.16.0, past the fixes for a crash when a consumer closes while Kafka is down and for a client that keeps asking brokers that are gone (E9) |
 | `changes-kafka/src/client.rs`, `changes-kafka/src/lib.rs` | a commit callback that logs a refused commit (AG-80); `group.protocol=classic` set by name (E11) |
 | `shared/src/ports/changes/delivery.rs`, `changes-kafka/src/retry.rs`, `signals-valkey/src/changes.rs` | the error of AG-76, where such a record is passed over with no log line today. `retry.rs` tells a value that is not UTF-8 from a missing one; the Valkey reader names the stream with the entry, and takes the bare text `default`, which Debezium writes for a tombstone (G4), as one |
-| `signals-valkey/src/changes.rs` | while a pass runs the lease is extended in one atomic step, only if it is still this replica's, and never taken again within the pass (AG-77) |
+| `signals-valkey/src/changes.rs` | the lease is extended before each entry and while one runs, in one atomic step, only if it is still this replica's, and is never taken again within the pass (AG-77) |
 
 | Rebalance | How it is made |
 |---|---|
