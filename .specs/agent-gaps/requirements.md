@@ -97,7 +97,7 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 | AG-42 | When a dream starts, the dream runner shall render each input session as one text file, with thinking, usage and status events left out, and mount the files in the dream's session. |
 | AG-43 | The dream runner shall save the ids of the dream's agent, environment and files on its row, and then create the dream's session under an id fixed when the dream was created, with no first message, the output store attached `read_write` and the agent and environment of decisions D19. |
 | AG-63 | When the dream's session exists, the dream runner shall set the dream to `running` with its `session_id`. |
-| AG-52 | While a dream is `running` and its session holds no message, the dream runner shall send the session its first message, so that no session works for a dream the row does not call `running`. |
+| AG-52 | While a dream is `running` and its session holds no message, the dream runner shall send the session its first message under an event id fixed when the dream was created, counting an id already in the session as sent, so that the session gets it once and no session works for a dream the row does not call `running`. |
 | AG-44 | The dream's agent shall be told the rules of dependencies D7, with the caller's `instructions` after them. |
 | AG-45 | When the dream's session is idle and its last `session.status_idle` has the stop reason `end_turn` and no `user.interrupt` was sent to it, the dream runner shall set the dream to `completed` with its outputs and the session's usage. |
 | AG-46 | If the session is gone, terminated, interrupted, or idle with any other stop reason, then the dream runner shall set the dream to `failed` with `internal_error`. |
@@ -148,6 +148,7 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 | Risk | Bound | Reopens when |
 |---|---|---|
 | A crash between the started mark and the send reports a call that never ran as one that may have | one call per crash; the model checks and calls again | the MCP specification gains idempotency keys |
+| An interrupt or a deny that commits between a call's started mark and its send does not stop the call | that one call; the model is told that it may have run (AG-27). Closing it means holding a database lock while the server answers | the MCP specification gains a way to cancel a call before it starts |
 | A crash between creating a dream's agent, environment or file and saving its id leaves it behind | one of each per crash; none runs anything, and files expire after 7 days | rows left behind are seen in use |
 | A crash after creating a dream's session, while a cancel's clean-up finishes, leaves the session behind | one per crash; it holds no message, so nothing runs | sessions left behind are seen in use |
 | A thread's step that is ending when its session is archived can still add its last events | that step's events; the status stays `terminated` and a call marked before the archive, or whose mark commits together with it, may still be sent | a client is seen to depend on `session.status_terminated` being last |
@@ -243,6 +244,9 @@ Removed: the `id` on a session's memory store resource (live has none, A1), and 
   `routes` and `store`, each under 200 lines; `fire.rs` is deleted. New `runner.rs` (claim and pass), `start.rs`
   (copy, files, session), `finish.rs` (end and clean-up), `transcript.rs` (rendering) and `prompt.md`.
 - **Memory crate.** An internal store create takes the store's id and treats an existing one as made (AG-41).
+- **Sessions crate.** An internal send takes the event's id. The primary key of `session_events` holds the session and
+  the event id, so a second send of the first message is refused and counts as sent (AG-52). The dream's stored
+  document keeps the id.
 - **Store adapter and tests.** `store-postgres/src/entities/dreams.rs` and `schema.rs` follow the tables;
   `tests/pg_organizations.rs` inserts the new shape. `deployments/routes.rs` and `shared/ports/scheduler.rs` stop
   naming dreams as a fire kind.
@@ -264,11 +268,12 @@ running dream. A pass's renewals and writes run one after the other, since each 
 Tests: conformance with `ant beta:dreams`; two runners and one dream; a kill at each point of the start, asserting one
 store, one session and every note; cancel in each status and during a pass, asserting no session is left at work and
 the dream stays `canceled`; two passes copying one store; a client's interrupt; an archived input under each
-`output_behavior`; a pass running as its creator; archive in each status; a stalled runner whose claim was taken,
-asserting the next pass's store, session and files survive and the first's spare agent does not; 409 on one store
-until clean-up is done; a runner killed with `SIGKILL` during its pass (AG-75); each failure of AG-46, AG-47 and AG-53
-to AG-55; nothing left after clean-up; the prompt's rules with the caller's `instructions` after them; the
-transcript's rendering; a scripted model run from create to `completed`.
+`output_behavior`; a pass running as its creator; archive in each status; a runner stopped between its claim check and
+the first message, whose claim is taken and which then sends, asserting one first message; a stalled runner whose
+claim was taken, asserting the next pass's store, session and files survive and the first's spare agent does not; 409
+on one store until clean-up is done; a runner killed with `SIGKILL` during its pass (AG-75); each failure of AG-46,
+AG-47 and AG-53 to AG-55; nothing left after clean-up; the prompt's rules with the caller's `instructions` after them;
+the transcript's rendering; a scripted model run from create to `completed`.
 
 Removed, none ever served: the cron schedule, pause and unpause, run records, the proposer, the review gate, and
 `content_at_path` in the memory crate, whose only caller is the gate. `tests/pg_fires.rs` loses its dream case.
