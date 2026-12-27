@@ -59,8 +59,8 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 | AG-25 | If opening a call's server fails or is put off, then the loop shall set no started mark on that call. |
 | AG-26 | When a call's server is not open, the loop shall commit the previous call's result before it opens the server. |
 | AG-27 | When a `user.interrupt` or a denying `user.tool_confirmation` answers an unanswered MCP call that carries a started mark, the loop shall answer that call with `is_error` true and the text `This call was stopped after it was sent, so it may have run. Check its effect before calling it again.` |
-| AG-28 | If a call already has a result, or its session is archived, when the loop commits its started mark, then the loop shall set no mark, shall not send the call, and shall still commit the previous call's result. |
-| AG-64 | If a denied call already has a result, then the loop shall add no second result to it. |
+| AG-28 | If a call already has a result, or its session is archived, when the loop commits its started mark, then the loop shall set no mark, shall not send the call, and shall still commit the previous call's result, subject to AG-64. |
+| AG-64 | If a call already has a result when the loop commits one for it, whether from the server, an interrupt or a deny, then the loop shall add no second result to it. |
 | AG-29 | If a call's started mark was set after a step that answers it for the client read the call, then the loop shall commit nothing of that step and run it again at once. |
 | AG-62 | If refreshing a server's tool list fails after the server answered a call, then the loop shall still commit that call's result. |
 | AG-23 | If the loop's claim is gone when it commits the started mark, then the loop shall not send the call. |
@@ -108,20 +108,20 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 | AG-48 | When a dream ends, canceled included, the dream runner shall find its session by the id fixed at create, interrupt it if it still runs, archive the session, its agent and its environment, and delete its transcript files, trying again until all are done. |
 | AG-49 | If a dream was canceled while a pass ran, then the dream runner shall keep it `canceled`. |
 
-## Faults (D25 to D27)
+## Faults (D25 to D29)
 
 | ID | Requirement |
 |---|---|
 | AG-70 | If a Kafka partition moves between replicas while its records are handled, then the change feed shall have every record handled to success at least once. |
 | AG-71 | While a topic is read by an ordered handler, the change feed shall start no record before the one ahead of it has succeeded, rebalances included. |
 | AG-72 | If a partition leaves a replica and returns to it while an attempt runs, then the change feed shall not move the group's committed offset back. |
-| AG-73 | If the broker, Debezium Server, Postgres or Valkey stops, crashes or hangs, then once it is back the change feed shall handle every change committed meanwhile, with no restart of agentd. |
+| AG-73 | If the broker, Debezium Server, Postgres or Valkey stops, crashes or hangs, then once it is back the change feed shall handle every change committed meanwhile, with no restart of agentd, except the writes a crashed Valkey had acknowledged and not yet saved (G1). |
 | AG-74 | If a loop replica is killed during a step, then another replica shall finish the turn, and an MCP server shall see each call at most once. |
 | AG-75 | If the replica that runs a dream's pass is killed, then another replica shall finish the dream with one output store and one session. |
 | AG-76 | If a record of the change feed cannot be read as a change and is not a tombstone, a truncate or a heartbeat, then the change feed shall log one `ERROR` that names its topic and position, and shall go on to the next record. |
-| AG-77 | While a replica handles a pass of an ordered Valkey stream, however long the pass takes, the change feed shall give that stream's entries to no other replica. |
+| AG-77 | While a replica that is running and reaches Valkey handles a pass of an ordered stream, however long the pass takes, the change feed shall give that stream's entries to no other replica. If the replica finds its lease gone, then it shall start no further entry of that pass. |
 | AG-78 | When the replication slot is lost and the steps of `docs/history.md` ("After a lost slot") are done, the change feed shall handle every change committed after them. |
-| AG-79 | If a consumer group's offsets are gone, then the change feed shall read again from the oldest record kept, send a repeated webhook with its first `webhook-id`, and leave each schedule at its last change. |
+| AG-79 | If a consumer group or its offsets are gone, on Kafka or Valkey, then the change feed shall read again from the oldest record kept, send a repeated webhook with its first `webhook-id`, and leave each schedule at its last change. |
 | AG-80 | If Kafka refuses an offset commit, then the change feed shall log one `WARN` that names the topic, partition and offset. |
 
 ## Industry practice
@@ -152,6 +152,7 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 | A thread's step that is ending when its session is archived can still add its last events | that step's events; the status stays `terminated` and no call is marked after the archive; one already marked may still be sent | a client is seen to depend on `session.status_terminated` being last |
 | With no worker polling the runtime queue, a dream stays `running` until its 6 hours pass | one dream; cancel ends it at once | live documents a queue limit |
 | agentd's Dreams error texts and prompt may differ from live's (D8) | Dreams only | access to live's Dreams is granted |
+| A replica frozen for longer than its lease or session timeout, in the middle of a schedule change, finishes that change when it wakes, over a newer one | one change per frozen replica; the deployment's next change corrects it | it is seen in use. The fix is a column on `schedules` that holds the last applied change's number |
 
 ## Plan
 
@@ -193,32 +194,33 @@ told.
    event no client sent: the processed stamp changes only client events and a mark only `agent.mcp_tool_use`.
    `worker/take/cut.rs` and `worker/take.rs` pick the text of an interrupt and of a deny by the mark. `worker/step.rs`
    ends a step of an archived session before it reads the log's work (AG-57), and `loop_steps/land.rs` refuses a write
-   when the session row it locked is archived, as for a lost claim (AG-61). The mark and an answer given for the
-   client (an interrupt, a deny) each lock the call's event row first and check in a second statement, which under
-   READ COMMITTED sees what the other committed. A mark refused by AG-28 leaves the rest of its write to land. A write
-   refused by AG-29 rolls back and releases the step, due at once. `sessions/tests/live_feed.rs` stamps a client event
-   in place of an `agent.message`.
+   when the session row it locked is archived, as for a lost claim (AG-61). The mark and every result of an MCP call
+   (from the server, an interrupt or a deny) each lock the call's event row first and check in a second statement,
+   which under READ COMMITTED sees what the other committed. A result whose call already has one is left out, and the
+   rest of its write lands (AG-64). A mark refused by AG-28 leaves the rest of its write to land. A write refused by
+   AG-29 rolls back and releases the step, due at once. `sessions/tests/live_feed.rs` stamps a client event in place
+   of an `agent.message`.
 
 | Operation | Statements added |
 |---|---|
 | Session create with stores | one `SELECT` of the named stores |
 | Outcome with a rubric file | one file row read and one content read, in place of the same reads on every step |
 | MCP step with n calls | at most one commit per call more than today; each mark is one `SELECT ... FOR UPDATE` of the call's row by primary key, then one `UPDATE` that checks the call has no result and the session is not archived |
-| Interrupt or deny of unanswered MCP calls | one `SELECT ... FOR UPDATE` of those calls' rows, in the commit that answers them, before the results are inserted |
+| Commit of an MCP result, from the server, an interrupt or a deny | one `SELECT ... FOR UPDATE` of the answered calls' rows, then one `SELECT` of the results they have, before the results are inserted |
 
 Tests: conformance cases for AG-1 to AG-3, AG-7, AG-10, AG-11 and AG-14 with `ant`; the slug rules as a table test;
 the prompt text for a `read_only` and a `read_write` store, on the primary and the grader's thread; grades that
 contradict themselves, list nothing or name an unknown result; a Postgres test that kills a step after the mark and
 asserts the server saw one call; two calls where the second's server fails to open or is put off, which keeps the
 first's result and leaves no mark; a kill while the second's server opens, which keeps the first's result; a refused
-call put off and then sent once; a lost claim that sends nothing; an interrupt while a call is out, and one between
-two calls, which sends no second call; an interrupt that races a mark, in both orders, with the later one waiting on
-the earlier's open transaction; an `allow` then a `deny` of one call, with the call before it finished, and with the
-denied call finished; a step of an archived session with a message or an allowed call queued; a session archived
-between a step's read and its commit, which stays `terminated`; a refused call whose reconnect fails in agentd, which
-leaves no mark; a mark refused on an archived session; a replica killed with `SIGKILL` while an MCP call is out, which
-another replica finishes (AG-74); a tool list refresh that fails after an answer; a mark set on an event already
-streamed, which the stream and list neither show nor repeat.
+call put off and then sent once; a lost claim that sends nothing; an interrupt while a call is out, after which the
+call has one result, and one between two calls, which sends no second call; an interrupt that races a mark, in both
+orders, with the later one waiting on the earlier's open transaction; an `allow` then a `deny` of one call, with the
+call before it finished, and with the denied call finished; a step of an archived session with a message or an allowed
+call queued; a session archived between a step's read and its commit, which stays `terminated`; a refused call whose
+reconnect fails in agentd, which leaves no mark; a mark refused on an archived session; a replica killed with
+`SIGKILL` while an MCP call is out, which another replica finishes (AG-74); a tool list refresh that fails after an
+answer; a mark set on an event already streamed, which the stream and list neither show nor repeat.
 
 Removed: the `id` on a session's memory store resource (live has none, A1), and rubric files read at grading time.
 
@@ -253,7 +255,7 @@ running dream. A pass's renewals and writes run one after the other, since each 
 
 Tests: conformance with `ant beta:dreams`; two runners and one dream; a kill at each point of the start, asserting one
 store, one session and every note; cancel in each status and during a pass, asserting no session is left at work and
-the dream stays `canceled`;  two passes copying one store; a client's interrupt; an archived input under each
+the dream stays `canceled`; two passes copying one store; a client's interrupt; an archived input under each
 `output_behavior`; a pass running as its creator; archive in each status; a stalled runner whose claim was taken,
 asserting the next pass's store, session and files survive and the first's spare agent does not; 409 on one store
 until clean-up is done; a runner killed with `SIGKILL` during its pass (AG-75); each failure of AG-46, AG-47 and AG-53
@@ -270,41 +272,42 @@ PR 3 and AG-75 in PR 4, in the job this PR adds.
 
 | File | Change |
 |---|---|
-| `.github/workflows/ci.yml` | a `faults` job with its own Postgres, Valkey, Kafka and Debezium Server; the test job drops `AGENTD_FAULT_TESTS` and `AGENTD_POSTGRES_CONTAINER`, which no test reads |
+| `.github/workflows/ci.yml` | a `faults` job with its own Postgres, Kafka, Debezium Server and a Valkey with `appendonly yes` and `appendfsync always`, so that a killed Valkey loses nothing; Kafka checks retention each second; the test job drops `AGENTD_FAULT_TESTS` and `AGENTD_POSTGRES_CONTAINER`, which no test reads |
 | `changes-kafka/tests/rebalance.rs` | the rebalances below, on topics of three partitions and of one |
 | `api/tests/feed_faults.rs`, `api/tests/feed_faults/kit.rs` | the outages and the lost or refused data below, on Kafka and again on Valkey Streams |
-| `Cargo.toml`, `Cargo.lock` | `rdkafka` 0.40, whose librdkafka 2.16.0 fixes a crash when a consumer closes while Kafka is down, and a client that keeps asking brokers that are gone (E9) |
+| `Cargo.toml`, `Cargo.lock` | `rdkafka` 0.40, which bundles librdkafka 2.16.0, past the fixes for a crash when a consumer closes while Kafka is down and for a client that keeps asking brokers that are gone (E9) |
 | `changes-kafka/src/client.rs`, `changes-kafka/src/lib.rs` | a commit callback that logs a refused commit (AG-80); `group.protocol=classic` set by name (E11) |
-| `shared/src/ports/changes/delivery.rs` | the error of AG-76, where such a record is passed over with no log line today |
-| `signals-valkey/src/changes.rs` | the lease is renewed while a pass runs, and a pass whose lease is lost stops before its next entry (AG-77) |
+| `shared/src/ports/changes/delivery.rs`, `changes-kafka/src/retry.rs`, `signals-valkey/src/changes.rs` | the error of AG-76, where such a record is passed over with no log line today. `retry.rs` tells a value that is not UTF-8 from a missing one; the Valkey reader names the stream with the entry, and takes the bare text `default`, which Debezium writes for a tombstone (G4), as one |
+| `signals-valkey/src/changes.rs` | while a pass runs the lease is extended in one atomic step, only if it is still this replica's, and never taken again within the pass (AG-77) |
 
 | Rebalance | How it is made |
 |---|---|
 | A replica joins, then leaves, under steady writes | a second and third consumer start and close |
 | A replica dies without leaving | its process gets `SIGKILL`; the partitions move after a shortened session timeout (E1) |
-| A replica hangs and comes back | `SIGSTOP` past the session timeout, then `SIGCONT`, while the next owner commits (AG-72) |
-| A partition leaves and returns during one attempt | a second consumer joins and leaves while a handler is held open (AG-72) |
+| A replica hangs and comes back | `SIGSTOP` past the session timeout, then `SIGCONT`, while the next owner commits; the committed offset does not fall (AG-72) |
+| A partition leaves and returns during one attempt | a second consumer joins and leaves while a handler is held open on a topic of three partitions; the test first asserts that the held partition moved and came back (AG-72) |
 | Replicas are replaced one by one | three consumers restart in turn, as a rolling deploy does |
 
 | Outage | How it is made |
 |---|---|
 | Kafka, Debezium Server, Postgres, Valkey | `docker stop`, `kill` and `pause`, each while sessions, webhooks and schedules change |
-| Kafka down past Debezium's own retries | `docker stop` for 90 s |
+| Kafka down past Debezium's own wait | `docker stop` for 90 s; the test records whether Debezium's container restarted, which its documentation does not say |
 | Cut connections | `pg_terminate_backend` on every client connection |
 | Kafka is down while a reader closes (E9) | the broker paused, then a reader dropped; the process lives and the feed resumes |
 
 | Lost or refused data | How it is made |
 |---|---|
-| The slot is lost (F1, F2) | `max_slot_wal_keep_size` at 16 MB, Debezium stopped, more WAL than that written, then the steps of `docs/history.md` (AG-78) |
-| Debezium's offsets are lost, its slot is not (F3) | the row of `debezium_offsets` deleted while Debezium is stopped; no change committed meanwhile is missing |
-| The group's offsets are lost (E6) | the group deleted while agentd is stopped (AG-79) |
-| Records expire unread (E5) | the topic's `retention.ms` shortened while agentd is stopped; the feed goes on from the oldest record kept, and an open stream reads the missing events from Postgres |
-| A topic is deleted and made again | `kafka-topics.sh --delete` under a running agentd; the records written after it are handled |
-| A record is too large (E7) | a memory above the topic's `max.message.bytes`; the test shows that the feed stops, that the slot's retained WAL grows, and that raising the limit moves it on |
-| A record cannot be read | a value that is not JSON, and one with no `op` (AG-76) |
-| A commit is refused (E10) | the partition moves to a second consumer before the first one commits (AG-80) |
-| A read is refused (E12) | `receive.message.max.bytes` below one record, then raised; the reader reconnects each second and no change is missing |
-| A pass outlives the lease (G3) | a handler held open for longer than the lease on one of two replicas (AG-77) |
+| The slot is lost (F1, F2) | `max_slot_wal_keep_size` at 16 MB, Debezium stopped, more WAL than that written, a `CHECKPOINT`, a wait for `wal_status = 'lost'`, then the steps of `docs/history.md` (AG-78) |
+| Debezium's offsets are lost, its slot is not (F3) | the row of `debezium_offsets` deleted while Debezium is stopped. The documentation does not settle the result: the design needs every change committed meanwhile to arrive, and a result that differs is a bug to fix (D27) |
+| The group's place is lost (E6) | the Kafka group deleted while agentd is stopped, and `XGROUP DESTROY` on Valkey while it runs (AG-79) |
+| Records expire unread (E5) | the topic's `retention.ms` shortened while agentd is stopped; the feed goes on from the oldest record kept, and the missing events are in the session's events list |
+| A topic is deleted and made again | `kafka-topics.sh --delete` under a running agentd, and the topic made again after the 10 s in which agentd reads the topics; the records written after it are handled |
+| A record is too large (E7) | the agents' topic given a `max.message.bytes` below one agent's record; the test shows that the feed stops, that the slot's retained WAL grows, and that raising the limit moves it on |
+| A record cannot be read | on both feeds a value that is not JSON and one with no `op`, and on Kafka bytes that are not UTF-8, each logged once; a schedule change, whose outbox row is deleted, logs none (AG-76) |
+| A commit is refused (E10) | the commit callback called with an error, in a unit test: a live refusal depends on which side sees the rebalance first (AG-80) |
+| A read is refused (E12) | the consumer's `receive.message.max.bytes`, `fetch.max.bytes` and `message.max.bytes` below one record, then raised; the test asserts the read error, not a refused configuration, and that no change is missing |
+| A pass outlives the lease (G3) | a handler held open for longer than the lease on one of two replicas; a lease taken by the other replica by hand, after which the pass stops (AG-77) |
+| Webhooks outlast the reclaim time (G5) | a receiver that holds each answer for 9 s, so that a pass takes over 60 s with two replicas; each delivery arrives, and a repeat carries the same `webhook-id` |
 | Valkey is full (G2) | `maxmemory` with `noeviction`, then raised; no change is missing |
 | A large value is not in an update (F6) | an update that leaves a large `doc` unchanged on `sessions`, whose records carry whole rows |
 
@@ -313,14 +316,17 @@ These faults have no test, for the reason given:
 | Fault | Why |
 |---|---|
 | A broker is lost, an out-of-date replica leads | needs three brokers; production runs `min.insync.replicas=2` (`docs/configuration.md`) |
-| Valkey fails over, or crashes within a second of a write (G1) | the loss is documented by Valkey and in `docs/history.md`; `appendfsync always` or the Kafka feed closes it |
+| Valkey fails over, or crashes within a second of a write with `appendfsync everysec` (G1) | the loss is documented by Valkey and in `docs/history.md`; `appendfsync always` or the Kafka feed closes the crash |
 | Postgres fails over or has a major upgrade | needs two servers; both lose the slot, and AG-78 tests the recovery |
+| A table is in `table.include.list` and not in the publication | production makes the publication by hand, so no test of the code sees it; `docs/configuration.md` gives the step |
 | Consumers with another assignment strategy join the group (E13) | every replica sets the same one, and no other program reads in agentd's groups |
 | Partitions are added to a topic in use (E8) | Kafka documents that a key's records can change partition; `docs/configuration.md` gains the rule to stop Debezium and let agentd read the topic to its end first |
 
 After each fault the tests check that no change is missing, that an ordered topic was handled in order, that the
 committed offset never fell, that each session event reached its live stream, that each webhook delivery reached its
-receiver, and that a schedule's last change is the one in force.
+receiver, and that a schedule's last change is the one in force. The exceptions are the fault itself: changes are
+missing after a lost slot and after records expire, the offset falls when the group or the topic is deleted, and a
+replica that wakes from a freeze can finish one old schedule change (accepted risks).
 
 ### Overlaps with open pull requests
 

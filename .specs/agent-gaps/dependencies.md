@@ -53,13 +53,13 @@ CKB = https://platform.claude.com/cookbook/managed-agents-cma-dreaming-with-a-dy
 
 ## E. Kafka
 
-CFG = https://github.com/confluentinc/librdkafka/blob/master/CONFIGURATION.md, read 2026-12-27.
+CFG = https://github.com/confluentinc/librdkafka/blob/v2.12.1/CONFIGURATION.md, read 2026-12-27.
 
 | # | Fact | Status | Evidence |
 |---|---|---|---|
 | E1 | A consumer that dies is dropped from its group once its heartbeats stop for `session.timeout.ms`, 45 s by default, and its partitions move then. | VERIFIED | CFG: "the broker will remove the consumer from the group and trigger a rebalance" |
 | E2 | A consumer that does not poll within `max.poll.interval.ms`, 300 s by default, counts as failed and its partitions move. | VERIFIED | CFG |
-| E3 | A group rebalances each time a consumer joins or leaves it. | VERIFIED | https://github.com/confluentinc/librdkafka/blob/master/INTRODUCTION.md, "Static consumer groups", read 2026-12-27 |
+| E3 | A group rebalances each time a consumer joins or leaves it. | VERIFIED | https://github.com/confluentinc/librdkafka/blob/v2.12.1/INTRODUCTION.md, "Static consumer groups", read 2026-12-27 |
 | E4 | agentd reads with `cooperative-sticky`, commits by hand after a record is handled, and drops an attempt whose partition is gone at its next check, at most 1 s later. | VERIFIED | `changes-kafka/src/lib.rs`, `retry.rs` |
 | E5 | Kafka deletes records past a topic's retention whether or not a group has read them, and a group whose offset is gone starts again where `auto.offset.reset` says; agentd sets `earliest`. | VERIFIED | https://kafka.apache.org/39/generated/consumer_config.html, `auto.offset.reset`: "if the current offset does not exist any more on the server", read 2026-12-27; `changes-kafka/src/lib.rs` |
 | E6 | A group's offsets expire once it has had no consumer for `offsets.retention.minutes`, 10080 (7 days) by default. | VERIFIED | https://kafka.apache.org/39/configuration/broker-configs/, read 2026-12-27 |
@@ -68,7 +68,7 @@ CFG = https://github.com/confluentinc/librdkafka/blob/master/CONFIGURATION.md, r
 | E9 | librdkafka before 2.14.2 can crash when a consumer closes while its coordinator is unavailable, and from 2.11.0 until 2.16.0 a client can keep asking stale brokers. agentd's `rdkafka` 0.39 bundles 2.12.1; 0.40 bundles 2.16.0. | VERIFIED | https://github.com/confluentinc/librdkafka/blob/v2.16.0/CHANGELOG.md; rust-rdkafka `changelog.md` 0.40.0; `Cargo.lock`, read 2026-12-27 |
 | E10 | The result of an asynchronous commit reaches only the consumer context's commit callback. agentd commits asynchronously and has no callback. | VERIFIED | rust-rdkafka 0.39 `ConsumerContext::commit_callback`; `changes-kafka/src/lib.rs`, `client.rs` |
 | E11 | `group.protocol` is `classic` by default and is documented to become `consumer`, which does not take `partition.assignment.strategy`. | VERIFIED | https://github.com/confluentinc/librdkafka/blob/v2.12.1/CONFIGURATION.md, `group.protocol`, read 2026-12-27 |
-| E12 | A fetch the broker refuses, such as for a missing permission, is raised to the application. agentd makes a new consumer after 1 s for every such error but an unknown topic. | VERIFIED | https://github.com/confluentinc/librdkafka/blob/v2.12.1/INTRODUCTION.md, "Unknown or unauthorized topics"; `changes-kafka/src/lib.rs` |
+| E12 | A fetch the broker refuses, such as for a missing permission, and a response larger than `receive.message.max.bytes` are raised to the application. agentd makes a new consumer after 1 s for every such error but an unknown topic. | VERIFIED | https://github.com/confluentinc/librdkafka/blob/v2.12.1/INTRODUCTION.md, "Unknown or unauthorized topics"; librdkafka 2.12.1 source for the size; `changes-kafka/src/lib.rs` |
 | E13 | Cooperative and eager assignment strategies must not be mixed in one group. | VERIFIED | https://github.com/confluentinc/librdkafka/blob/v2.12.1/CONFIGURATION.md, `partition.assignment.strategy`, read 2026-12-27 |
 
 ## F. Debezium and PostgreSQL
@@ -91,3 +91,5 @@ DBZ = https://debezium.io/documentation/reference/3.5/connectors/postgresql.html
 | G1 | With `appendfsync everysec` a crash can lose the last second of writes, and a failover can lose writes already acknowledged. | VERIFIED | https://valkey.io/topics/persistence/ and https://valkey.io/topics/replication/, read 2026-12-27 |
 | G2 | Debezium's Redis sink retries when Valkey is unreachable or out of memory, waiting up to 10 s between tries. | VERIFIED | https://debezium.io/documentation/reference/3.5/operations/debezium-server.html, `retry.max.delay.ms`, read 2026-12-27 |
 | G3 | agentd takes a stream's 30 s lease once per pass of up to 100 entries and does not renew it inside the pass, and the next holder claims pending entries at once. | VERIFIED | `signals-valkey/src/changes.rs` |
+| G4 | Debezium's Redis sink writes a tombstone's value as the text `default`. | VERIFIED | https://debezium.io/documentation/reference/3.5/operations/debezium-server.html, `debezium.sink.redis.null.value`, read 2026-12-27 |
+| G5 | An entry of an unordered stream that stays pending for 60 s is claimed by another replica, also while the first still works through its pass of up to 100. | VERIFIED | `signals-valkey/src/changes.rs` |
