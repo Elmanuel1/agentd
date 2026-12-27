@@ -299,7 +299,7 @@ a table's changes, out of `signals-valkey/src/changes.rs` (200 lines without imp
 
 | Outage | How it is made |
 |---|---|
-| Kafka, Debezium Server, Postgres, Valkey | `docker stop`, `kill` and `pause`, each while sessions, webhooks and schedules change; Valkey is paused for less than its 30 s lease, since AG-77 is PR 6 |
+| Kafka, Debezium Server, Postgres, Valkey | `docker stop`, `kill` and `pause`, each while sessions, webhooks and schedules change; on the Valkey feed, Postgres and Valkey are each paused for less than the 30 s lease, since a longer pause is a pass that outlives the lease (AG-77, PR 6) |
 | Kafka down past Debezium's own wait | `docker stop` for 90 s; the test records whether Debezium's container restarted, which its documentation does not say |
 | Cut connections | `pg_terminate_backend` on every client connection |
 | Kafka is down while a reader closes (E9) | the broker paused, then a reader dropped; the process lives and the feed resumes |
