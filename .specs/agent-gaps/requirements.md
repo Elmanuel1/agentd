@@ -154,7 +154,7 @@ Dreams: [ADR 0001](adr/0001-dreams-as-one-job.md).
 | With no worker polling the runtime queue, a dream stays `running` until its 6 hours pass | one dream; cancel ends it at once | live documents a queue limit |
 | agentd's Dreams error texts and prompt may differ from live's (D8) | Dreams only | access to live's Dreams is granted |
 | A replica frozen for longer than its lease or session timeout, in the middle of a schedule change, finishes that change when it wakes, over a newer one | one change per frozen replica; the deployment's next change corrects it | it is seen in use. The fix is a column on `schedules` that holds the last applied change's number |
-| In a self-hosted session, a worker's `user.tool_result` that lands between the step's read of an interrupt and its commit leaves the call with that result and the interrupt's answer | one call per interrupt; the model reads the first of the two | clients are seen to break on it |
+| In a self-hosted session, a worker's `user.tool_result` that lands between the step's read of an interrupt and its commit leaves the call with that result and the interrupt's answer | each call whose result lands in that window, and with an environment or workspace key any later result too; the model reads the first of the two | clients are seen to break on it |
 
 ## Plan
 
@@ -182,12 +182,12 @@ told.
    checks and maps the resources, since `lifecycle.rs` has 187 lines. `session_grants.rs` reads the new resource type.
    `turn/prompt.rs` describes the stores.
 3. **Grader (AG-10 to AG-15).** `SessionDeps` gains `rubric_text(ctx, file_id)`. `attach.rs` resolves rubrics for both
-   entry points. `worker/rubrics.rs` and the `rubrics` argument of `rebuild`, `take`, `fit` and `conversation` are
-   removed, and the stored event type keeps only the text form. A new input type for client events takes both forms,
-   in `types/requests.rs`, `routes/events.rs`, `service/events.rs` and `service/waiting.rs`; `api/src/deps.rs` and
-   `tests/fired_creates.rs` build it; `attach.rs` turns it into the stored type. `turn/history/tests.rs` uses the text
-   form. This lands before commit 4, so `turn/history.rs` (202 lines) shrinks before the mark passes through it.
-   `grade.rs` checks the grade.
+   entry points. `worker/rubrics.rs` and the `rubrics` argument of `rebuild`, `take`, `fit` and `conversation` (with
+   their calls in `worker/tests.rs`) are removed, and the stored event type keeps only the text form. A new input type
+   for client events takes both forms, in `types/requests.rs`, `routes/events.rs`, `service/events.rs` and
+   `service/waiting.rs`; `api/src/deps.rs` and `tests/fired_creates.rs` build it; `attach.rs` turns it into the stored
+   type. `turn/history/tests.rs` uses the text form. This lands before commit 4, so `turn/history.rs` (202 lines)
+   shrinks before the mark passes through it. `grade.rs` checks the grade.
 4. **MCP (AG-20 to AG-29, AG-57, AG-61, AG-62, AG-64, AG-81).** `mcp/servers.rs` (200 lines without imports) gives its
    open step a name of its own by moving it to a new file, so `worker/mcp.rs` opens the server, marks, then sends. The
    mark reaches the step through `history/builder.rs` and `history/unanswered.rs`. `StepWrite` (`sessions/steps.rs`)
@@ -276,7 +276,8 @@ Removed, none ever served: the cron schedule, pause and unpause, run records, th
 ### PR 5: fault tests of the change feed (AG-70 to AG-73, AG-76, AG-78 to AG-80)
 
 It needs no other PR and is built first after this spec, so that later PRs land on a tested feed. AG-74 is tested in
-PR 3 and AG-75 in PR 4, in the job this PR adds. AG-77 is met and tested by open PR 84.
+PR 3 and AG-75 in PR 4, in the job this PR adds. AG-77 is met by open PR 84, and the check that an ordered Valkey
+stream keeps its order after a fault lands once PR 84 is merged. If PR 84 closes unmerged, this PR takes AG-77.
 
 | File | Change |
 |---|---|
@@ -320,7 +321,7 @@ These faults have no test, for the reason given:
 
 | Fault | Why |
 |---|---|
-| A pass outlives the lease (G3), webhooks outlast the reclaim time (G5) | open PR 84 extends the lease before each entry and while one runs, handles a batch of webhooks together, and tests both |
+| A pass outlives the lease (G3), webhooks outlast the reclaim time (G5) | open PR 84 extends the lease before each entry and while one runs, handles a batch of webhooks together, with a test of each; that a pass starts no further entry once its lease is gone is tested here after PR 84 merges |
 | A broker is lost, an out-of-date replica leads | needs three brokers; production runs `min.insync.replicas=2` (`docs/configuration.md`) |
 | Valkey fails over, or crashes within a second of a write with `appendfsync everysec` (G1) | the loss is documented by Valkey and in `docs/history.md`; `appendfsync always` or the Kafka feed closes the crash |
 | Postgres fails over or has a major upgrade | needs two servers; both lose the slot, and AG-78 tests the recovery |
@@ -340,16 +341,19 @@ PR 84 and PR 116 change `worker/mcp.rs`, `worker/step.rs`, `loop_steps/held.rs` 
 PR 84 also changes `sessions/src/steps.rs`, with the signature of `defer`, meets AG-77, and adds migrations, so PR 4
 numbers its own at merge time. PR 116 also changes `worker/rubrics.rs` and `dreams/fire.rs`, which this plan deletes,
 `store-postgres/src/entities/dreams.rs`, `loop_steps/land.rs`, `worker/session.rs`, `write.rs`, `keep.rs` and
-`request.rs`, `mcp/servers.rs` and `servers/open.rs`, `sessions/live_feed.rs`, and, for spans only,
-`changes-kafka/src` and `ports/changes/delivery.rs`. PR 86 and PR 116 change `mcp/client.rs`. PR 88 changes which
-models an agent may name, which AG-31 follows. Whichever merges second merges `main` in.
+`request.rs`, `mcp/servers.rs` and `servers/open.rs`, `sessions/live_feed.rs`, `service/events.rs` and
+`service/waiting.rs`, `api/src/deps.rs`, `session_grants.rs` and `routes/events.rs`, `deployments/routes.rs`,
+`ports/scheduler.rs`, `changes-kafka/src` and `ports/changes/delivery.rs`. PR 84 and PR 88 change `api/src/state.rs`,
+PR 84 changes `tests/pg_steps.rs`, and PR 86 and PR 88 change `ci.yml`. PR 86 and PR 116 change `mcp/client.rs`. PR 88
+changes which models an agent may name, which AG-31 follows. Whichever merges second merges `main` in.
 
 ### Docs to reconcile after the code merges
 
 `docs/development.md` (`AGENTD_FAULT_TESTS`), `docs/configuration.md` (a step run again after a crash; adding
 partitions to a topic in use; the dreams module), `docs/architecture.md` (Dreams), `docs/history.md` (`dream_runs`),
 `README.md` (the Dreams row), and in `.specs/runtime-parity/requirements.md` the three lines that say the loop reads
-rubric files.
+rubric files, the statement counts of the step commits and of an MCP step, and the "Lock order" row, which gains the
+calls' event rows.
 
 ## Out of scope
 
