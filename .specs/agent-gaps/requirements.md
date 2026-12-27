@@ -276,8 +276,8 @@ Removed, none ever served: the cron schedule, pause and unpause, run records, th
 ### PR 5: fault tests of the change feed (AG-70 to AG-73, AG-76, AG-78 to AG-80)
 
 It needs no other PR and is built first after this spec, so that later PRs land on a tested feed. AG-74 is tested in
-PR 3 and AG-75 in PR 4, in the job this PR adds. AG-77 is PR 6. Its first commit moves `Changes`, the reader of a
-table's changes, out of `signals-valkey/src/changes.rs` (200 lines without imports) into a new
+PR 3 and AG-75 in PR 4, in the job this PR adds. AG-77 is PR 6. This PR's first commit moves `Changes`, the reader of
+a table's changes, out of `signals-valkey/src/changes.rs` (200 lines without imports) into a new
 `signals-valkey/src/changes/table.rs`, where the changes of AG-76 land.
 
 | File | Change |
