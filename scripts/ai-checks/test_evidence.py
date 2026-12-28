@@ -59,6 +59,9 @@ class Evidence(unittest.TestCase):
     def test_a_call_nested_too_deep_to_lay_out_is_shown_as_written(self):
         self.assertIn("[" * 100_000, evidence.highlight("HTTP/1.1 200 OK\n\n" + "[" * 100_000))
 
+    def test_a_picture_is_named_by_its_words(self):
+        self.assertEqual("<div>Picture: The empty list</div>", evidence.show("![The empty list]"))
+
 
 if __name__ == "__main__":
     unittest.main()

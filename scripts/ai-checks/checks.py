@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pr_body import CHECK_COLUMNS, EMPTY, ENTRY_COLUMNS, ID, ROUND_COLUMNS, USER_OK, WHY_COLUMNS, requirement, section, table
 from results import NOT_APPLICABLE, cases, excuse
-from reviews import judge_outcomes, open_issues, open_rounds
+from reviews import judge_count, judge_outcomes, open_issues, open_rounds
 from rules import paths
 from wording import judge_wording
 
@@ -115,7 +115,7 @@ def judge_rounds_left(body):
     refused = [row[0] for columns in (WHY_COLUMNS, ENTRY_COLUMNS) for row in table(reviews, columns) if row[1] != "PASS"]
     refused += [name for name, result, detail in table(reviews, CHECK_COLUMNS) if result != "PASS" and not not_needed(result, detail)]
     left = list(filter(None, [open_rounds(table(reviews, ROUND_COLUMNS)), *open_issues(reviews), *refused]))
-    return f"the reviewer left open {', '.join(left)}" if left else ""
+    return f"the reviewer left open {', '.join(left)}" if left else judge_count(reviews)
 
 
 def judge_checks(config, files, body, reviewed, root=ROOT):

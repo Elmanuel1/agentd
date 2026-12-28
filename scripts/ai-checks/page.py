@@ -147,12 +147,11 @@ def review_tab(rounds, found, called_for):
     return tab("Findings fixed", fixed, len(found), note, "ok" if passed and fixed == len(found) else "todo", details)
 
 
-def render(title, design, needed, findings, checks, body):
+def render(title, design, needed, findings, checks, body, reviewed):
     reviews, proof = section(body, "Reviews"), blocks(body)
     entries, rounds = table(reviews, ENTRY_COLUMNS), table(reviews, ROUND_COLUMNS)
     # Not every change has journeys, or proofs under Staging verification.
     reports = {name: cases(body, name) for name in REPORTS if name in ("Requirements", "Tests") or section(body, name)}
-    reviewed = any(finding.skill == "review" and finding.verdict != "REVIEW" for finding in findings)
     # Where nobody reviews the change, the author's word stands.
     unread = [] if reviewed or entries or rounds else ["", "PASS", ""]
     given = iter(pair([case for found in reports.values() for case in found], entries)[0])

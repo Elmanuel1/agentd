@@ -3,7 +3,7 @@ import json
 import re
 from html import escape
 
-from pr_body import FENCE, masked, requirement, section
+from pr_body import FENCE, PICTURE, masked, requirement, section
 from results import NAME_END, heading, name_in_heading, plain
 
 # Around a number while its JSON is laid out, so that 12.50 is not shown as 12.5.
@@ -56,7 +56,7 @@ def highlight(code):
 
 
 def words(text):
-    return re.sub(r"`([^`]+)`", r"<code>\1</code>", re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escape(text)))
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escape(PICTURE.sub(r"Picture: \1", text))))
 
 
 def show(text):

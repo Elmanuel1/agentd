@@ -17,8 +17,8 @@ def round_passed(row):
 
 
 def open_rounds(rounds):
-    """What keeps the rounds open, or an empty string. An earlier round can have failed."""
-    unread = [row[0] or "with no number" for row in rounds if not all(map(re.fullmatch, ROUND, row))]
+    """What keeps the rounds open, or an empty string. They count from 1, and an earlier one can have failed."""
+    unread = [row[0] or "with no number" for number, row in enumerate(rounds, 1) if row[0] != str(number) or not all(map(re.fullmatch, ROUND, row))]
     open_ones = unread or [row[0] for row in rounds[-1:] if not round_passed(row)]
     return f"round {', '.join(open_ones)}" if open_ones else ""
 
@@ -47,11 +47,22 @@ def miscounted(rounds, found):
     wrong = []
     for place, row in enumerate(rounds):
         numbers = [other[0] for other in rounds]
-        before = [issue for issue in found if issue["ID"].startswith("R") and issue["Round"] in numbers[:place]]
+        before = [issue for issue in found if issue["Round"] in numbers[:place]]
         left = sum(issue["Status"] == "FIXED" and issue["Verified"].removeprefix("R") in numbers[place + 1:] for issue in before)
         dropped = sum(issue["Status"] != "FIXED" for issue in before)
         wrong += [] if left <= int(row[4]) <= left + dropped else [row[0]]
     return wrong
+
+
+def judge_count(reviews):
+    """What is wrong with the counts of the rounds, or an empty string. Each cell of the rounds is a form open_rounds knows."""
+    rounds, found = table(reviews, ROUND_COLUMNS), issues(reviews)
+    listed = Counter(number for number, _ in {(issue["Round"], issue["ID"] or issue["Finding"]) for issue in found})
+    short = [row[0] for row in rounds if listed[row[0]] < int(row[3])]
+    if short:
+        return f"## Reviews needs a table with the columns {', '.join(ISSUE_COLUMNS)} that lists every new finding of round {', '.join(short)}"
+    wrong = miscounted(rounds, found)
+    return f"the findings listed do not add up to what round {', '.join(wrong)} says is still open" if wrong else ""
 
 
 def judge_rounds(proof, reviews):
@@ -67,16 +78,10 @@ def judge_rounds(proof, reviews):
     left = open_rounds(rounds)
     if left:
         return f"{left} is open: each round gives its commit, PASS or FAIL, and two numbers, and the last one is PASS with 0 new findings and 0 still open"
-    found = issues(reviews)
-    listed = Counter(number for number, _ in {(issue["Round"], issue["ID"] or issue["Finding"]) for issue in found})
-    short = [row[0] for row in rounds if listed[row[0]] < int(row[3])]
-    if short:
-        return f"## Reviews needs a table with the columns {', '.join(ISSUE_COLUMNS)} that lists every new finding of round {', '.join(short)}"
     open_ones = open_issues(reviews)
     if open_ones:
         return f"{', '.join(open_ones)} must be FIXED, with its round and a later one under Verified, or DROPPED (user OK YYYY-MM-DD), and nothing more"
-    wrong = miscounted(rounds, found)
-    return f"the findings listed do not add up to what round {', '.join(wrong)} says is still open" if wrong else ""
+    return judge_count(reviews)
 
 
 def skill_name(cell):

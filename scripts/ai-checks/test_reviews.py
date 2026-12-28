@@ -116,7 +116,7 @@ class Reviews(unittest.TestCase):
             body = f"## Reviews\n| Round | Commit | Verdict | New findings | Still open |\n|---|---|---|---|---|\n{rounds}\n| ID | Round | Finding | Status | Fixed in | Verified |\n|---|---|---|---|---|---|\n" + "\n".join(f"| {issue} |" for issue in issues)
             return verdicts([changed("a.py")], "review | w | Used: 3 rounds, PASS", body=body)["review"]
         early, late, dropped = "R1-1 | 1 | a leak | FIXED | b2 | R2", "R1-1 | 1 | a leak | FIXED | c3 | R3", "R1-1 | 1 | a leak | DROPPED (user OK 2030-01-02) | | "
-        for second, issue, verdict in [(0, early, "OK"), (1, late, "OK"), (0, late, "MISSING"), (1, early, "MISSING"), (0, dropped, "OK"), (1, dropped, "OK"), (2, dropped, "MISSING"), (0, late.replace("R1-1", "bot-1"), "OK")]:
+        for second, issue, verdict in [(0, early, "OK"), (1, late, "OK"), (0, late, "MISSING"), (1, early, "MISSING"), (0, dropped, "OK"), (1, dropped, "OK"), (2, dropped, "MISSING"), *((second, late.replace("R1-1", name), verdict) for name in ("bot-1", "-") for second, verdict in ((0, "MISSING"), (1, "OK")))]:
             with self.subTest(second=second, issue=issue):
                 found = judged(second, issue)
                 self.assertEqual(verdict, found.verdict)

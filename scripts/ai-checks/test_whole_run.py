@@ -18,13 +18,14 @@ class WholeRun(unittest.TestCase):
                  "## Tests\n| Test | What it proves | Result |\n|---|---|---|\n| `a_deleted_note_is_gone` | It cannot be read | PASS |\n\n") + description("a feature", BUILT, ("AB-2", "`a_deleted_note_is_gone`"))
     PLAN_BODY = description("a spec", BASE)
 
-    def run_check(self, body, name, draft=False, changed_files=1):
+    def run_check(self, body, name, draft=False, changed_files=1, html=""):
+        """The HTML stands where the body says HERE."""
         with tempfile.TemporaryDirectory() as folder:
             paths = [Path(folder) / name for name in ("pull-request", "files", "artifact")]
-            paths[0].write_text(json.dumps({"title": "x", "body_html": as_github(body or ""), "head": {"sha": "a1b2c3d4"}, "draft": draft, "changed_files": changed_files}))
+            paths[0].write_text(json.dumps({"title": "x", "body_html": as_github(body or "HERE").replace("HERE", html), "head": {"sha": "a1b2c3d4"}, "draft": draft, "changed_files": changed_files}))
             paths[1].write_text(json.dumps([changed(name)]))
             with mock.patch.dict("os.environ", GITHUB_STEP_SUMMARY=str(Path(folder) / "summary")), redirect_stdout(io.StringIO()) as out:
-                return ai_checks.main(*map(str, paths)), re.findall("::(?:error|warning).*", out.getvalue()), paths[2].exists()
+                return ai_checks.main(*map(str, paths)), re.findall("::(?:error|warning).*", out.getvalue()), json.loads(paths[2].read_text())["body"] if paths[2].exists() else ""
 
     def test_the_request_names_the_commit_and_carries_the_verdict_and_the_proof(self):
         body = ("Design: #12\n\n## Requirements\n| ID | Requirement | Status |\n|---|---|---|\n| AB-2 | locked | PASS |\n\n## Staging verification\n"
@@ -48,7 +49,24 @@ class WholeRun(unittest.TestCase):
     def test_a_reviewed_change_passes(self):
         for body, name in [(self.PLAN_BODY, PLAN), (self.CODE_BODY, CODE), (f"## Skills\n{ai_checks.TEMPLATE}\n| pr-body | w | Used: the template |", "docs/a.md")]:
             with self.subTest(name=name):
-                self.assertEqual((0, [], True), self.run_check(body, name))
+                self.assertEqual((0, []), self.run_check(body, name)[:2])
+
+    def test_a_description_written_as_the_skills_prescribe_passes(self):
+        # What GitHub answers for a description with every part of the pr-body and review skills, a picture and a video.
+        prescribed = (Path(__file__).parent / "test_prescribed.html").read_text()
+        self.assertEqual((0, []), self.run_check(None, CODE, html=prescribed)[:2])
+        for old, new in [("<td>404</td>\n<td>PASS</td>", "<td>404</td>\n<td>200</td>"), (">404</td>\n<td>PASS", ">it failed</td>\n<td>PASS"), ("NJ-01.mp4</span>", "NJ-01 failed.mp4</span>"), ("<td>R2</td>", "<td></td>")]:
+            with self.subTest(new=new):
+                self.assertIn(old, prescribed)
+                self.assertEqual(1, self.run_check(None, CODE, html=prescribed.replace(old, new, 1))[0])
+
+    def test_a_review_row_no_form_fits_is_one_gap_where_nobody_has_to_review(self):
+        body = f"## Skills\n{ai_checks.TEMPLATE}\n| pr-body | w | Used: the template |\n| review | w | {{}} |\n\n## Tests\n| Test | Result |\n|---|---|\n| a | PASS |"
+        for said, code in [("n/a", 1), ("Not applicable: documents only", 1), ("Not used: documents only", 0)]:
+            with self.subTest(said=said):
+                failed, messages, page = self.run_check(body.format(said), "docs/a.md")
+                self.assertEqual((code, code), (failed, len(messages)), messages)
+                self.assertIn("Tests: 1 of 1, complete", page)
 
     def test_each_part_of_the_description_is_checked(self):
         for name, body, old, new, gap in [
@@ -77,13 +95,13 @@ class WholeRun(unittest.TestCase):
     def test_a_pass_reads_the_same_however_it_is_written(self):
         for old, new in [("| AB-2 | PASS |", "| AB-2 | **PASS** |"), ("Design: #12", "**Design**: #12"), ("| Bugs | PASS", "| Bugs | **PASS**")]:
             with self.subTest(new=new):
-                self.assertEqual((0, [], True), self.run_check(self.CODE_BODY.replace(old, new), CODE))
-        self.assertEqual((0, [], True), self.run_check(f"{self.CODE_BODY}\n\n| Check | Result | Detail |\n|---|---|---|\n| Sketches | Not applicable | there are none |", CODE))
+                self.assertEqual((0, []), self.run_check(self.CODE_BODY.replace(old, new), CODE)[:2])
+        self.assertEqual((0, []), self.run_check(f"{self.CODE_BODY}\n\n| Check | Result | Detail |\n|---|---|---|\n| Sketches | Not applicable | there are none |", CODE)[:2])
 
     def test_a_summary_can_have_an_icon(self):
         for heading in ("## Summary ⏳", "## 📝 Summary", "# Summary"):
             with self.subTest(heading=heading):
-                self.assertEqual((0, [], True), self.run_check(self.CODE_BODY.replace("Design: #12", f"{heading}\nDesign: #12"), CODE))
+                self.assertEqual((0, []), self.run_check(self.CODE_BODY.replace("Design: #12", f"{heading}\nDesign: #12"), CODE)[:2])
 
     def test_a_proof_not_written_yet_is_none(self):
         body = f"## Skills\n{ai_checks.TEMPLATE}\n| pr-body | w | Used: the template |"
@@ -95,14 +113,14 @@ class WholeRun(unittest.TestCase):
         for draft, code, level in [(False, 1, "error"), (True, 0, "warning")]:
             with self.subTest(draft=draft):
                 failed, messages, published = self.run_check(self.CODE_BODY, CODE, draft, changed_files=3001)
-                self.assertEqual((code, 1, True), (failed, len(messages), published))
+                self.assertEqual((code, 1, True), (failed, len(messages), bool(published)))
                 self.assertIn(f"::{level} title=ai-checks::Files read: GitHub lists 1 of 3001 changed files", messages[0])
 
     def test_a_gap_fails_the_check_and_only_warns_on_a_draft(self):
         for draft, code, level in [(False, 1, "error"), (True, 0, "warning")]:
             with self.subTest(draft=draft):
                 failed, messages, published = self.run_check(None, CODE, draft)
-                self.assertEqual((code, True), (failed, published))
+                self.assertEqual((code, True), (failed, bool(published)))
                 self.assertIn(f"::{level} title=ai-checks::pr-body: no row", "\n".join(messages))
 
 

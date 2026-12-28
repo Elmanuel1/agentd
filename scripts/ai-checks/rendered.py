@@ -2,9 +2,18 @@
 import re
 from html.parser import HTMLParser
 
+UNKNOWN = "\u2370"  # stands where GitHub shows something this reader does not know, so no exact form matches there
 MARKS = {"strong": "**", "b": "**", "em": "_", "i": "_", "del": "~~", "s": "~~", "strike": "~~", "code": "`"}
-INLINE = {*MARKS, "a", "abbr", "bdo", "big", "br", "cite", "dfn", "font", "g-emoji", "img", "input", "ins", "kbd", "label", "mark", "math-renderer", "picture", "q", "rp", "rt", "ruby",
-          "samp", "small", "source", "span", "sub", "sup", "time", "tt", "u", "var", "wbr"}
+ANY = {"class", "dir", "id", "role"}
+LINK = {"href", "rel", "target", "data-hovercard-type", "data-hovercard-url", "data-error-text", "data-id", "data-permission-text", "data-url", "data-octo-click", "data-octo-dimensions"}
+# The elements a description is made of, with the attributes GitHub gives each. Every other one leaves the sign above.
+INLINE = {**{tag: set() for tag in (*MARKS, "br", "ins", "kbd", "samp", "span", "sub", "sup", "tt")}, "a": LINK, "g-emoji": {"alias"},
+          "img": {"src", "alt", "style", "width", "height", "data-canonical-src"}}
+BLOCKS = {**{tag: set() for tag in ("p", "ul", "li", "blockquote", "hr", "table", "thead", "tbody", "tr", "summary", "markdown-accessiblity-table", "markdown-accessibility-table", *(f"h{level}" for level in range(1, 7)))},
+          "details": {"open"}, "ol": {"start"}, "td": {"align"}, "th": {"align"}, "pre": {"lang"}, "div": {"data-snippet-clipboard-copy-content"},
+          "video": {"src", "data-canonical-src", "controls", "muted", "style"}}
+KNOWN = {**INLINE, **BLOCKS}
+VIDEO_ICON = "octicon-device-camera-video"  # GitHub draws it beside the name of a video
 NESTED = "####### "  # a heading in a quote, a note or a list: it is read for a failure, and ends no section
 # Links GitHub makes of a commit, a pull request or a person. Their text is what the author wrote.
 MADE_BY_GITHUB = {"commit-link", "issue-link", "user-mention", "team-mention"}
@@ -18,33 +27,49 @@ class Reader(HTMLParser):
         self.blocks, self.text = [], []
         self.heading = ""
         self.code = False
+        self.quoted = False      # inside code marks
+        self.drawing = False     # inside a drawing, whose lines are no text
         self.alerts = []         # for each "div" that is open, whether it is one of GitHub's notes
         self.nested = 0          # the quotes, notes and list items that are open: a heading in one ends no section
         self.links = []
         self.tables = []         # the rows of each table that is open
         self.outside = []        # the text around each cell that is open
         self.starts = {"pre": self.start_code, "table": self.start_table, "tr": self.start_row, "td": self.start_cell, "th": self.start_cell,
-                       "li": self.start_item, "blockquote": self.start_quote, "div": self.start_div, "a": self.start_link, "br": self.start_line,
+                       "li": self.start_item, "blockquote": self.start_quote, "div": self.start_div, "a": self.start_link, "br": self.start_line, "img": self.start_picture, "video": self.start_picture,
                        **{f"h{level}": self.start_heading for level in range(1, 7)}}
         self.ends = {"pre": self.end_code, "table": self.end_table, "td": self.end_cell, "th": self.end_cell,
                      "li": self.end_nested, "blockquote": self.end_nested, "div": self.end_div, "a": self.end_link}
 
     def handle_starttag(self, tag, attributes):
-        if tag not in INLINE:
+        if self.drawing:
+            return
+        if tag in BLOCKS:
             self.end_block()
-        self.starts.get(tag, self.mark)(tag, dict(attributes))
+        attributes = dict(attributes)
+        self.starts.get(tag, self.mark)(tag, attributes)
+        self.drawing = tag == "svg"
+        video = self.drawing and VIDEO_ICON in (attributes.get("class") or "").split()
+        if not video and (tag not in KNOWN or set(attributes) - KNOWN[tag] - ANY):
+            self.refuse()
 
     def handle_endtag(self, tag):
-        self.ends.get(tag, self.mark if tag in INLINE else self.end_block)(tag)
+        self.drawing = self.drawing and tag != "svg"
+        if not self.drawing:
+            self.ends.get(tag, self.end_block if tag in BLOCKS else self.mark)(tag)
 
     def handle_data(self, data):
-        # In plain Markdown a backtick only marks code, so one that is a character of the text turns into a quote mark.
-        self.text.append(data if self.code else data.replace("`", "'"))
+        # In plain Markdown a backtick only marks code, so one that is a character of the text turns into a quote mark. A cell has no block of code.
+        self.text.append(data if self.code and not self.outside else data.replace("`", "'"))
+
+    def refuse(self):
+        # A block of code is left out of what is read, so the sign stands before it.
+        (self.blocks if self.code and not self.outside else self.text).append(UNKNOWN)
 
     def mark(self, tag, _=None):
         # A heading is read by its words: "### **AB-2**: Sent" is about AB-2. Code keeps its marks, because it is a quote.
         if tag in MARKS and not self.code and (tag == "code" or not self.heading):
             self.text.append(MARKS[tag])
+            self.quoted = self.quoted != (tag == "code")
 
     def start_code(self, *_):
         self.code = True
@@ -78,7 +103,16 @@ class Reader(HTMLParser):
         self.text.append("- ")
 
     def start_line(self, *_):
-        self.text.append("\n")
+        # A quote stays on one line, so its two marks stay a pair.
+        self.text.append(" " if self.quoted else "\n")
+
+    def start_picture(self, tag, attributes):
+        # A paragraph can hold a picture, by the words that describe it. A heading, a cell and code cannot.
+        if self.heading or self.outside or self.quoted or self.code:
+            self.refuse()
+            return
+        words = re.sub(r"[^\w ,.:;-]", " ", attributes.get("alt") or tag)
+        self.text.append(f"![{words}]")
 
     def start_heading(self, tag, _):
         self.heading = "" if self.outside else NESTED if self.nested else "#" * int(tag[1]) + " "
@@ -90,7 +124,7 @@ class Reader(HTMLParser):
     def end_link(self, _):
         start, address = self.links.pop()
         words = "".join(self.text[start:])
-        if address and words.strip() and words != address:
+        if address and words.strip() and words != address and not words.startswith("!["):
             self.text[start:] = [f"[{words}]({address})"]
 
     def end_nested(self, _):
@@ -103,7 +137,7 @@ class Reader(HTMLParser):
             return
         words = "".join(self.text).strip()
         # Words that only look like a heading, a table or code are set in by one space.
-        lines = [re.sub(r"^(?=[#|])", " ", line.strip()) for line in words.splitlines()]
+        lines = [re.sub(r"^(?=[#|]|```)", " ", line.strip()) for line in words.splitlines()]
         block = self.heading + " ".join(words.split()) if self.heading else "\n".join(lines)
         self.blocks += [block] if words not in ("", "-") else []
         self.text, self.heading = [], ""

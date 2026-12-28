@@ -14,6 +14,7 @@ MARKS = r"[\s\[\]*_`()]*"
 ONE_ID = re.compile(rf"{MARKS}([A-Z][A-Z\d]*(?:-(?:20\d\d|\d*[A-Z][A-Z\d]*))*-\d+[a-z]?){MARKS}")
 FENCE = re.compile(r"^(`{3,})[^`\n]*\n(.*?)^\1$", re.M | re.S)
 USER_OK = re.compile(r"\(user OK [0-9]{4}-[0-9]{2}-[0-9]{2}\)")
+PICTURE = re.compile(r"!\[([^\]\n]*)\]")  # what rendered.py writes for a picture or a video
 EMPTY = re.compile(r"(n/?a|not (applicable|needed|relevant|required)|none|no|yes|done|<[^>]*>|-|(?:todo|tbd)\b.*|pending(?: review|\s*[:;,.(–].*|\s+-.*)?)?\W*", re.I)
 
 
@@ -38,7 +39,7 @@ def prose(text):
 
 
 def columns(cells):
-    """The names of a table's columns, each with a capital letter first."""
+    """The names of a table's columns, each with a capital letter first. One without a name is "Column 2"."""
     return [name[:1].upper() + name[1:] or f"Column {place}" for place, name in enumerate((re.sub("[*_]", "", cell).strip() for cell in cells), 1)]
 
 

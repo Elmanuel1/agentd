@@ -92,10 +92,15 @@ def why(reasons):
     return "; ".join(dict.fromkeys(rule.why for rule in reasons))
 
 
+def is_reviewed(needed, body):
+    """Whether a reviewer reads the change: its row says so, or the change needs one and no row says "Not used"."""
+    said = skill_rows(body).get("review", [])
+    return any(result.startswith("Used: ") for result in said) or "review" in needed and not any(result.startswith("Not used: ") for result in said)
+
+
 def check(config, rules, body, files):
     needed, rows = triggered(config, rules, files), skill_rows(body)
-    said = rows.get("review", [])
-    read = any(result.startswith("Used: ") for result in said) or "review" in needed and not any(result.startswith("Not used: ") for result in said)
+    read = is_reviewed(needed, body)
     # Where no reviewer reads the change, only the user can judge the reason for a skip.
     high_stakes = not read or any(re.search(config["risky_paths"], path) for file in files for path in paths(file))
     findings = [judge(skill, rows[skill], body, config, reasons, high_stakes) if skill in rows
@@ -158,7 +163,7 @@ def main(pull_request_path, files_path, artifact_path):
     config, rules = load_rules()
     body = markdown(pull_request["body_html"])
     needed, findings = check(config, rules, body, files)
-    reviewed = any(finding.skill == "review" and finding.verdict != "REVIEW" for finding in findings)
+    reviewed = is_reviewed(needed, body)
     checks = [*judge_files(files, pull_request["changed_files"]), *judge_checks(config, files, body, reviewed), *judge_requirements(config, files, body), *(judge_latest(body, pull_request["head"]["sha"]) if reviewed else [])]
     text = report(needed, findings, checks, body)
     with open(os.environ.get("GITHUB_STEP_SUMMARY", os.devnull), "a") as summary:
@@ -166,7 +171,7 @@ def main(pull_request_path, files_path, artifact_path):
     print(text)
     Path(artifact_path).write_text(json.dumps({
         "type": "embedded_html", "commit_oid": pull_request["head"]["sha"],
-        "body": page.render(pull_request["title"], (DESIGN.match(body) or ["", ""])[1], needed, findings, checks, body)}))
+        "body": page.render(pull_request["title"], (DESIGN.match(body) or ["", ""])[1], needed, findings, checks, body, reviewed)}))
     open_ones = [(finding.skill, finding.detail) for finding in gaps(findings)] + [(check.name, check.detail) for check in gaps(checks)]
     draft = pull_request.get("draft", False)
     for name, detail in open_ones:

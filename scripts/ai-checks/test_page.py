@@ -15,10 +15,10 @@ def rows(columns, found):
     return "".join(f"| {' | '.join(cells)} |\n" for cells in [columns, ["---"] * len(columns), *found]) + "\n" if found else ""
 
 
-def shown(title, design, needed, findings, rounds, issues, reports=(), entries=(), checks=()):
+def shown(title, design, needed, findings, rounds, issues, reports=(), entries=(), checks=(), reviewed=False):
     body = "".join(f"## {name}\n{text}\n\n" for name, text in reports) + "## Reviews\n" + rows(pr_body.ROUND_COLUMNS, rounds) \
         + rows(pr_body.ISSUE_COLUMNS, issues) + rows(pr_body.ENTRY_COLUMNS, entries)
-    return page.render(title, design, needed, findings, checks, body)
+    return page.render(title, design, needed, findings, checks, body, reviewed)
 
 
 class Page(unittest.TestCase):
@@ -38,7 +38,7 @@ class Page(unittest.TestCase):
         self.assertLess(html.index("Skills used (1)"), html.index("<strong>done"))
         self.assertNotIn("Not used, with a reason", html)
         self.assertIn('aria-label="Skills: 1 of 2,', html)
-        self.assertIn("No table of rounds", shown("t", "", {}, [ai_checks.Finding("review", "MISSING", "x")], [], []))
+        self.assertIn("No table of rounds", shown("t", "", {}, [ai_checks.Finding("review", "MISSING", "x")], [], [], reviewed=True))
 
     def test_a_pull_request_with_no_files_still_has_a_page(self):
         self.assertIn('aria-label="Skills: 0 of 0,', shown("t", "", {}, [], [], []))
@@ -112,7 +112,7 @@ class Page(unittest.TestCase):
         self.assertEqual(["Tests"], re.findall(r'<input checked [^>]*aria-label="([\w ]+):', html))
 
     def test_a_change_whose_review_is_missing_waits_for_the_reviewer(self):
-        html = page.render("t", "", {}, [ai_checks.Finding("review", "MISSING", "no row")], [], "## Tests\n| Test | Result |\n|---|---|\n| a | PASS |")
+        html = page.render("t", "", {}, [], [], "## Tests\n| Test | Result |\n|---|---|\n| a | PASS |", True)
         self.assertIn("Tests: 0 of 1, 1 waiting", html)
 
     def test_a_change_that_needs_no_review_opens_on_its_skills(self):

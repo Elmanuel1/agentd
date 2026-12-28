@@ -97,7 +97,7 @@ class Rendered(unittest.TestCase):
         self.assertEqual("x\n\n## Next", markdown("<blockquote><p>x</p></blockquote><h2>Next</h2>"))
 
     def test_a_heading_that_says_fail_counts_wherever_it_is(self):
-        for html in ("<blockquote><h3>Unit tests: FAIL</h3></blockquote>", "<h3>Unit tests: <samp>FAIL</samp></h3>", "<h3>Unit tests: <math-renderer></math-renderer>FAIL</h3>", '<div class="markdown-alert"><h3>Unit tests: FAIL</h3></div>'):
+        for html in ("<blockquote><h3>Unit tests: FAIL</h3></blockquote>", "<h3>Unit tests: <samp>FAIL</samp></h3>", "<h3>Unit tests: <kbd></kbd>FAIL</h3>", '<div class="markdown-alert"><h3>Unit tests: FAIL</h3></div>'):
             with self.subTest(html=html):
                 self.assertIn('says "FAIL"', "".join(judge_wording(markdown("<h2>Tests</h2>" + html))))
 
@@ -118,6 +118,13 @@ class Rendered(unittest.TestCase):
         read = markdown("<h2>Tests</h2><p>a <code>c`d</code> ` FAIL `</p>")
         self.assertIn("a `c'd` ' FAIL '", read)
         self.assertEqual(1, len(judge_wording(read)))
+
+    def test_a_block_of_code_in_a_cell_has_no_marks_to_hide_behind(self):
+        self.assertIn("| ' FAIL ' |", markdown(HEAD + row("<pre>` FAIL `</pre>") + END))
+
+    def test_code_stays_on_one_line_and_a_picture_is_its_words(self):
+        self.assertEqual("`a b`", markdown("<p><code>a<br>b</code></p>"))
+        self.assertEqual("![The  list ]", markdown('<p><a href="https://a.b/c.png"><img src="https://a.b/c.png" alt="The [list]"></a></p>'))
 
     def test_a_struck_out_pass_is_not_one(self):
         for tag in ("del", "s", "strike"):

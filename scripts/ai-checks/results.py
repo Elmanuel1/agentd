@@ -8,7 +8,8 @@ REPORTS = ("Requirements", "Journeys", "Tests", "Staging verification")
 RESULTS = ("Verdict", "Result", "Status")
 TITLES = ("Requirement", "Journey", "Test case", "Case", "Scenario", "Flow", "What it proves")
 # The whole cell is one of these forms, or it is no pass and no excuse. What came back has a column of its own.
-PASSED = re.compile(r"PASS(?: \(spec follows: [^()]+\))?")
+PASSED = re.compile(r"PASS(?: \(spec follows: ([^()]+)\))?")
+REASON = "Proved by"  # the one column where the pr-body skill puts a requirement's reason
 NOT_APPLICABLE = ("not applicable",)
 OUT_OF_SCOPE = (*NOT_APPLICABLE, "not in scope")  # only these excuse a requirement or a journey
 NOT_RUN = (*OUT_OF_SCOPE, "not tested")
@@ -33,15 +34,15 @@ def excuse(said, beside="", forms=NOT_RUN):
 
 
 def outcome(said, beside="", forms=NOT_RUN):
-    if PASSED.fullmatch(said):
+    passed = PASSED.fullmatch(said)
+    if passed and not (passed[1] and EMPTY.fullmatch(passed[1].strip())):
         return "passed"
     return "idle" if excuse(said, beside, forms) else "failed" if said == "FAIL" else "unclear"
 
 
 def as_case(record, report):
     forms = OUT_OF_SCOPE if report in ("Requirements", "Journeys") else NOT_RUN
-    names = list(record)
-    found = [(record[name], outcome(record[name], " ".join(record[after] for after in names[names.index(name) + 1:] if after not in RESULTS), forms)) for name in names if name in RESULTS]
+    found = [(said, outcome(said, record.get(REASON, ""), forms)) for name, said in record.items() if name.capitalize() in RESULTS]
     # Each result of a row counts, so the worst one decides. A row without any is unclear.
     said, ended = min(found, key=lambda one: ["failed", "unclear", "idle", "passed"].index(one[1]), default=("", "unclear"))
     return Case(record.get("ID") or next(iter(record.values())), said, ended, record)
@@ -53,7 +54,7 @@ def cases(body, report):
     for _, text in sections(body, report):
         listed, *proofs = re.split(r"^### ", prose(text), flags=re.M) if report == "Staging verification" else [prose(text)]
         found += [rows for rows in tables(listed) if rows]
-        found += [rows for proof in proofs for rows in tables(proof) if rows and set(RESULTS) & set(rows[0])]
+        found += [rows for proof in proofs for rows in tables(proof) if rows and set(RESULTS) & {name.capitalize() for name in rows[0]}]
     return [as_case(record, report) for rows in found for record in rows]
 
 

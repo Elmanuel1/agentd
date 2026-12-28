@@ -41,7 +41,7 @@ class Results(unittest.TestCase):
 
     def test_a_table_inside_a_proof_lists_cases_only_when_it_has_a_result(self):
         listed = "| Case | Result |\n|---|---|\n| a | PASS |\n\n### AB-2: It is gone\n"
-        for table, expected in [("| Step | Answer |\n|---|---|\n| read it | 404 |", []), ("| Step | Status |\n|---|---|\n| read it | 404 |", [("read it", "unclear")]), ("| Case | Result |\n|---|---|\n| b | PASS |", [("b", "passed")])]:
+        for table, expected in [("| Step | Answer |\n|---|---|\n| read it | 404 |", []), ("| Step | Status |\n|---|---|\n| read it | 404 |", [("read it", "unclear")]), ("| Step | STATUS |\n|---|---|\n| read it | 404 |", [("read it", "unclear")]), ("| Case | Result |\n|---|---|\n| b | PASS |", [("b", "passed")])]:
             with self.subTest(table=table):
                 self.assertEqual([("a", "passed"), *expected], self.outcomes(listed + table, before=REQUIREMENTS))
 
