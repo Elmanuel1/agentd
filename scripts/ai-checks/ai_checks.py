@@ -19,10 +19,10 @@ from pathlib import Path
 
 import page
 from checks import judge_checks, judge_files, judge_latest, judge_requirements
-from pr_body import EMPTY, SKILL_COLUMNS, USER_OK, prose, section, sections, table
+from pr_body import SKILL_COLUMNS, USER_OK, is_empty, prose, section, sections, table
 from results import REPORTS, cases
 from reviews import judge_entries, judge_outcomes, judge_rounds, judge_why, refused_skills, skill_name
-from rendered import markdown
+from rendered import markdown, shown
 from rules import load_rules, paths, triggered
 
 DESIGN = re.compile(r"\s*(?:##? [^\w\n]*Summary\b[^\n]*\s+)?\**Design\**:\**\s*(?:\[[^\]]*\]\(|<)?(https://github\.com/[\w.-]+/[\w.-]+/pull/\d+|(?:[\w.-]+/[\w.-]+)?#\d+)", re.I)
@@ -47,13 +47,13 @@ def skill_rows(body):
 
 
 def judge_used(proof, body, reasons):
-    if EMPTY.fullmatch(proof):
+    if is_empty(proof):
         return "MISSING", "says used but names no proof"
     for rule in reasons:
-        if rule.design and not DESIGN.match(body):
+        if rule.design and not DESIGN.match(shown(body)):
             return "MISSING", 'the description must open with its design: "Design: <link to the design pull request>"'
         text = section(body, rule.section) if rule.section else ""
-        if rule.section and EMPTY.fullmatch(text.strip()):
+        if rule.section and is_empty(text):
             return "MISSING", f"says used, but there is nothing under ## {rule.section}"
         found = cases(body, rule.section) if rule.section in REPORTS else []
         if rule.section == "Tests" and not found:
@@ -69,7 +69,7 @@ def judge_used(proof, body, reasons):
 
 
 def judge_skipped(skill, reason, config, high_stakes):
-    if EMPTY.fullmatch(USER_OK.sub("", reason).strip()):
+    if is_empty(USER_OK.sub("", reason)):
         return "MISSING", "gives no reason"
     if (skill in config["required"] or high_stakes) and not USER_OK.search(reason):
         return "ASK", 'skipping this needs the user: do it, or add "(user OK YYYY-MM-DD)" once they agree'
@@ -165,17 +165,17 @@ def main(pull_request_path, files_path, artifact_path):
     needed, findings = check(config, rules, body, files)
     reviewed = is_reviewed(needed, body)
     checks = [*judge_files(files, pull_request["changed_files"]), *judge_checks(config, files, body, reviewed), *judge_requirements(config, files, body), *(judge_latest(body, pull_request["head"]["sha"]) if reviewed else [])]
-    text = report(needed, findings, checks, body)
+    text = shown(report(needed, findings, checks, body))
     with open(os.environ.get("GITHUB_STEP_SUMMARY", os.devnull), "a") as summary:
         summary.write(text)
     print(text)
     Path(artifact_path).write_text(json.dumps({
         "type": "embedded_html", "commit_oid": pull_request["head"]["sha"],
-        "body": page.render(pull_request["title"], (DESIGN.match(body) or ["", ""])[1], needed, findings, checks, body, reviewed)}))
+        "body": shown(page.render(pull_request["title"], (DESIGN.match(shown(body)) or ["", ""])[1], needed, findings, checks, body, reviewed))}))
     open_ones = [(finding.skill, finding.detail) for finding in gaps(findings)] + [(check.name, check.detail) for check in gaps(checks)]
     draft = pull_request.get("draft", False)
     for name, detail in open_ones:
-        print(message("warning" if draft else "error", name, detail))
+        print(shown(message("warning" if draft else "error", name, detail)))
     return 1 if open_ones and not draft else 0
 
 

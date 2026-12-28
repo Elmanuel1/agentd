@@ -33,6 +33,7 @@ TEST, REQUIREMENT, BUGS = "It cannot be read | PASS |", "A deleted note stays de
 PICTURE = '<a target="_blank" rel="noopener noreferrer" href="https://a.b/c.png"><img src="https://a.b/c.png" alt="{}" style="max-width: 100%;"></a>'
 CHECKBOX = '<ul class="contains-task-list">\n<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" aria-label="Incomplete task"> The load test</li>\n</ul>'
 FOOTNOTE = '<sup><a href="#user-content-fn-1-e1" id="user-content-fnref-1-e1" data-footnote-ref="" aria-describedby="footnote-label">1</a></sup>'
+NOTE = '<div class="markdown-alert markdown-alert-{}" dir="auto"><p class="markdown-alert-title" dir="auto"><svg data-component="Octicon" class="octicon octicon-{} mr-2" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M0"></path></svg>{}</p><p dir="auto">One run is enough.</p>\n</div>'
 EMOJI = '<g-emoji class="g-emoji" alias="x">{}</g-emoji>'
 SPANNED = '<table role="table"><tbody><tr><th>Test</th><th colspan="2">Result</th></tr><tr><td>b</td><td>PASS</td><td>broken</td></tr></tbody></table>'
 # What GitHub makes of each, under ## Tests or beside a pass in its table.
@@ -46,11 +47,25 @@ UNKNOWN_HTML = {
     "a merged cell": SPANNED.replace(' colspan="2"', "").replace("<td>b", '<td rowspan="2">b'),
     "a line break in code": '<code class="notranslate">a<br>b</code> FAIL <code class="notranslate">c</code>',
     "empty code that looks like a fence": "<p><code></code><code></code></p><p>FAIL</p><p><code></code><code></code></p>",
+    "a link over a part of the word": 'FA<a href="https://a.b" rel="nofollow">IL</a>',
+    "code marks over a part of the word": "FA<code>I</code>L",
+    "code marks over the end of the word": "FA<code>IL</code>",
+    "code marks over the start of the word": "<code>FA</code>IL",
+    "a failure between two pieces of code": "<code>a</code> it FAILED <code>b</code>",
+    "a failure that touches a piece of code": "<code>a</code>-FAIL-<code>b</code>",
+    "a failure between two links with a backtick": '<a href="https://a.b/`">a</a> it FAILED <a href="https://a.b/`">b</a>',
+    "a character inside the word that does not show": "FA\ufe0fIL",
+    "a stand-in the author typed": "PASS \ue010",
+    "a character after a letter that does not show": "done\ufe0f",
+    "a warning": NOTE.format("warning", "alert", "Warning"),
+    "a caution": NOTE.format("caution", "stop", "Caution"),
     "a picture in code": '<code><img src="https://a.b/c.png" alt="FAIL"></code>',
     "a picture in a block of code": '<pre><img src="https://a.b/c.png" alt="FAIL"></pre>',
     "a checkbox in a block of code": f"<pre>{CHECKBOX}</pre>",
-    "a line of its own in code": "<div><code>a\nb</code> FAIL <code>c</code></div>",
+    "a line of its own in code": "<div><code>a\n2</code> FAIL <code>3</code></div>",
     "a diagram": '<section class="js-render-needs-enrichment" data-type="mermaid"><div class="js-render-enrichment-target" data-plain="graph TD"><pre lang="mermaid" class="notranslate">graph TD</pre></div></section>',
+    "words in another label": '<span aria-label="FAIL">x</span>',
+    "a failure as a bare address": '<a href="https://a.b/fail" rel="nofollow">https://a.b/fail</a>',
     "words that only show on hover": '<span title="FAIL">PASS</span>',
     "an element nobody has seen yet": "<newer>x</newer>",
     **{f"the emoji {mark}": EMOJI.format(mark) for mark in ("\u203c\ufe0f", "\u2049\ufe0f", "\u3030\ufe0f", "\u2194\ufe0f")},
@@ -66,6 +81,7 @@ KNOWN = {
     "a finding with another ID, open for a round": with_finding("F-1 | 1 | a leak | FIXED | a1b2c3d | R3", "| 1 | e5f6a7b | FAIL | 1 | 0 |\n| 2 | e5f6a7c | FAIL | 0 | 1 |\n| 3 | a1b2c3d | PASS | 0 | 0 |\n"),
     "a finding the user dropped": with_finding("R1-1 | 1 | the upload failed | DROPPED (user OK 2030-01-02) | | "),
     "a skill the change does not need": changed("| pr-body | w |", "| writing | w | Not used: no guide changes |\n| pr-body | w |"),
+    "a colored tick": after("Tests", "The load test \u2714\ufe0f"),
     "a quoted state in code marks": changed("## Tests\n", "## Staging verification\n### AB-2: It shows `FAILED`\nThe page says `FAILED ❌`.\n\n## Tests\n"),
     "a failure in a block of code": changed("## Tests\n", "## Staging verification\n### AB-2: It says so\n\n```\nFAILED ❌\n```\n\n## Tests\n"),
     "a reason that says what fails without the fix": changed("Every case was run and the result was right.", "The test fails when the rule is taken out."),
@@ -100,8 +116,20 @@ UNKNOWN = {
     **{f"the finding {said!r}": with_finding(f"R1-1 | 1 | a leak | {said}") for said in ("OPEN | | ", "FIXED | a1b2c3d | ", "FIXED | a1b2c3d | R1", "FIXED | a1b2c3d | R7", "FIXED | a1b2c3d | later", "fixed | a1b2c3d | R2", "FIXED (unverified) | a1b2c3d | R2", "DROPPED | | ")},
     **{f"the last round {said!r}": changed(ROUNDS, f"| 1 | a1b2c3d | {said} |\n") for said in ("PASS | 0 | none", "Passed | 0 | 0", "PASS | 0 | 1", "PASS ⏳ | 0 | 0")},
     "an earlier round in another form": with_finding("R1-1 | 1 | a leak | FIXED | a1b2c3d | R2", TWO_ROUNDS.replace("FAIL", "broken")),
+    "a file's name in the reviewer's reason": changed("Every case was run and the result was right.", "I ran a_name and the result was right."),
     "the reviewer's entry in another form": changed("| AB-2 | PASS |", "| AB-2 | Met |"),
+    # Words that look like a link and are none, because an address has no space
+    **{f"the typed link {new!r}": changed(old, new) for old, new in {
+        TEST: "It cannot be read | [PASS](it crashed) |", REQUIREMENT: "A deleted note stays deleted | [PASS](not yet) |", BUGS: "| Bugs | [PASS](not run yet) | nothing found |",
+        "| AB-2 | PASS |": "| AB-2 | [PASS](it crashed) |", "| pr-body | PASS |": "| pr-body | [PASS](not checked) |", "| pr-body | w | Used: the agreed plan |": "| pr-body | w | [Used: the agreed plan](not yet) |",
+        "Used: 1 round, PASS": "[Used: 1 round, PASS](not done)"}.items()},
+    **{f"the last round with {said!r}": changed(ROUNDS, f"| 1 | a1b2c3d | {said} |\n") for said in ("[PASS](2 checks were not run) | 0 | 0", "PASS | 0 | [0](3 still open)")},
+    **{f"the finding with {said!r}": with_finding(f"R1-1 | 1 | a leak | {said}") for said in ("[FIXED](not yet) | a1b2c3d | R2", "FIXED | a1b2c3d | [R2](not read yet)")},
+    "stars that show": changed(TEST, "It cannot be read | \\*\\*PASS\\*\\* |"),
+    **{f"a larger heading {name!r}": changed(f"## {name}\n", f"# {name}\n") for name in ("Requirements", "Tests", "Skills", "Reviews")},
+    "a part under a larger heading": changed("## Tests\n", "# Tests\n").replace("\n\n## Skills", "\n\n## Integration\n| Test | Result |\n|---|---|\n| b | FAIL |\n\n## Skills"),
     # A heading, a table or an icon the check does not know
+    **{f"the second heading {heading!r}": f"{BODY}\n\n## {heading}\n| Case | Result |\n|---|---|\n| b | {said} |" for said in ("PASS", "FAIL") for heading in ("2. Staging verification", "Pending Staging verification", "The Tests", "Tests2", "2. Reviews", "Te\u200bsts")},
     **{f"the heading {heading!r}": changed("## Tests\n", f"## {heading}\n") for heading in ("Tests: FAIL", "Tests: it crashed", "❌ Tests", "🧪 Tests", "FAIL Tests", "Tests: PASS")},
     "a table with other columns under Reviews": f"{BODY}\n\n| Area | State |\n|---|---|\n| Bugs | broken |",
     "a table with other columns under Skills": changed("## Reviews\n", "| Tool | State |\n|---|---|\n| lint | broken |\n\n## Reviews\n"),
@@ -134,12 +162,26 @@ class Wording(unittest.TestCase):
                     self.assertRegex("".join(messages), '(holds something the check does not know|says ")')
         for body in (after("Tests", "HERE"), beside):
             self.assertEqual(0, run(body, CODE, html="<strong>twice</strong>")[0])
+        for name, html in (("a link", '<a href="https://a.b/fail-over" rel="nofollow">the run</a>'), ("a keyword", '<span class="issue-keyword tooltipped tooltipped-se" aria-label="This pull request closes issue #12.">Fixes</span> <a class="issue-link js-issue-link" href="https://github.com/a/b/issues/12">#12</a>')):
+            for body in (after("Tests", "HERE"), beside):
+                with self.subTest(name=name):
+                    self.assertEqual((0, []), run(body, CODE, html=html)[:2])
+        for name, icon in (("note", "info"), ("tip", "light-bulb"), ("important", "report")):
+            with self.subTest(name=name):
+                self.assertEqual((0, []), run(after("Tests", "HERE"), CODE, html=NOTE.format(name, icon, name.title()))[:2])
+
+    def test_a_placeholder_says_nothing_whatever_marks_it_carries(self):
+        for proof, code in [("**TBD**", 1), ("_none_", 1), ("~~todo~~", 1), ("`n/a`", 1), ("[none](https://a.b)", 1), ("\\*\\*TBD\\*\\*", 1), ("**the agreed plan**", 0), ("[the plan](https://a.b)", 0), ("`make plan`", 0)]:
+            with self.subTest(proof=proof):
+                self.assertEqual(code, test_whole_run.WholeRun().run_check(changed("Used: the agreed plan", f"Used: {proof}"), CODE)[0])
+                self.assertEqual(code, test_whole_run.WholeRun().run_check(changed("| Removals | not applicable | nothing found |", f"| Removals | not applicable | {proof} |"), CODE)[0])
 
     def test_a_picture_belongs_under_the_heading_of_a_proof(self):
         for before, alt, code in [("### AB-2: The list\n", "The empty list", 0), ("### AB-2: The list\n", "The upload failed", 1), ("", "The empty list", 1), ("### AB-2: The list HERE\n", "The empty list", 1), ("### AB-2: The list\n| Step | Page |\n|---|---|\n| 1 | HERE |\n\n", "The empty list", 1)]:
             with self.subTest(before=before, alt=alt):
                 body = changed("## Tests\n", f"## Staging verification\n{before}HERE\n\n## Tests\n")
                 self.assertEqual(code, test_whole_run.WholeRun().run_check(body, CODE, html=PICTURE.format(alt))[0])
+                self.assertEqual(code, test_whole_run.WholeRun().run_check(body, CODE, html=PICTURE.format(alt).replace("<img ", '<img data-animated-image="" '))[0])
 
     def test_the_message_names_the_line_and_what_to_do(self):
         self.assertEqual(['## Tests says "failed" in the line "- the export failed twice": reword it, or put a quoted state in `code marks`'], judge_wording("## Tests\n- the export failed twice"))

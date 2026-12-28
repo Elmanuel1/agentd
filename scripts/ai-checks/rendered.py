@@ -1,19 +1,26 @@
 """Reads the description as GitHub shows it, so what counts as a table, a heading, code or a comment is GitHub's decision."""
 import re
 from html.parser import HTMLParser
+from urllib.parse import quote
 
 UNKNOWN = "\u2370"  # stands where GitHub shows something this reader does not know, so no exact form matches there
+# A character that would read as a mark goes on as a stand-in, so only the reader can write a mark, and a backtick as a quote mark.
+# What an author types in place of a stand-in is a character nobody knows.
+STANDS_FOR = dict(zip("\ue010\ue011\ue012\ue013\ue014", "*_~[]"))
+TYPED = str.maketrans({**{mark: stand_in for stand_in, mark in STANDS_FOR.items()}, **dict.fromkeys(STANDS_FOR, UNKNOWN), "`": "'"})
 MARKS = {"strong": "**", "b": "**", "em": "_", "i": "_", "del": "~~", "s": "~~", "strike": "~~", "code": "`"}
 ANY = {"class", "dir", "id", "role"}
 LINK = {"href", "rel", "target", "data-hovercard-type", "data-hovercard-url", "data-error-text", "data-id", "data-permission-text", "data-url", "data-octo-click", "data-octo-dimensions"}
 # The elements a description is made of, with the attributes GitHub gives each. Every other one leaves the sign above.
 INLINE = {**{tag: set() for tag in (*MARKS, "br", "ins", "kbd", "samp", "span", "sub", "sup", "tt")}, "a": LINK, "g-emoji": {"alias"},
-          "img": {"src", "alt", "style", "width", "height", "data-canonical-src"}}
+          "img": {"src", "alt", "style", "width", "height", "data-canonical-src", "data-animated-image"}}
 BLOCKS = {**{tag: set() for tag in ("p", "ul", "li", "blockquote", "hr", "table", "thead", "tbody", "tr", "summary", "markdown-accessiblity-table", "markdown-accessibility-table", *(f"h{level}" for level in range(1, 7)))},
           "details": {"open"}, "ol": {"start"}, "td": {"align"}, "th": {"align"}, "pre": {"lang"}, "div": {"data-snippet-clipboard-copy-content"},
           "video": {"src", "data-canonical-src", "controls", "muted", "style"}}
 KNOWN = {**INLINE, **BLOCKS}
-VIDEO_ICON = "octicon-device-camera-video"  # GitHub draws it beside the name of a video
+KEYWORD = {"aria-label"}  # GitHub explains the word in "Fixes #12" there
+DRAWINGS = {"octicon-device-camera-video", "octicon-info", "octicon-light-bulb", "octicon-report"}  # beside the name of a video, and on a note, a tip and an important note
+ADDRESS = "%:/?#@!$&'*+,;=~"  # what an address keeps. A bracket, a space or a backtick would end the link
 NESTED = "####### "  # a heading in a quote, a note or a list: it is read for a failure, and ends no section
 # Links GitHub makes of a commit, a pull request or a person. Their text is what the author wrote.
 MADE_BY_GITHUB = {"commit-link", "issue-link", "user-mention", "team-mention"}
@@ -48,8 +55,9 @@ class Reader(HTMLParser):
         attributes = dict(attributes)
         self.starts.get(tag, self.mark)(tag, attributes)
         self.drawing = tag == "svg"
-        video = self.drawing and VIDEO_ICON in (attributes.get("class") or "").split()
-        if not video and (tag not in KNOWN or set(attributes) - KNOWN[tag] - ANY):
+        names = set((attributes.get("class") or "").split())
+        drawn = self.drawing and DRAWINGS & names
+        if not drawn and (tag not in KNOWN or set(attributes) - KNOWN[tag] - ANY - (KEYWORD if "issue-keyword" in names else set())):
             self.refuse()
 
     def handle_endtag(self, tag):
@@ -58,8 +66,8 @@ class Reader(HTMLParser):
             self.ends.get(tag, self.end_block if tag in BLOCKS else self.mark)(tag)
 
     def handle_data(self, data):
-        # In plain Markdown a backtick only marks code, so one that is a character of the text turns into a quote mark. A cell has no block of code.
-        self.text.append(data if self.code and not self.outside else data.replace("`", "'"))
+        # A cell has no block of code.
+        self.text.append(data if self.code and not self.outside else data.translate(TYPED))
 
     def refuse(self):
         # A block of code is left out of what is read, so the sign stands before it.
@@ -124,8 +132,8 @@ class Reader(HTMLParser):
     def end_link(self, _):
         start, address = self.links.pop()
         words = "".join(self.text[start:])
-        if address and words.strip() and words != address and not words.startswith("!["):
-            self.text[start:] = [f"[{words}]({address})"]
+        if address and words.strip() and shown(words) != address and not words.startswith("!["):
+            self.text[start:] = [f"[{words}]({quote(address, safe=ADDRESS)})"]
 
     def end_nested(self, _):
         self.end_block()
@@ -162,6 +170,11 @@ class Reader(HTMLParser):
         lines = [f"| {' | '.join(row)} |" for row in rows]
         # One inside a cell, where a table only lays out the page, is read as a table of its own.
         self.blocks += ["\n".join([lines[0], "|" + "---|" * len(rows[0]), *lines[1:]])] if rows else []
+
+
+def shown(text):
+    """The text as GitHub shows it, with the characters its author typed."""
+    return text.translate(str.maketrans(STANDS_FOR))
 
 
 def markdown(html):

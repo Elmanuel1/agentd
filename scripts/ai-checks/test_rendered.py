@@ -3,7 +3,7 @@ import unittest
 from html import escape
 
 from pr_body import table
-from rendered import markdown
+from rendered import markdown, shown
 from results import cases
 from wording import judge_wording
 
@@ -19,9 +19,15 @@ def row(*cells):
 def inline(text):
     """The marks inside a line as the HTML GitHub makes of them."""
     parts = re.split(r"(`[^`]+`)", escape(text))
+    parts = [part if part[:1] == "`" else typed(part) for part in parts]
     for mark, tag in (("\\*\\*", "strong"), ("\\*", "em"), ("~~", "del")):
         parts = [part if part[:1] == "`" else re.sub(rf"{mark}(.+?){mark}", rf"<{tag}>\1</{tag}>", part) for part in parts]
     return "".join(f"<code>{part.strip('`')}</code>" if part[:1] == "`" and len(part) > 1 else part for part in parts)
+
+
+def typed(text):
+    """A mark behind a backslash is a character of the text."""
+    return re.sub(r"\\([*_~\[\]])", lambda mark: f"&#{ord(mark[1])};", text)
 
 
 def as_github(body):
@@ -125,6 +131,12 @@ class Rendered(unittest.TestCase):
     def test_code_stays_on_one_line_and_a_picture_is_its_words(self):
         self.assertEqual("`a b`", markdown("<p><code>a<br>b</code></p>"))
         self.assertEqual("![The  list ]", markdown('<p><a href="https://a.b/c.png"><img src="https://a.b/c.png" alt="The [list]"></a></p>'))
+
+    def test_what_an_author_types_is_never_a_mark(self):
+        read = markdown('<p>*a* _b_ ~~c~~ [d](e) <strong>f</strong> <a href="https://a.b/(g) `">h</a></p>')
+        self.assertEqual("*a* _b_ ~~c~~ [d](e) **f** [h](https://a.b/%28g%29%20%60)", shown(read))
+        self.assertEqual("https://a.b/c_d", shown(markdown('<p><a href="https://a.b/c_d">https://a.b/c_d</a></p>')))
+        self.assertEqual(["**", "**", "[", "]"], re.findall(r"\*\*|[*_~\[\]]", read))
 
     def test_a_struck_out_pass_is_not_one(self):
         for tag in ("del", "s", "strike"):

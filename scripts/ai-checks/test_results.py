@@ -45,6 +45,12 @@ class Results(unittest.TestCase):
             with self.subTest(table=table):
                 self.assertEqual([("a", "passed"), *expected], self.outcomes(listed + table, before=REQUIREMENTS))
 
+    def test_a_table_under_a_heading_that_names_no_requirement_lists_cases(self):
+        for heading in ("Cases", "Regression", "AB2", "The rest of AB-2"):
+            with self.subTest(heading=heading):
+                self.assertEqual([("delete twice", "unclear")], self.outcomes(f"### {heading}\n| Case | Outcome |\n|---|---|\n| delete twice | crashed |", before=REQUIREMENTS))
+        self.assertEqual([], self.outcomes("### `AB-2`, AB-3: Gone\n| Case | Outcome |\n|---|---|\n| delete twice | 404 |", before=REQUIREMENTS))
+
     def test_a_sample_in_code_is_no_case(self):
         self.assertEqual([], self.outcomes("```\n| Case | Result |\n|---|---|\n| a | PASS |\n```"))
 

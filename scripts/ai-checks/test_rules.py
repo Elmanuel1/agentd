@@ -24,6 +24,7 @@ EXAMPLES = [
     ("a change to the database's tables", MIGRATION, "x"),
     ("a new or changed endpoint", "crates/resources/files/src/routes.rs", '        .route("/things", get(list))'),
     ("who may call the API", "crates/api/src/edge/auth.rs", "x"),
+    ("what a caller, a tool or agentd itself may reach", "crates/shared/src/net.rs", "x"),
     ("how a secret is stored", "crates/resources/vaults/src/lib.rs", "x"),
     ("a new outside call", CODE, "    let http = reqwest::Client::builder()"),
     ("cloud permissions", "deploy/iam/a-policy.json", "x"),
@@ -126,6 +127,9 @@ class Kinds(unittest.TestCase):
     def test_only_a_high_stakes_skip_asks_the_user(self):
         for path, skill, expected in [(CODE, "design", "REVIEW"), (CODE, "security", "ASK"), (CODE, "review", "ASK"), ("docs/a.md", "pr-body", "ASK"), (MIGRATION, "design", "ASK"),
                                       ("crates/api/src/edge/auth.rs", "design", "ASK"), ("crates/shared/src/hash.rs", "design", "ASK"), ("crates/api/src/session_grants.rs", "design", "ASK"), ("crates/resources/webhooks/src/endpoints/service.rs", "design", "ASK"), ("crates/resources/webhooks/src/endpoints.rs", "design", "ASK"), ("crates/resources/api-keys/src/lib.rs", "design", "ASK"), *[(f"crates/adapters/store-postgres/src/entities/{name}.rs", "design", "ASK") for name in ("vault_secrets", "vault_secrets/cipher", "api_keys", "admin_keys", "vault_credentials", "vault_credentials/write", "vaults", "vaults/archive", "vaults/secret", "webhook_endpoints/secrets", "webhook_endpoints")],
+                                      *((f"crates/{path}", "design", "ASK") for path in ("resources/work/src/caller.rs", "resources/files/src/session.rs", "engine/src/turn/policy.rs", "shared/src/tenancy.rs", "shared/src/net.rs", "shared/src/net/refused.rs",
+                                                                                     "engine/src/turn/policy/mcp.rs", "engine/src/mcp/servers/reach.rs", "resources/environments/src/networking.rs", "resources/sessions/src/service/egress.rs")),
+                                      ("deploy/helm/agentd/templates/networkpolicy.yaml", "design", "ASK"), ("deploy/helm/agentd/templates/serviceaccounts.yaml", "design", "ASK"),
                                       ("crates/resources/work/src/secret.rs", "design", "ASK"), ("crates/adapters/store-postgres/src/schema/vault_secrets_table.rs", "design", "ASK"), ("crates/resources/vaults/src/lib.rs", "design", "ASK"), ("crates/resources/work/src/tokens.rs", "design", "ASK"), ("crates/adapters/aws-common/src/iam.rs", "design", "ASK"), ("crates/resources/webhooks/src/sign.rs", "design", "ASK"), ("deploy/iam/a-policy.json", "design", "ASK"), ("crates/resources/agents/src/lib.rs", "design", "REVIEW")]:
             with self.subTest(path=path, skill=skill):
                 body = f"## Skills\n{ai_checks.TEMPLATE}\n| {skill} | w | Not used: a renamed label |\n\n{reviewed([skill])}"

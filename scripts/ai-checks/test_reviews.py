@@ -100,12 +100,12 @@ class Reviews(unittest.TestCase):
 
     def test_a_finding_that_is_not_closed_keeps_the_review_open(self):
         header = "| ID | Round | Finding | Status | Fixed in | Verified |\n|---|---|---|---|---|---|\n"
-        for row, verdict in [("1 | a leak | FIXED | b2 | R2", "OK"), ("1 | a leak | FIXED | b2 | 2", "OK"), ("1 | a leak | **FIXED** | b2 | R2", "OK"), ("2 | a leak | DROPPED (user OK 2030-01-02) | |", "OK"),
+        for row, verdict in [("1 | a leak | FIXED | b2 | R2", "OK"), ("1 | a leak | FIXED | b2 | 2", "OK"), ("1 | a leak | **FIXED** | b2 | R2", "OK"), ("1 | a leak | DROPPED (user OK 2030-01-02) | |", "OK"),
                              *[(f"1 | a leak | {status} | b2 | R2", "MISSING") for status in ("DROPPED", "DROPPED (user OK 2030-01-02), open again", "FIXED (unverified)", "NOT FIXED", "OPEN", "STILL OPEN", "")],
                              *[(f"1 | a leak | FIXED | b2 | {verified}", "MISSING") for verified in ("", "R1", "R3", "yes", "the bot")],
                              *[(f"{place} | a leak | {status}", "MISSING") for place in ("Round 1", "R1", "last", "the bot", "", "7") for status in ("FIXED | b2 | R2", "DROPPED (user OK 2030-01-02) | |")]]:
             with self.subTest(row=row):
-                self.assertEqual(verdict, self.judged("", f"{header}| R1-1 | {row} |", 2).verdict)
+                self.assertEqual(verdict, self.judged("", f"{header}| R1-1 | {row} |", 2, found=int(row.startswith("1 |"))).verdict)
         self.assertIn("R1-1 must be FIXED", self.judged("", f"{header}| R1-1 | 1 | a leak | OPEN | | |", 2).detail)
         self.assertIn("every new finding of round 1", self.judged("", header + "| R1-1 | 1 | a leak | FIXED | b2 | R2 |\n" * 2, 2, found=2).detail)
         self.assertEqual("OK", self.judged("", f"{header}| - | 1 | a leak | FIXED | b2 | R2 |\n| - | 1 | a typo | FIXED | b2 | R2 |", 2, found=2).verdict)

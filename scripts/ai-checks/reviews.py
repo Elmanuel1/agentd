@@ -2,7 +2,8 @@
 import re
 from collections import Counter
 
-from pr_body import EMPTY, ENTRY_COLUMNS, ISSUE_COLUMNS, ROUND_COLUMNS, WHY_COLUMNS, requirement, section, table
+from pr_body import ENTRY_COLUMNS, ISSUE_COLUMNS, ROUND_COLUMNS, WHY_COLUMNS, is_empty, requirement, section, table
+from rendered import shown
 from results import REPORTS, cases
 
 # What each cell of a round says. A round that did not pass says FAIL.
@@ -31,7 +32,7 @@ def issues(reviews):
     """The findings, by column name, and whether each is closed."""
     rounds = [row[0] for row in table(reviews, ROUND_COLUMNS)]
     found = [dict(zip(ISSUE_COLUMNS, row)) for row in table(reviews, ISSUE_COLUMNS)]
-    return [{**issue, "ID": "" if EMPTY.fullmatch(issue["ID"]) else issue["ID"], "closed": is_closed(issue, rounds)} for issue in found]
+    return [{**issue, "ID": "" if is_empty(issue["ID"]) else issue["ID"], "closed": is_closed(issue, rounds)} for issue in found]
 
 
 def is_closed(issue, rounds):
@@ -58,9 +59,9 @@ def judge_count(reviews):
     """What is wrong with the counts of the rounds, or an empty string. Each cell of the rounds is a form open_rounds knows."""
     rounds, found = table(reviews, ROUND_COLUMNS), issues(reviews)
     listed = Counter(number for number, _ in {(issue["Round"], issue["ID"] or issue["Finding"]) for issue in found})
-    short = [row[0] for row in rounds if listed[row[0]] < int(row[3])]
-    if short:
-        return f"## Reviews needs a table with the columns {', '.join(ISSUE_COLUMNS)} that lists every new finding of round {', '.join(short)}"
+    differ = [row[0] for row in rounds if listed[row[0]] != int(row[3])]
+    if differ:
+        return f"## Reviews needs a table with the columns {', '.join(ISSUE_COLUMNS)} that lists every new finding of round {', '.join(differ)}, as many as the row of the round counts"
     wrong = miscounted(rounds, found)
     return f"the findings listed do not add up to what round {', '.join(wrong)} says is still open" if wrong else ""
 
@@ -137,7 +138,7 @@ def judge_reason(verdict, why):
     sentences = [sentence.split() for sentence in re.split(r"[.!?](?:\s+|$)", why) if sentence]
     if sum(map(len, sentences)) < 5:
         return "MISSING", "the reviewer's reason must be a full sentence that says why it passes"
-    if CODE.search(why) or max(map(len, sentences)) > LONGEST_SENTENCE:
+    if CODE.search(shown(why)) or max(map(len, sentences)) > LONGEST_SENTENCE:
         return "MISSING", f"the reviewer's reason must be in plain words: no code or file names, and at most {LONGEST_SENTENCE} words in a sentence"
     return "PASS", why
 

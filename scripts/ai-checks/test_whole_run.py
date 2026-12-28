@@ -25,7 +25,9 @@ class WholeRun(unittest.TestCase):
             paths[0].write_text(json.dumps({"title": "x", "body_html": as_github(body or "HERE").replace("HERE", html), "head": {"sha": "a1b2c3d4"}, "draft": draft, "changed_files": changed_files}))
             paths[1].write_text(json.dumps([changed(name)]))
             with mock.patch.dict("os.environ", GITHUB_STEP_SUMMARY=str(Path(folder) / "summary")), redirect_stdout(io.StringIO()) as out:
-                return ai_checks.main(*map(str, paths)), re.findall("::(?:error|warning).*", out.getvalue()), json.loads(paths[2].read_text())["body"] if paths[2].exists() else ""
+                code = ai_checks.main(*map(str, paths))
+            self.assertNotRegex(out.getvalue(), "[\ue010-\ue014]")
+            return code, re.findall("::(?:error|warning).*", out.getvalue()), json.loads(paths[2].read_text())["body"] if paths[2].exists() else ""
 
     def test_the_request_names_the_commit_and_carries_the_verdict_and_the_proof(self):
         body = ("Design: #12\n\n## Requirements\n| ID | Requirement | Status |\n|---|---|---|\n| AB-2 | locked | PASS |\n\n## Staging verification\n"
@@ -93,7 +95,7 @@ class WholeRun(unittest.TestCase):
         self.assertIn("rollout: the reviewer says FAIL", messages[0])
 
     def test_a_pass_reads_the_same_however_it_is_written(self):
-        for old, new in [("| AB-2 | PASS |", "| AB-2 | **PASS** |"), ("Design: #12", "**Design**: #12"), ("| Bugs | PASS", "| Bugs | **PASS**")]:
+        for old, new in [("| AB-2 | PASS |", "| AB-2 | **PASS** |"), ("Design: #12", "Design: a/b_c#12"), ("| AB-2 | PASS |", "| \\[AB-2\\] | PASS |"), ("Design: #12", "**Design**: #12"), ("| Bugs | PASS", "| Bugs | **PASS**")]:
             with self.subTest(new=new):
                 self.assertEqual((0, []), self.run_check(self.CODE_BODY.replace(old, new), CODE)[:2])
         self.assertEqual((0, []), self.run_check(f"{self.CODE_BODY}\n\n| Check | Result | Detail |\n|---|---|---|\n| Sketches | Not applicable | there are none |", CODE)[:2])
@@ -108,6 +110,14 @@ class WholeRun(unittest.TestCase):
         for proof, code in [(text, 1) for text in ("TODO rewrite this", "TBD once CI is green", "Pending review", "pending: a run")] + [("pending rows are described too", 0)]:
             with self.subTest(proof=proof):
                 self.assertEqual(code, self.run_check(body.replace("the template", proof), "docs/a.md")[0])
+
+    def test_what_an_author_typed_is_shown_as_typed(self):
+        body = f"Design: a/b_c#12\n\n## Skills\n{ai_checks.TEMPLATE}\n| pr-body | w | Used: a_name \\*here\\* |\n\n## Tests\n| Test | Result |\n|---|---|\n| [b] | broken_run |"
+        _, messages, page = self.run_check(body, "docs/a.md")
+        self.assertIn("a_name *here*", page)
+        self.assertIn("a/b_c#12", page)
+        self.assertIn("[b] did not pass", messages[0])
+        self.assertNotRegex(page, "[\ue010-\ue014]")
 
     def test_a_list_of_files_cut_short_is_a_gap(self):
         for draft, code, level in [(False, 1, "error"), (True, 0, "warning")]:

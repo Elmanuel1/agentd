@@ -4,7 +4,7 @@ import re
 from html import escape
 
 from pr_body import FENCE, PICTURE, masked, requirement, section
-from results import NAME_END, heading, name_in_heading, plain
+from results import heading, name_in_heading, plain, proof_title
 
 # Around a number while its JSON is laid out, so that 12.50 is not shown as 12.5.
 NUMBER = "\ue000"
@@ -17,13 +17,13 @@ TOKENS = re.compile(r"""
 
 def blocks(body):
     """The text under each "### <ID>, <ID>: <what it shows>" heading, by requirement ID."""
-    found, names, text = {}, heading(body), section(body, "Staging verification")
+    found, one, names, text = {}, name_in_heading(body), heading(body), section(body, "Staging verification")
     starts = [start.end() for start in re.finditer(r"^### ", masked(text), re.M)]
     for start, end in zip(starts, [*(start - len("### ") for start in starts[1:]), len(text)]):
         line, _, rest = text[start:end].partition("\n")
         line = line.replace("`", "")
-        title = re.match(rf"{names}{NAME_END}", line)
-        for name in re.findall(rf"(?:{name_in_heading(body)})(?=, |$)", title[0]) if title else []:
+        title = proof_title(line, names)
+        for name in re.findall(rf"(?:{one})(?=, |$)", title[0]) if title else []:
             found[name] = found.get(name, "") + line[title.end():].strip(" :-–") + "\n\n" + rest.strip() + "\n\n"
     return found
 

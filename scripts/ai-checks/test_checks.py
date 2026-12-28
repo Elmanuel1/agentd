@@ -37,7 +37,7 @@ class Checks(unittest.TestCase):
         for written, gap in [({"requirements.md": rule, "adr/0001-x.md": "x"}, ""), ({"requirements.md": "- **AB-1** The API shall keep a deleted note deleted.", "adr/0001-x.md": "x"}, ""), ({"adr/0001-x.md": "x"}, "requirements.md needs"), ({"requirements.md": rule}, "adr/ needs"),
                              ({"requirements.md": "To write.", "adr/0001-x.md": "x"}, "requirements.md needs"),
                              ({"requirements.md": "| ID | Requirement |\n|---|---|\n\nAB-1 shall be decided later.", "adr/0001-x.md": "x"}, "requirements.md needs"),
-                             ({"requirements.md": "| AB-1 | The API SHALL keep it. |", "adr/0001-x.md": "x"}, ""), ({"requirements.md": "- **AB-1**: When a note is deleted,\n  the API shall keep it deleted.", "adr/0001-x.md": "x"}, "")]:
+                             ({"requirements.md": "| AB-1 | The API SHALL keep it. |", "adr/0001-x.md": "x"}, ""), ({"requirements.md": "- **AB-1**: The API\n  shall keep it.", "adr/0001-x.md": "x"}, ""), ({"requirements.md": "- **AB-1**: When a note is deleted,\n  the API shall keep it deleted.", "adr/0001-x.md": "x"}, "")]:
             with self.subTest(written=written), tempfile.TemporaryDirectory() as root:
                 for name, text in written.items():
                     path = Path(root) / "specs/notes" / name
@@ -109,13 +109,13 @@ class Checks(unittest.TestCase):
         failed, passed = "1 | a1b2c3d | FAIL | 1 | 0", "2 | b2c3d4e | PASS | 0 | 0"
         issue = "| ID | Round | Finding | Status | Fixed in | Verified |\n|---|---|---|---|---|---|\n| R1-1 | 1 | a leak | {} |"
         for written, left in [("| Entry | Verdict | Why |\n|---|---|---|\n| AB-2 | Met | x |", "AB-2"), ("| Skill | Verdict | Why |\n|---|---|---|\n| test | not run | x |", "test"), ("| Check | Result | Detail |\n|---|---|---|\n| Bugs | pending | x |\n| sql | not applicable | none here |", "Bugs"),
-                              (rounds(failed), "round 1"), (rounds("1 | a1b2c3d | PASS | 0 | 3"), "round 1"), (rounds(failed.replace("| 1 | 0", "| 0 | 0"), passed), ""), (rounds("2 | a1b2c3d | PASS | 0 | 0"), "round 2"), (rounds("1 | a1b2c3d | broken | 1 | 0", passed), "round 1"),
+                              (rounds(failed), "round 1"), ("| Entry | Verdict | Why |\n|---|---|---|\n| | refused | x |", "a row with no name"), ("| Check | Result | Detail |\n|---|---|---|\n| | refused | x |", "a row with no name"), (rounds("1 | a1b2c3d | PASS | 0 | 3"), "round 1"), (rounds(failed.replace("| 1 | 0", "| 0 | 0"), passed), ""), (rounds("2 | a1b2c3d | PASS | 0 | 0"), "round 2"), (rounds("1 | a1b2c3d | broken | 1 | 0", passed), "round 1"),
                               (rounds(failed, passed) + issue.format("OPEN | | "), "R1-1"), (rounds(failed, passed) + issue.format("FIXED | b2c3d4e | R2"), ""), (rounds(failed, passed) + issue.format("FIXED | b2c3d4e | ").replace("R1-1", ""), "a leak"),
                               (issue.format("OPEN | | ").replace("R1-1", "").replace("a leak", ""), "a finding with no name")]:
             with self.subTest(written=written):
                 found = {check.name: check.detail for check in judge_checks(CONFIG, [{"filename": "README"}], f"## Reviews\n{written}", False)}
                 self.assertEqual(f"the reviewer left open {left}" if left else None, found.get("Entries passed"))
-        for issues, gap in [("", "lists every new finding of round 1"), (issue.format("FIXED | b2c3d4e | R3"), "what round 2 says is still open")]:
+        for issues, gap in [("", "lists every new finding of round 1"), (issue.format("FIXED | b2c3d4e | R2") + "\n| R1-2 | 1 | a gap | FIXED | b2c3d4e | R2 |", "lists every new finding of round 1"), (issue.format("FIXED | b2c3d4e | R3"), "what round 2 says is still open")]:
             with self.subTest(gap=gap):
                 written = rounds(failed, passed, "3 | c3d4e5f | PASS | 0 | 0") + issues
                 self.assertIn(gap, {check.name: check.detail for check in judge_checks(CONFIG, [{"filename": "README"}], f"## Reviews\n{written}", False)}["Entries passed"])

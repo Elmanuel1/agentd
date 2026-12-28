@@ -3,14 +3,15 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from pr_body import CHECK_COLUMNS, EMPTY, ENTRY_COLUMNS, ID, ROUND_COLUMNS, USER_OK, WHY_COLUMNS, requirement, section, table
+from pr_body import CHECK_COLUMNS, ENTRY_COLUMNS, ID, ROUND_COLUMNS, USER_OK, WHY_COLUMNS, is_empty, requirement, section, table
 from results import NOT_APPLICABLE, cases, excuse
 from reviews import judge_count, judge_outcomes, open_issues, open_rounds
 from rules import paths
 from wording import judge_wording
 
 ROOT = Path(__file__).parent.parent.parent
-REQUIREMENT = re.compile(rf"^[|*-][^\w\n]*{ID}\b(?:.|\n[ \t]+\S)*?\b(?i:shall)\b", re.M)  # a row of a table, or an item of a list
+NO_NAME = "a row with no name"
+REQUIREMENT = re.compile(rf"^[|*-][^\w\n]*{ID}\b(?:.|\n[ \t]+(?=\S))*?\b(?i:shall)\b", re.M)  # a row of a table, or an item of a list
 ONE_KIND = "One kind of change"
 LATEST = "Latest commit"
 FILES = "Files read"
@@ -41,7 +42,7 @@ def judge_kinds(found, answers):
     why = not_needed(result, detail)
     if result != "PASS" and not why:
         return Check(ONE_KIND, "MISSING", f"the result is {result or 'empty'}, and it must be PASS")
-    if len(found) > 1 and USER_OK.search(why) and not EMPTY.fullmatch(USER_OK.sub("", why).strip()):
+    if len(found) > 1 and USER_OK.search(why) and not is_empty(USER_OK.sub("", why)):
         return Check(ONE_KIND, "SKIPPED", why)
     if len(found) > 1:
         return Check(ONE_KIND, "MISSING", f"this pull request holds {' and '.join(found)}: open one for each")
@@ -112,8 +113,8 @@ def judge_requirements(config, files, body):
 def judge_rounds_left(body):
     """What a reviewer left open where no review skill reads it. A skipped review does not undo it."""
     reviews = section(body, "Reviews")
-    refused = [row[0] for columns in (WHY_COLUMNS, ENTRY_COLUMNS) for row in table(reviews, columns) if row[1] != "PASS"]
-    refused += [name for name, result, detail in table(reviews, CHECK_COLUMNS) if result != "PASS" and not not_needed(result, detail)]
+    refused = [row[0] or NO_NAME for columns in (WHY_COLUMNS, ENTRY_COLUMNS) for row in table(reviews, columns) if row[1] != "PASS"]
+    refused += [name or NO_NAME for name, result, detail in table(reviews, CHECK_COLUMNS) if result != "PASS" and not not_needed(result, detail)]
     left = list(filter(None, [open_rounds(table(reviews, ROUND_COLUMNS)), *open_issues(reviews), *refused]))
     return f"the reviewer left open {', '.join(left)}" if left else judge_count(reviews)
 

@@ -2,7 +2,7 @@
 import re
 from dataclasses import dataclass
 
-from pr_body import EMPTY, ID, prose, sections, tables
+from pr_body import ID, is_empty, prose, sections, tables
 
 REPORTS = ("Requirements", "Journeys", "Tests", "Staging verification")
 RESULTS = ("Verdict", "Result", "Status")
@@ -30,12 +30,12 @@ def excuse(said, beside="", forms=NOT_RUN):
     """The reason a result gives for not being a pass, in its own cell or beside it, or an empty string."""
     found = re.fullmatch(rf"(?:{'|'.join(forms)})(?:[:,] (.+))?", said, re.I)
     why = (found[1] or beside) if found else ""
-    return "" if EMPTY.fullmatch(why.strip()) else why.strip()
+    return "" if is_empty(why) else why.strip()
 
 
 def outcome(said, beside="", forms=NOT_RUN):
     passed = PASSED.fullmatch(said)
-    if passed and not (passed[1] and EMPTY.fullmatch(passed[1].strip())):
+    if passed and not (passed[1] and is_empty(passed[1])):
         return "passed"
     return "idle" if excuse(said, beside, forms) else "failed" if said == "FAIL" else "unclear"
 
@@ -49,12 +49,12 @@ def as_case(record, report):
 
 
 def cases(body, report):
-    """The cases in one of the REPORTS: each row of each table. Below the first proof of the stage report, a table with no result is what came back."""
-    found = []
+    """The cases in one of the REPORTS: each row of each table. In a proof of the stage report, a table with no result is what came back."""
+    found, names = [], heading(body) if report == "Staging verification" else ""
     for _, text in sections(body, report):
-        listed, *proofs = re.split(r"^### ", prose(text), flags=re.M) if report == "Staging verification" else [prose(text)]
-        found += [rows for rows in tables(listed) if rows]
-        found += [rows for proof in proofs for rows in tables(proof) if rows and set(RESULTS) & {name.capitalize() for name in rows[0]}]
+        for part in re.split(r"^(?=### )", prose(text), flags=re.M):
+            proof = names and proof_title(part.partition("\n")[0].removeprefix("### "), names)
+            found += [rows for rows in tables(part) if rows and (not proof or set(RESULTS) & {name.capitalize() for name in rows[0]})]
     return [as_case(record, report) for rows in found for record in rows]
 
 
@@ -76,3 +76,8 @@ def heading(body):
     """A pattern for the names a proof's heading can carry: "AB-2, AB-3"."""
     name = name_in_heading(body)
     return rf"(?:{name})(?:, (?:{name}))*"
+
+
+def proof_title(line, names):
+    """The names that open a proof's heading, as a match, or None for a heading that names no requirement and no journey."""
+    return re.match(rf"{names}{NAME_END}", line.replace("`", ""))
