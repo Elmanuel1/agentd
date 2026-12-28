@@ -73,7 +73,8 @@ rounds = true
 [[rule]]
 skill = "test"
 why = "proof that each new behaviour works"
-path = '^crates/.*/(src|migrations)/|^scripts/'
+# A script counts wherever it is. A README does not.
+path = '^(?!(.*/)?README\.md$)(crates/.*/(src|migrations)/|scripts/|.*\.(sh|py)$)'
 section = "Tests"
 
 [[rule]]

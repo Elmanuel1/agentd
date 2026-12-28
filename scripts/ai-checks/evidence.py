@@ -44,6 +44,8 @@ def highlight(code):
     """The code with its JSON laid out and its parts marked for color."""
     head, gap, payload = code.strip().rpartition("\n\n")
     try:
+        if NUMBER in payload or repr(NUMBER)[1:-1] in payload.lower():
+            raise ValueError("text that looks like a marked number")
         parsed = json.loads(payload, parse_float=lambda text: f"{NUMBER}{text}{NUMBER}", parse_int=lambda text: f"{NUMBER}{text}{NUMBER}", object_pairs_hook=fields)
         code = head + gap + re.sub(rf'"{NUMBER}(.*?){NUMBER}"', r"\1", json.dumps(parsed, indent=2, ensure_ascii=False))
     except (ValueError, RecursionError):
@@ -56,7 +58,9 @@ def highlight(code):
 
 
 def words(text):
-    return re.sub(r"`([^`]+)`", r"<code>\1</code>", re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escape(PICTURE.sub(r"Picture: \1", text)), flags=re.S))
+    # A star in code is written as an entity, so it never reads as bold.
+    coded = re.sub(r"`([^`]+)`", lambda code: f"<code>{code[1].replace('*', '&#42;')}</code>", escape(PICTURE.sub(r"Picture: \1", text)))
+    return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", coded, flags=re.S)
 
 
 def show(text):

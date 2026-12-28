@@ -15,10 +15,10 @@ def rows(columns, found):
     return "".join(f"| {' | '.join(cells)} |\n" for cells in [columns, ["---"] * len(columns), *found]) + "\n" if found else ""
 
 
-def shown(title, design, needed, findings, rounds, issues, reports=(), entries=(), checks=(), reviewed=False):
+def shown(title, design, needed, findings, rounds, issues, reports=(), entries=(), checks=(), reviewed=None):
     body = "".join(f"## {name}\n{text}\n\n" for name, text in reports) + "## Reviews\n" + rows(pr_body.ROUND_COLUMNS, rounds) \
         + rows(pr_body.ISSUE_COLUMNS, issues) + rows(pr_body.ENTRY_COLUMNS, entries)
-    return page.render(title, design, needed, findings, checks, body, reviewed)
+    return page.render(title, design, needed, findings, checks, body, bool(rounds or entries) if reviewed is None else reviewed)
 
 
 class Page(unittest.TestCase):
@@ -60,9 +60,6 @@ class Page(unittest.TestCase):
                 html = shown("t", "", {}, [], [["1", "c", *cells]], [])
                 self.assertIn(f'<span class="icon">{icon}</span>', html)
                 self.assertEqual(row != "pending", "still open" in html)
-
-    def test_a_cell_keeps_code_and_an_escaped_bar(self):
-        self.assertEqual(["review", "Used: 12 cases in `ASpec`", "x `a|b`"], pr_body.split(r"| `review` | Used: 12 cases in `ASpec` | x `a\|b` |"))
 
     def test_a_report_shows_each_case_failures_first_without_where_it_was_met(self):
         requirements = "\n| ID | Requirement | Status | Met at | Proved by |\n|---|---|---|---|---|\n" \
@@ -122,6 +119,17 @@ class Page(unittest.TestCase):
                 self.assertIn("Tests: 1 of 1, complete", html)
                 self.assertIn('<label class="review"><input type="radio" name="tab" aria-label="Findings fixed: 0 of 0, no review needed">', html)
                 self.assertEqual(["Skills"], re.findall(r'<input checked [^>]*aria-label="([\w ]+):', html))
+
+    def test_a_review_nobody_needs_leaves_the_other_cases_complete(self):
+        report = [("Tests", "| Test | Result |\n|---|---|\n| a | PASS |\n| b | PASS |")]
+        for verdict, said in [("PASS", "2 of 2, complete"), ("FAIL", "1 of 2, 1 failed")]:
+            with self.subTest(verdict=verdict):
+                self.assertIn(f"Tests: {said}", shown("t", "", {}, [], [], [], report, [["a", verdict, "I ran it."]], reviewed=False))
+
+    def test_a_card_says_whether_something_is_missing(self):
+        for verdict, title in [("OK", "What the author wrote"), ("REVIEW", "What the author wrote"), ("MISSING", "What is missing"), ("ASK", "What is missing")]:
+            with self.subTest(verdict=verdict):
+                self.assertIn(f"<h3>{title}</h3>", shown("t", "", {}, [ai_checks.Finding("pr-body", verdict, "x")], [], []))
 
     def test_every_finding_counted_is_shown(self):
         html = shown("t", "", {}, [], [["1", "c", "PASS", "0", "0"]], [["C-1", "/code-review", "a leak", "FIXED"]])

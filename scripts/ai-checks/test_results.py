@@ -1,3 +1,4 @@
+import time
 import unittest
 
 from results import cases, outcome
@@ -49,7 +50,17 @@ class Results(unittest.TestCase):
         for heading in ("Cases", "Regression", "AB2", "The rest of AB-2"):
             with self.subTest(heading=heading):
                 self.assertEqual([("delete twice", "unclear")], self.outcomes(f"### {heading}\n| Case | Outcome |\n|---|---|\n| delete twice | crashed |", before=REQUIREMENTS))
-        self.assertEqual([], self.outcomes("### `AB-2`, AB-3: Gone\n| Case | Outcome |\n|---|---|\n| delete twice | 404 |", before=REQUIREMENTS))
+        for heading in ("`AB-2`, AB-3: Gone", "AB-1, AB-21: Gone"):
+            with self.subTest(heading=heading):
+                self.assertEqual([], self.outcomes(f"### {heading}\n| Case | Outcome |\n|---|---|\n| delete twice | 404 |", before=REQUIREMENTS))
+
+    def test_a_long_heading_of_names_with_commas_is_read_at_once(self):
+        named = "## Requirements\n| ID | Status |\n|---|---|\n| a | PASS |\n| a, a | PASS |\n"
+        started = time.monotonic()
+        for end, expected in [("X", [("b", "unclear")]), (": It is sent", [])]:
+            with self.subTest(end=end):
+                self.assertEqual(expected, self.outcomes(f"### {'a, ' * 36}a{end}\n| Step | Answer |\n|---|---|\n| b | 200 |", before=named))
+        self.assertLess(time.monotonic() - started, 1)
 
     def test_a_sample_in_code_is_no_case(self):
         self.assertEqual([], self.outcomes("```\n| Case | Result |\n|---|---|\n| a | PASS |\n```"))

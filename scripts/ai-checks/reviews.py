@@ -1,13 +1,14 @@
 """Reads what the reviewer rounds wrote under ## Reviews."""
 import re
 from collections import Counter
+from itertools import product
 
 from pr_body import ENTRY_COLUMNS, ISSUE_COLUMNS, ROUND_COLUMNS, WHY_COLUMNS, is_empty, requirement, section, table
 from rendered import shown
 from results import REPORTS, cases
 
 # What each cell of a round says. A round that did not pass says FAIL.
-ROUND = [r"[1-9][0-9]*", r"[0-9a-f]{7,40}", r"PASS|FAIL", r"[0-9]+", r"[0-9]+"]
+ROUND = [r"[1-9][0-9]*", r"[0-9a-f]{7,40}", r"PASS|FAIL", r"[0-9]{1,4}", r"[0-9]{1,4}"]
 DROPPED = re.compile(r"DROPPED \(user OK [0-9]{4}-[0-9]{2}-[0-9]{2}\)")
 LONGEST_SENTENCE = 25   # words
 CODE = re.compile(r"`|\w\.(?:rs|py|toml|ya?ml|md|sql|json|sh|lock|html|ts|tsx|txt)\b|\w+_\w+|\w::\w", re.I)
@@ -74,7 +75,7 @@ def judge_rounds(proof, reviews):
     rounds = table(reviews, ROUND_COLUMNS)
     if not rounds:
         return f"## Reviews needs a table with the columns {', '.join(ROUND_COLUMNS)}"
-    if [row[0] for row in rounds] != [str(number) for number in range(1, int(said[1]) + 1)]:
+    if said[1] != str(len(rounds)) or [row[0] for row in rounds] != [str(number) for number in range(1, len(rounds) + 1)]:
         return f"says {said[1]} rounds, but the table in ## Reviews does not have rounds 1 to {said[1]}"
     left = open_rounds(rounds)
     if left:
@@ -96,11 +97,12 @@ def entry_name(cell):
 
 
 def pair(found, rows):
-    """The reviewer's row on each case, or None, and the rows that are left. A row that writes the name the same goes first, then one with the same ID."""
+    """The reviewer's row on each case, or None, and the rows that are left. The cases that passed choose first. A row that writes the name the same goes before one with the same ID."""
     given, left = [None] * len(found), list(rows)
-    order = sorted(range(len(found)), key=lambda place: found[place].outcome != "passed")
-    for same in (str, entry_name):
-        for place in order:
+    passed = [place for place, case in enumerate(found) if case.outcome == "passed"]
+    others = [place for place in range(len(found)) if place not in passed]
+    for places, same in product((passed, others), (str, entry_name)):
+        for place in places:
             row = next((row for row in left if same(row[0]) == same(found[place].name)), None) if given[place] is None else None
             if row:
                 given[place] = row

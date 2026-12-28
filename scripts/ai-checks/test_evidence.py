@@ -62,6 +62,14 @@ class Evidence(unittest.TestCase):
     def test_a_picture_is_named_by_its_words(self):
         self.assertEqual("<div>Picture: The empty list</div>", evidence.show("![The empty list]"))
 
+    def test_text_that_looks_like_a_marked_number_is_shown_as_written(self):
+        for text in ('{"a":"\\ue000123\\ue000"}', '{"a":"\\uE000123\\uE000"}', '{"a":"\ue000123\ue000"}'):
+            with self.subTest(text=text):
+                self.assertIn(evidence.escape(text.split(":")[1].rstrip("}")), evidence.highlight(text))
+
+    def test_stars_in_code_stay_and_bold_text_can_hold_code(self):
+        self.assertEqual("<div><code>&#42;&#42;value&#42;&#42;</code> and <strong>the <code>a</code> case</strong></div>", evidence.show("`**value**` and **the `a` case**"))
+
     def test_bold_text_can_wrap(self):
         self.assertEqual("<div>Now <strong>it is\nnot there</strong>.</div>", evidence.show("Now **it is\nnot there**."))
 

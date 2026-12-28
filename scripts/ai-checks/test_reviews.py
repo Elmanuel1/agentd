@@ -61,6 +61,17 @@ class Reviews(unittest.TestCase):
         rounds = "| Round | Commit | Verdict | New findings | Still open |\n|---|---|---|---|---|\n" + "".join(f"| {number} | a1b2c3d | {"FAIL" if found and number < count else "PASS"} | {found if number < count else 0} | 0 |\n" for number in range(1, count + 1))
         return verdicts([changed("a.py")], f"review | w | Used: {count} round{'s' * (count > 1)}, PASS", body=f"{reports}\n\n## Reviews\n{rounds}\n{reviews}")["review"]
 
+    def test_a_case_out_of_scope_does_not_take_the_row_of_one_that_passed(self):
+        body = "## Requirements\n| ID | Result |\n|---|---|\n| AB-2: the note stays deleted | PASS |\n\n## Journeys\n| ID | Result |\n|---|---|\n| AB-2 | NOT IN SCOPE: later |"
+        self.assertEqual("OK", self.judged(body, "| Entry | Verdict | Why |\n|---|---|---|\n| AB-2 | PASS | I read the note and it was there. |").verdict)
+
+    def test_a_number_too_long_to_read_is_a_gap(self):
+        rounds = "## Reviews\n| Round | Commit | Verdict | New findings | Still open |\n|---|---|---|---|---|\n| 1 | a1b2c3d | FAIL | {} | {} |\n| 2 | b2c3d4e | PASS | 0 | 0 |\n"
+        long = "9" * 5000
+        for said, new, left, text in [(2, long, 0, "round 1 is open"), (2, 0, long, "round 1 is open"), (long, 0, 0, "does not have rounds 1 to"), (10 ** 12, 0, 0, "does not have rounds 1 to")]:
+            with self.subTest(said=str(said)[:9], new=str(new)[:9]):
+                self.assertIn(text, verdicts([changed("a.py")], f"review | w | Used: {said} rounds, PASS", body=rounds.format(new, left))["review"].detail)
+
     def test_entries_that_share_a_name_each_need_their_pass(self):
         tests = "## Tests\n| Test | What it proves | Result |\n|---|---|---|\n| ASpec | a | PASS |\n| ASpec | b | PASS |"
         for results, verdict, text in [(["PASS", "PASS"], "OK", ""), (["PASS", "FAIL"], "MISSING", "the reviewer says FAIL"), (["PASS"], "MISSING", "has not said why")]:

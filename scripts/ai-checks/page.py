@@ -35,7 +35,7 @@ def card(finding, reasons, place):
     """One skill, with the reviewer's reason. It opens to what the skill covers and what the author wrote."""
     style, icon, label = CARDS[finding.verdict]
     covers = rows(escape(why) for why in dict.fromkeys(rule.why for rule in reasons)) or "<li>Nothing here calls for it; the author used it.</li>"
-    author = "What the author wrote" if finding.why else "What is missing"
+    author = "What is missing" if finding.verdict in GROUPS["Needs attention"] else "What the author wrote"
     return (f'<li class="card {style}" style="--i:{place}"><details name="skills"><summary><span class="icon">{icon}</span>'
             f'<span><strong>{escape(finding.skill)}</strong><span class="label">{label}</span><span>{escape(finding.why)}</span></span></summary>'
             f'<h3>What it covers here</h3><ul>{covers}</ul><h3>{author}</h3><p>{rich(finding.detail)}</p></details></li>')
@@ -153,7 +153,7 @@ def render(title, design, needed, findings, checks, body, reviewed):
     # Not every change has journeys, or proofs under Staging verification.
     reports = {name: cases(body, name) for name in REPORTS if name in ("Requirements", "Tests") or section(body, name)}
     # Where nobody reviews the change, the author's word stands.
-    unread = [] if reviewed or entries or rounds else ["", "PASS", ""]
+    unread = [] if reviewed else ["", "PASS", ""]
     given = iter(pair([case for found in reports.values() for case in found], entries)[0])
     cards = {name: sorted([case_card(name, case, next(given) or unread, proof) for case in found], key=lambda item: list(STATES).index(item[0]))
              for name, found in reports.items()}

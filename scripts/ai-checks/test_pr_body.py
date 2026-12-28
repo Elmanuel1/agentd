@@ -43,6 +43,9 @@ class Description(unittest.TestCase):
         self.assertEqual(["PASS", "PASS", "a1b2c3d", "[a](https://a.b), [b](https://a.b)"],
                          split("| [PASS](https://a.b) | **[PASS](https://a.b)** | [`a1b2c3d`](https://a.b) | [a](https://a.b), [b](https://a.b) |"))
 
+    def test_a_cell_keeps_code_and_an_escaped_bar(self):
+        self.assertEqual(["review", "Used: 12 cases in `ASpec`", "x `a|b`"], split(r"| `review` | Used: 12 cases in `ASpec` | x `a\|b` |"))
+
 
 if __name__ == "__main__":
     unittest.main()

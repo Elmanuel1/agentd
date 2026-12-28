@@ -74,8 +74,9 @@ def name_in_heading(body):
 
 def heading(body):
     """A pattern for the names a proof's heading can carry: "AB-2, AB-3"."""
-    name = name_in_heading(body)
-    return rf"(?:{name})(?:, (?:{name}))*"
+    # "*+" keeps the first way to read the list. Trying every other one takes exponential time when a name holds a comma.
+    name = rf"(?:{name_in_heading(body)})(?=, |{NAME_END})"
+    return rf"{name}(?:, {name})*+"
 
 
 def proof_title(line, names):

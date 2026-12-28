@@ -60,6 +60,8 @@ class Triggers(unittest.TestCase):
             ("crates/engine/src/turn/delegation/create_agent.md", "x", BUILT),
             (MIGRATION, "x", BUILT | {"build"}),
             ("scripts/ai-checks/rules.py", "x", BUILT),
+            ("docker/postgres/start-tls.sh", "x", BUILT),
+            ("docker/webhook-receiver/receiver.py", "x", BUILT),
             ("Cargo.lock", "x", BASE),
             ("deploy/helm/agentd/values.yaml", "x", BASE),
             ("docker/Dockerfile", "x", BASE),
@@ -68,6 +70,8 @@ class Triggers(unittest.TestCase):
             ("docs/a.md", "x", DOCUMENT),
             ("README.md", "x", DOCUMENT),
             ("deploy/iam/README.md", "x", DOCUMENT),
+            ("scripts/README.md", "x", DOCUMENT),
+            ("crates/api/src/README.md", "x", DOCUMENT),
         ]:
             with self.subTest(name=name, line=line):
                 self.assertEqual(expected, set(reasons(name, line)))
