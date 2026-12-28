@@ -62,6 +62,9 @@ class Evidence(unittest.TestCase):
     def test_a_picture_is_named_by_its_words(self):
         self.assertEqual("<div>Picture: The empty list</div>", evidence.show("![The empty list]"))
 
+    def test_bold_text_can_wrap(self):
+        self.assertEqual("<div>Now <strong>it is\nnot there</strong>.</div>", evidence.show("Now **it is\nnot there**."))
+
 
 if __name__ == "__main__":
     unittest.main()

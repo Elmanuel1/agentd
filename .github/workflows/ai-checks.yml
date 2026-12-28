@@ -25,7 +25,8 @@ permissions:
 jobs:
   skills:
     name: ai-checks
-    if: github.event.pull_request.user.login != 'dependabot[bot]' || github.actor != 'dependabot[bot]'
+    # A merged pull request has nothing left to check, and GitHub sends an edit of its description too.
+    if: github.event.pull_request.state == 'open' && (github.event.pull_request.user.login != 'dependabot[bot]' || github.actor != 'dependabot[bot]')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:

@@ -56,7 +56,7 @@ def highlight(code):
 
 
 def words(text):
-    return re.sub(r"`([^`]+)`", r"<code>\1</code>", re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escape(PICTURE.sub(r"Picture: \1", text))))
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escape(PICTURE.sub(r"Picture: \1", text)), flags=re.S))
 
 
 def show(text):

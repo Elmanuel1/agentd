@@ -7,7 +7,7 @@ tests = '(^|/)tests?(/|\.rs$)|_tests?\.rs$|(^|/)test_[^/]+\.py$|^(conformance|cr
 # The reviewer judges every other reason.
 required = ["pr-body", "security", "review"]
 # The schema, who may call the API, what a caller, a tool or agentd itself may reach, and stored secrets.
-risky_paths = '/migrations/|^crates/api/src/(edge/|session_grants\.rs$)|^crates/resources/webhooks/src/endpoints(/|\.rs$)|^crates/.*(keys|tokens?|secrets?|credentials?|vaults?|iam|sign|webhook_endpoints)(_table)?(/|\.rs$)|^crates/adapters/secrets-aws/src/|^crates/shared/src/hash\.rs$|^deploy/iam/|^deploy/helm/.*/(networkpolicy|serviceaccounts)\.yaml$|^crates/.*/(caller|policy|networking|egress|reach|tenancy|net)(/|\.rs$)|^crates/resources/files/src/session\.rs$'
+risky_paths = '/migrations/|^crates/api/src/(edge/|session_grants\.rs$)|^crates/resources/webhooks/src/endpoints(/|\.rs$)|^crates/.*(keys|tokens?|secrets?|credentials?|vaults?|iam|sign|webhook_endpoints)(_table)?(/|\.rs$)|^crates/adapters/secrets-aws/src/|^crates/shared/src/hash\.rs$|^deploy/iam/|^deploy/helm/.*/(networkpolicy|serviceaccounts)\.yaml$|^crates/.*/(caller|policy|networking|egress|proxy|reach|tenancy|net|tls)(/|\.rs$)|^crates/resources/files/src/session\.rs$'
 # A plan's own folder. It holds requirements.md and adr/.
 plans = '^\.specs/[^/]+/'
 
@@ -95,7 +95,7 @@ path = '^crates/api/src/(edge/|session_grants\.rs$)|^crates/.*(keys|tokens?)(_ta
 [[rule]]
 skill = "security"
 why = "what a caller, a tool or agentd itself may reach"
-path = '^crates/.*/(caller|policy|networking|egress|reach|tenancy|net)(/|\.rs$)|^crates/resources/files/src/session\.rs$'
+path = '^crates/.*/(caller|policy|networking|egress|proxy|reach|tenancy|net|tls)(/|\.rs$)|^crates/resources/files/src/session\.rs$'
 
 [[rule]]
 skill = "security"

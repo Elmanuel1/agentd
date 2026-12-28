@@ -136,7 +136,7 @@ class Reader(HTMLParser):
 
     def end_link(self, _):
         start, address = self.links.pop()
-        words = "".join(self.text[start:])
+        words = re.sub(r"\s*\n\s*", " ", "".join(self.text[start:]))  # a link stays on one line
         if address and words.strip() and shown(words) != address and not words.startswith("!["):
             self.text[start:] = [f"[{words}]({quote(address, safe=ADDRESS)})"]
 

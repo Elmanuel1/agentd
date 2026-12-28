@@ -135,6 +135,9 @@ class Rendered(unittest.TestCase):
     def test_a_wrapped_paragraph_stays_one_paragraph(self):
         self.assertEqual("First line\n**very\nbold** `a b`", markdown("<p>First line<br>\n<strong>very<br>\nbold</strong> <code>a<br>\nb</code></p>"))
 
+    def test_a_link_stays_on_one_line(self):
+        self.assertEqual("See [the run of the test](https://a.b/fail-1).", markdown('<p>See <a href="https://a.b/fail-1" rel="nofollow">the run of the<br>\ntest</a>.</p>'))
+
     def test_what_an_author_types_is_never_a_mark(self):
         read = markdown('<p>*a* _b_ ~~c~~ [d](e) <strong>f</strong> <a href="https://a.b/(g) `">h</a></p>')
         self.assertEqual("*a* _b_ ~~c~~ [d](e) **f** [h](https://a.b/%28g%29%20%60)", shown(read))
