@@ -5,6 +5,7 @@ fn tool_results_become_tool_messages_and_text_follows_them() {
     let req = ModelRequest {
         model: "openai/gpt-6-luna".into(),
         agent: "a".into(),
+        end_user: "u".into(),
         system: "sys".into(),
         messages: vec![
             Message {
@@ -36,6 +37,7 @@ fn tool_results_become_tool_messages_and_text_follows_them() {
     assert_eq!(m[2]["content"], "Error: boom");
     assert_eq!(m[3]["role"], "user");
     assert_eq!(b["reasoning"]["effort"], "high");
+    assert_eq!(b["user"], "u");
 }
 
 #[test]
