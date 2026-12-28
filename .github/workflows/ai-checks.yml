@@ -1,0 +1,75 @@
+name: ai-checks
+
+# Fails when the description does not show a pass for each skill and each review check the change needs, or names no
+# requirement that a code change meets, or when one pull request holds a spec and code (scripts/ai-checks/rules.toml),
+# or when the last review round is not of the latest commit. It runs no AI: it reads the reviewer's verdicts.
+# A draft only gets warnings.
+# A pull request into main is checked, and so is each one in a GitHub stack on main: GitHub runs it as if it were into main.
+# Any other is checked once its base is changed to main, which GitHub sends as "edited".
+# A pull request Dependabot opens is skipped, because nobody writes its description, until someone else pushes to it or edits it.
+# On a pull request from a fork the token only reads, so the check reports in the run's summary and publishes no page.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft]
+
+concurrency:
+  group: ai-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  # Write only publishes the status page to the Artifacts tab.
+  pull-requests: write
+
+jobs:
+  skills:
+    name: ai-checks
+    # A merged pull request has nothing left to check, and GitHub sends an edit of its description too.
+    if: github.event.pull_request.state == 'open' && (github.event.pull_request.user.login != 'dependabot[bot]' || github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The pull request as it is now, like the data read below: a re-run would check out the commit of its own day.
+          ref: refs/pull/${{ github.event.pull_request.number }}/merge
+          persist-credentials: false
+
+      - name: Test the check
+        run: python3 -m unittest discover -s scripts/ai-checks
+
+      # The pull request as it is now: a re-run gets its event as it was. The description comes as GitHub shows it. An explicit bash runs with pipefail, so a
+      # list of files cut short fails the step.
+      - name: Read the pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -H "Accept: application/vnd.github.html+json" "repos/$REPO/pulls/$PR" > "$RUNNER_TEMP/pull-request.json"
+          gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" | jq -s add > "$RUNNER_TEMP/files.json"
+          # A push between the two reads would judge new files under an old commit. That push has a run of its own.
+          head=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
+          if [ "$head" != "$(jq -r .head.sha "$RUNNER_TEMP/pull-request.json")" ]; then
+            echo "::error title=ai-checks::The pull request changed while it was read. The run of the new commit decides."
+            exit 1
+          fi
+
+      # The scripts are the pull request's own and need no token, so they get none. That is no wall: who can push here can also edit this workflow.
+      - name: Check the pull request
+        run: python3 scripts/ai-checks/ai_checks.py "$RUNNER_TEMP/pull-request.json" "$RUNNER_TEMP/files.json" "$RUNNER_TEMP/artifact.json"
+
+      # GitHub's Artifacts tab is a public preview: a failure here does not fail the check.
+      - name: Publish the status page to the Artifacts tab
+        # Also when the check failed: the page shows what to fix.
+        if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X PUT "repos/$REPO/pulls/$PR/artifacts/ai-checks" -H "X-GitHub-Api-Version: 2026-03-10" \
+            --input "$RUNNER_TEMP/artifact.json" --silent

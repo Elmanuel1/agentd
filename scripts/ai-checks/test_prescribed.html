@@ -1,0 +1,365 @@
+<p dir="auto">Design: <a class="issue-link js-issue-link" data-error-text="Failed to load title" data-id="7307691090" data-permission-text="Title is private" data-url="https://github.com/Elmanuel1/agentd/issues/144" data-hovercard-type="pull_request" data-hovercard-url="/Elmanuel1/agentd/pull/144/hovercard" href="https://github.com/Elmanuel1/agentd/pull/144">#144</a></p>
+<h2 dir="auto">Summary</h2>
+<p dir="auto">A deleted note can no longer be read. ⏳ The nightly clean-up comes in the next change.</p>
+<h2 dir="auto">Requirements</h2>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Requirement</th>
+<th>Status</th>
+<th>Met at</th>
+<th>Proved by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AB-2</td>
+<td>A deleted note stays deleted</td>
+<td>PASS</td>
+<td><code class="notranslate">notes.rs:12</code></td>
+<td><code class="notranslate">a_deleted_note_is_gone</code></td>
+</tr>
+<tr>
+<td>AB-3</td>
+<td>A note can't be read by another account</td>
+<td>PASS (spec follows: another account gets 404)</td>
+<td><code class="notranslate">notes.rs:20</code></td>
+<td><code class="notranslate">another_account_gets_404</code></td>
+</tr>
+<tr>
+<td>AB-4</td>
+<td>Old notes are cleaned up at night</td>
+<td>NOT IN SCOPE</td>
+<td></td>
+<td>the next change</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<h2 dir="auto">Journeys</h2>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Journey</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NJ-01</td>
+<td>A person deletes a note and the list shows it gone</td>
+<td>PASS</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<h2 dir="auto">Tests</h2>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>Test</th>
+<th>What it proves</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code class="notranslate">a_deleted_note_is_gone</code></td>
+<td>The same note asked for twice is gone twice</td>
+<td>PASS</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<h2 dir="auto">Skills</h2>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>Skill</th>
+<th>Why it applies</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>pr-body</td>
+<td>a description a reader can follow</td>
+<td>Used: the agreed sections</td>
+</tr>
+<tr>
+<td>design</td>
+<td>the approach is agreed first</td>
+<td>Used: the linked design</td>
+</tr>
+<tr>
+<td>security</td>
+<td>who can read a note</td>
+<td>Used: checked access and logs</td>
+</tr>
+<tr>
+<td>test</td>
+<td>each new rule has a test</td>
+<td>Used: <code class="notranslate">a_deleted_note_is_gone</code></td>
+</tr>
+<tr>
+<td>build</td>
+<td>the tables</td>
+<td>Not used: no table changes</td>
+</tr>
+<tr>
+<td>review</td>
+<td>a second look by someone who did not write it</td>
+<td>Used: 2 rounds, PASS</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<h2 dir="auto">Reviews</h2>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>Round</th>
+<th>Commit</th>
+<th>Verdict</th>
+<th>New findings</th>
+<th>Still open</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>e5f6a7b</td>
+<td>FAIL</td>
+<td>2</td>
+<td>0</td>
+</tr>
+<tr>
+<td>2</td>
+<td>a1b2c3d</td>
+<td>PASS</td>
+<td>0</td>
+<td>0</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>Skill</th>
+<th>Verdict</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>pr-body</td>
+<td>PASS</td>
+<td>The text leads with the answer and a new reader can follow it.</td>
+</tr>
+<tr>
+<td>design</td>
+<td>PASS</td>
+<td>The change does what the linked design says and nothing more.</td>
+</tr>
+<tr>
+<td>security</td>
+<td>PASS</td>
+<td>A stranger cannot read a note. I signed in as one and got no answer.</td>
+</tr>
+<tr>
+<td>test</td>
+<td>PASS</td>
+<td>I removed the new rule, and its test noticed at once.</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>Entry</th>
+<th>Verdict</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AB-2</td>
+<td>PASS</td>
+<td>I deleted a note and asked for it twice. It was gone both times.</td>
+</tr>
+<tr>
+<td>AB-3</td>
+<td>PASS</td>
+<td>I asked for the note from another account and was refused.</td>
+</tr>
+<tr>
+<td>NJ-01</td>
+<td>PASS</td>
+<td>I watched the video and the list showed the note gone.</td>
+</tr>
+<tr>
+<td><code class="notranslate">a_deleted_note_is_gone</code></td>
+<td>PASS</td>
+<td>I ran the test with and without the new rule, and it told them apart.</td>
+</tr>
+<tr>
+<td>S-1</td>
+<td>PASS</td>
+<td>I sent the same request and got the same answer.</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Round</th>
+<th>Finding</th>
+<th>Status</th>
+<th>Fixed in</th>
+<th>Verified</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R1-1</td>
+<td>1</td>
+<td>the list failed on an empty account</td>
+<td>FIXED</td>
+<td>a1b2c3d</td>
+<td>R2</td>
+</tr>
+<tr>
+<td>R1-2</td>
+<td>1</td>
+<td>no test for another account</td>
+<td>FIXED</td>
+<td>a1b2c3d</td>
+<td>R2</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>Check</th>
+<th>Result</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Script checks</td>
+<td>PASS</td>
+<td>clean</td>
+</tr>
+<tr>
+<td><code class="notranslate">/code-review</code></td>
+<td>PASS</td>
+<td>no findings</td>
+</tr>
+<tr>
+<td>code-design</td>
+<td>PASS</td>
+<td>short functions with one job each</td>
+</tr>
+<tr>
+<td>sql-transactions</td>
+<td>not applicable</td>
+<td>no SQL</td>
+</tr>
+<tr>
+<td>Architecture</td>
+<td>PASS</td>
+<td>fits the existing path</td>
+</tr>
+<tr>
+<td>Complexity</td>
+<td>PASS</td>
+<td>none</td>
+</tr>
+<tr>
+<td>Duplication</td>
+<td>PASS</td>
+<td>none</td>
+</tr>
+<tr>
+<td>Stage skills</td>
+<td>PASS</td>
+<td>test PASS; build not applicable</td>
+</tr>
+<tr>
+<td>Security</td>
+<td>PASS</td>
+<td>access checked, no note in a log line</td>
+</tr>
+<tr>
+<td>Bugs</td>
+<td>PASS</td>
+<td>a note deleted twice, and an account with no notes</td>
+</tr>
+<tr>
+<td>Requirements</td>
+<td>PASS</td>
+<td>AB-2, AB-3</td>
+</tr>
+<tr>
+<td>Removals</td>
+<td>not applicable</td>
+<td>nothing goes away</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<h2 dir="auto">Staging verification</h2>
+<ul dir="auto">
+<li><strong>Build:</strong> <code class="notranslate">a1b2c3d</code>, on the test server.</li>
+</ul>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>ID</th>
+<th>Req</th>
+<th>Scenario</th>
+<th>Test case</th>
+<th>How it was verified</th>
+<th>Expected</th>
+<th>Actual</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S-1</td>
+<td>AB-2</td>
+<td></td>
+<td>A deleted note is gone</td>
+<td><code class="notranslate">GET /v1/notes/7</code> after <code class="notranslate">DELETE /v1/notes/7</code></td>
+<td>404</td>
+<td>404</td>
+<td>PASS</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto"><strong>Test data:</strong> one note, deleted by the test.</p>
+<h3 dir="auto">AB-2: A deleted note is gone</h3>
+<p dir="auto">The person deletes a note, and the next request can't find it.</p>
+<div class="highlight highlight-source-httpspec" dir="auto"><pre class="notranslate"><span class="pl-k">GET</span><span class="pl-c1"> /v1/notes/7</span></pre></div>
+<div class="highlight highlight-source-httpspec" dir="auto"><pre class="notranslate"><span class="pl-c1">HTTP/1.1 404 Not Found</span>
+
+{
+  <span class="pl-ent">"error"</span>: <span class="pl-s"><span class="pl-pds">"</span>failed to find the note<span class="pl-pds">"</span></span>
+}</pre></div>
+<h3 dir="auto">AB-3: Another account can't read a note</h3>
+<p dir="auto">The other person opens the link and reads that there is no such note.</p>
+<p dir="auto"><a target="_blank" rel="noopener noreferrer" href="https://github.com/user-attachments/assets/00000000-0000-0000-0000-000000000001"><img src="https://github.com/user-attachments/assets/00000000-0000-0000-0000-000000000001" alt="The page says &quot;No such note&quot; → above the empty list" style="max-width: 100%;"></a></p>
+<h3 dir="auto">NJ-01: The list shows the note gone at once</h3>
+<p dir="auto">The person deletes a note, and the list shows it gone without a wait.</p>
+<details open="" class="details-reset border rounded-2">
+  <summary class="tmp-px-3 py-2">
+    <svg aria-hidden="true" data-component="Octicon" height="16" viewBox="0 0 16 16" version="1.1" width="16" data-view-component="true" class="octicon octicon-device-camera-video">
+    <path d="M16 3.75v8.5"></path>
+</svg>
+    <span class="m-1">NJ-01.mp4</span>
+    <span class="dropdown-caret"></span>
+  </summary>
+  <video src="https://a.b/NJ-01.mp4" data-canonical-src="https://a.b/NJ-01.mp4" controls="controls" muted="muted" class="d-block rounded-bottom-2 border-top width-fit" style="max-height:640px; min-height: 200px">
+  </video>
+</details>
