@@ -47,11 +47,11 @@ def cells(name, text):
         header = (header or columns(split(line))) if line.startswith("|") else []
         if not header:
             yield line, plain, True
+            continue
         # The last round decides, and reviews.py reads every cell of that table. A finding describes a failure, and a reviewer can say what fails without the fix.
-        elif not (name == "Reviews" and header == ROUND_COLUMNS):
-            for column, cell in zip(header, split(plain)):
-                if not (name == "Reviews" and column == "Finding"):
-                    yield line, cell, not (name == "Reviews" and column == "Why")
+        if name == "Reviews" and header == ROUND_COLUMNS:
+            continue
+        yield from ((line, cell, not (name == "Reviews" and column == "Why")) for column, cell in zip(header, split(plain)) if not (name == "Reviews" and column == "Finding"))
 
 
 def judge_wording(body):

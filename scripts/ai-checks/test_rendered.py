@@ -86,7 +86,7 @@ class Rendered(unittest.TestCase):
 
     def test_words_that_look_like_a_heading_or_a_table_are_words(self):
         # "\# no\n\| a | PASS |"
-        self.assertEqual(" # no\n\n | a | PASS |", markdown('<p dir="auto"># no<br>\n| a | PASS |</p>'))
+        self.assertEqual(" # no\n | a | PASS |", markdown('<p dir="auto"># no<br>\n| a | PASS |</p>'))
 
     def test_a_cell_keeps_its_code_marks_and_links(self):
         html = HEAD + row('<code class="notranslate">a|b</code> <strong>c</strong> <br> d', '<a href="https://a.b" rel="nofollow">AB-2</a> <a href="https://a.b/c" rel="nofollow">https://a.b/c</a> <a class="commit-link" href="https://a.b/d"><tt>3799972</tt></a>') + END
@@ -131,6 +131,9 @@ class Rendered(unittest.TestCase):
     def test_code_stays_on_one_line_and_a_picture_is_its_words(self):
         self.assertEqual("`a b`", markdown("<p><code>a<br>b</code></p>"))
         self.assertEqual("![The  list ]", markdown('<p><a href="https://a.b/c.png"><img src="https://a.b/c.png" alt="The [list]"></a></p>'))
+
+    def test_a_wrapped_paragraph_stays_one_paragraph(self):
+        self.assertEqual("First line\n**very\nbold** `a b`", markdown("<p>First line<br>\n<strong>very<br>\nbold</strong> <code>a<br>\nb</code></p>"))
 
     def test_what_an_author_types_is_never_a_mark(self):
         read = markdown('<p>*a* _b_ ~~c~~ [d](e) <strong>f</strong> <a href="https://a.b/(g) `">h</a></p>')

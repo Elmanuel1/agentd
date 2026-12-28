@@ -35,6 +35,7 @@ class Reader(HTMLParser):
         self.heading = ""
         self.code = False
         self.quoted = False      # inside code marks
+        self.broken = False      # right after a line break
         self.drawing = False     # inside a drawing, whose lines are no text
         self.alerts = []         # for each "div" that is open, whether it is one of GitHub's notes
         self.nested = 0          # the quotes, notes and list items that are open: a heading in one ends no section
@@ -66,6 +67,9 @@ class Reader(HTMLParser):
             self.ends.get(tag, self.end_block if tag in BLOCKS else self.mark)(tag)
 
     def handle_data(self, data):
+        # GitHub writes a line break and then a new line: one break, not the end of a paragraph.
+        data = data.removeprefix("\n") if self.broken else data
+        self.broken = False
         # A cell has no block of code.
         self.text.append(data if self.code and not self.outside else data.translate(TYPED))
 
@@ -113,6 +117,7 @@ class Reader(HTMLParser):
     def start_line(self, *_):
         # A quote stays on one line, so its two marks stay a pair.
         self.text.append(" " if self.quoted else "\n")
+        self.broken = True
 
     def start_picture(self, tag, attributes):
         # A paragraph can hold a picture, by the words that describe it. A heading, a cell and code cannot.
