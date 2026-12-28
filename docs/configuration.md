@@ -204,6 +204,15 @@ is kept beside it and never served. Every later call starts with the signed
 block, sent back unmodified, or with the summary. A compaction that returns
 no summary lets the turn run on the whole prompt.
 
+### Who a call is for
+
+Model providers block abuse by the name a call gives its end user. agentd sends that name as `user` to an
+OpenAI-compatible provider and as `metadata.user_id` to the Messages API. Bedrock is sent none.
+
+The name is a SHA-256 hash of the workspace and a person or a session, so the provider never sees either id. Set
+`user_id` in a session's `metadata` to your own id for the person, and all their sessions share one name. A session
+without it has a name of its own. The provider's usage reports group calls by this name.
+
 ### MCP servers
 
 The loop connects to an agent's MCP servers itself, over streamable HTTP, and
