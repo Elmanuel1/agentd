@@ -1,7 +1,6 @@
 """Reads what the reviewer rounds wrote under ## Reviews."""
 import re
 from collections import Counter
-from itertools import product
 
 from pr_body import ENTRY_COLUMNS, ISSUE_COLUMNS, ROUND_COLUMNS, WHY_COLUMNS, is_empty, requirement, section, table
 from rendered import shown
@@ -96,12 +95,17 @@ def entry_name(cell):
     return requirement({"ID": cell}) or skill_name(cell)
 
 
+def in_full(cell):
+    """A cell that says more than an ID, or something that equals no other cell."""
+    return cell if cell != entry_name(cell) else object()
+
+
 def pair(found, rows):
-    """The reviewer's row on each case, or None, and the rows that are left. The cases that passed choose first. A row that writes the name the same goes before one with the same ID."""
+    """The reviewer's row on each case, or None, and the rows that are left. A row that writes a name in full belongs to that case. One that gives only an ID goes to a case that passed before one that did not."""
     given, left = [None] * len(found), list(rows)
     passed = [place for place, case in enumerate(found) if case.outcome == "passed"]
     others = [place for place in range(len(found)) if place not in passed]
-    for places, same in product((passed, others), (str, entry_name)):
+    for places, same in ((passed, str), (others, in_full), (passed, entry_name), (others, entry_name)):
         for place in places:
             row = next((row for row in left if same(row[0]) == same(found[place].name)), None) if given[place] is None else None
             if row:

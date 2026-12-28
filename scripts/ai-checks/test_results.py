@@ -54,6 +54,9 @@ class Results(unittest.TestCase):
             with self.subTest(heading=heading):
                 self.assertEqual([], self.outcomes(f"### {heading}\n| Case | Outcome |\n|---|---|\n| delete twice | 404 |", before=REQUIREMENTS))
 
+    def test_only_the_stage_report_has_proofs(self):
+        self.assertEqual([("read it", "unclear")], self.outcomes("### AB-2: Gone\n| Step | Answer |\n|---|---|\n| read it | 404 |", "Tests", REQUIREMENTS))
+
     def test_a_long_heading_of_names_with_commas_is_read_at_once(self):
         named = "## Requirements\n| ID | Status |\n|---|---|\n| a | PASS |\n| a, a | PASS |\n"
         started = time.monotonic()

@@ -63,7 +63,10 @@ class Reviews(unittest.TestCase):
 
     def test_a_case_out_of_scope_does_not_take_the_row_of_one_that_passed(self):
         body = "## Requirements\n| ID | Result |\n|---|---|\n| AB-2: the note stays deleted | PASS |\n\n## Journeys\n| ID | Result |\n|---|---|\n| AB-2 | NOT IN SCOPE: later |"
-        self.assertEqual("OK", self.judged(body, "| Entry | Verdict | Why |\n|---|---|---|\n| AB-2 | PASS | I read the note and it was there. |").verdict)
+        body += "\n| AB-2: undo a delete | NOT IN SCOPE: later |"
+        for entry, verdict in [("AB-2", "OK"), ("AB-2: the note stays deleted", "OK"), ("AB-2: undo a delete", "MISSING")]:
+            with self.subTest(entry=entry):
+                self.assertEqual(verdict, self.judged(body, f"| Entry | Verdict | Why |\n|---|---|---|\n| {entry} | PASS | I read the note and it was there. |").verdict)
 
     def test_a_number_too_long_to_read_is_a_gap(self):
         rounds = "## Reviews\n| Round | Commit | Verdict | New findings | Still open |\n|---|---|---|---|---|\n| 1 | a1b2c3d | FAIL | {} | {} |\n| 2 | b2c3d4e | PASS | 0 | 0 |\n"

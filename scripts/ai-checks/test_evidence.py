@@ -1,6 +1,7 @@
 import unittest
 
 import evidence
+from rendered import markdown, shown
 from results import cases
 
 CALL = """```http
@@ -40,6 +41,14 @@ class Evidence(unittest.TestCase):
         body = "## Journeys\n| Journey | Result |\n|---|---|\n| Log in, then send | PASS |\n\n## Staging verification\n### Log in, then send: works\nThe note is sent."
         self.assertIn("The note is sent.", evidence.blocks(body)["Log in, then send"])
 
+    def test_a_list_of_names_is_read_in_the_way_that_reaches_its_end(self):
+        for cells, heading, expected in [(["AB-1", "AB-2: the note stays deleted"], "AB-1, AB-2: the note stays deleted, and nobody sees it", ["AB-1", "AB-2"]), (["x", "a", "a, b", "b, c"], "x, a, b, c: It works", ["x", "a", "b, c"]),
+                                         (["a", "b", "a, b", "c"], "a, b, c: It works", ["a, b", "c"]), (["a", "b", "a, b"], "a, b: It works", ["a, b"]),
+                                         (["AB-1", "AB-2"], "AB-1, AB-21: It works", ["AB-1", "AB-21"]), (["AB-1"], "AB-1, and more: It works", [])]:
+            with self.subTest(heading=heading):
+                rows = "".join(f"| {cell} | PASS |\n" for cell in cells)
+                self.assertEqual(expected, list(evidence.blocks(f"## Requirements\n| ID | Result |\n|---|---|\n{rows}\n## Staging verification\n### {heading}\nIt is sent.")))
+
     def test_a_proof_is_not_shown_under_a_shorter_id(self):
         body = "## Requirements\n| ID | Result |\n|---|---|\n| AB-1 | PASS |\n\n## Staging verification\n### AB-10: Tenth\nIt is sent."
         self.assertEqual(["AB-10"], list(evidence.blocks(body)))
@@ -68,7 +77,7 @@ class Evidence(unittest.TestCase):
                 self.assertIn(evidence.escape(text.split(":")[1].rstrip("}")), evidence.highlight(text))
 
     def test_stars_in_code_stay_and_bold_text_can_hold_code(self):
-        self.assertEqual("<div><code>&#42;&#42;value&#42;&#42;</code> and <strong>the <code>a</code> case</strong></div>", evidence.show("`**value**` and **the `a` case**"))
+        self.assertEqual("<div><code>**value**</code> and <strong>the <code>a</code> case</strong></div>", shown(evidence.show(markdown("<p><code>**value**</code> and <strong>the <code>a</code> case</strong></p>"))))
 
     def test_bold_text_can_wrap(self):
         self.assertEqual("<div>Now <strong>it is\nnot there</strong>.</div>", evidence.show("Now **it is\nnot there**."))

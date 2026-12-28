@@ -4,7 +4,7 @@ import re
 from html import escape
 
 from pr_body import FENCE, PICTURE, masked, requirement, section
-from results import heading, name_in_heading, plain, proof_title
+from results import known_names, plain, read_heading
 
 # Around a number while its JSON is laid out, so that 12.50 is not shown as 12.5.
 NUMBER = "\ue000"
@@ -17,14 +17,13 @@ TOKENS = re.compile(r"""
 
 def blocks(body):
     """The text under each "### <ID>, <ID>: <what it shows>" heading, by requirement ID."""
-    found, one, names, text = {}, name_in_heading(body), heading(body), section(body, "Staging verification")
+    found, known, text = {}, known_names(body), section(body, "Staging verification")
     starts = [start.end() for start in re.finditer(r"^### ", masked(text), re.M)]
     for start, end in zip(starts, [*(start - len("### ") for start in starts[1:]), len(text)]):
         line, _, rest = text[start:end].partition("\n")
-        line = line.replace("`", "")
-        title = proof_title(line, names)
-        for name in re.findall(rf"(?:{one})(?=, |$)", title[0]) if title else []:
-            found[name] = found.get(name, "") + line[title.end():].strip(" :-–") + "\n\n" + rest.strip() + "\n\n"
+        names, title = read_heading(line, known)
+        for name in names:
+            found[name] = found.get(name, "") + title.strip(" :-–") + "\n\n" + rest.strip() + "\n\n"
     return found
 
 
@@ -58,9 +57,7 @@ def highlight(code):
 
 
 def words(text):
-    # A star in code is written as an entity, so it never reads as bold.
-    coded = re.sub(r"`([^`]+)`", lambda code: f"<code>{code[1].replace('*', '&#42;')}</code>", escape(PICTURE.sub(r"Picture: \1", text)))
-    return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", coded, flags=re.S)
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escape(PICTURE.sub(r"Picture: \1", text)), flags=re.S))
 
 
 def show(text):

@@ -53,7 +53,8 @@ jobs:
           gh api -H "Accept: application/vnd.github.html+json" "repos/$REPO/pulls/$PR" > "$RUNNER_TEMP/pull-request.json"
           gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" | jq -s add > "$RUNNER_TEMP/files.json"
           # A push between the two reads would judge new files under an old commit. That push has a run of its own.
-          if [ "$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" != "$(jq -r .head.sha "$RUNNER_TEMP/pull-request.json")" ]; then
+          head=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
+          if [ "$head" != "$(jq -r .head.sha "$RUNNER_TEMP/pull-request.json")" ]; then
             echo "::error title=ai-checks::The pull request changed while it was read. The run of the new commit decides."
             exit 1
           fi

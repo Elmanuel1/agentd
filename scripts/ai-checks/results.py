@@ -14,7 +14,7 @@ NOT_APPLICABLE = ("not applicable",)
 OUT_OF_SCOPE = (*NOT_APPLICABLE, "not in scope")  # only these excuse a requirement or a journey
 NOT_RUN = (*OUT_OF_SCOPE, "not tested")
 # What follows the name in a proof's heading: "### AB-2: Sent", "### AB-2", "### AB-2 (sent)".
-NAME_END = r"(?=:|$|[ \t]+[-–(\[]|[(\[])"
+NAME_END = re.compile(r":|$|[ \t]+[-–(\[]|[(\[]")
 
 
 @dataclass(frozen=True)
@@ -50,10 +50,11 @@ def as_case(record, report):
 
 def cases(body, report):
     """The cases in one of the REPORTS: each row of each table. In a proof of the stage report, a table with no result is what came back."""
-    found, names = [], heading(body) if report == "Staging verification" else ""
+    staged = report == "Staging verification"
+    found, known = [], known_names(body) if staged else []
     for _, text in sections(body, report):
         for part in re.split(r"^(?=### )", prose(text), flags=re.M):
-            proof = names and proof_title(part.partition("\n")[0].removeprefix("### "), names)
+            proof = staged and read_heading(part.partition("\n")[0].removeprefix("### "), known)[0]
             found += [rows for rows in tables(part) if rows and (not proof or set(RESULTS) & {name.capitalize() for name in rows[0]})]
     return [as_case(record, report) for rows in found for record in rows]
 
@@ -67,18 +68,31 @@ def plain(name):
     return re.sub(r"`([^`]*)`|[*`\[]|~~|(?<!\w)_|_(?!\w)|\](?:\([^)]*\))?", lambda mark: mark[1] or "", name)
 
 
-def name_in_heading(body):
-    """A pattern for one name a proof's heading can carry: an ID, or whatever the tables of requirements and journeys call it."""
-    return "|".join([*(re.escape(name) for name in sorted({text for name in names(body) for text in (name, plain(name))} - {""}, key=len, reverse=True)), ID])
+def known_names(body):
+    """What the tables of requirements and journeys call each case, as a proof's heading can write it."""
+    return {text for name in names(body) for text in (name, plain(name))} - {""}
 
 
-def heading(body):
-    """A pattern for the names a proof's heading can carry: "AB-2, AB-3"."""
-    # "*+" keeps the first way to read the list. Trying every other one takes exponential time when a name holds a comma.
-    name = rf"(?:{name_in_heading(body)})(?=, |{NAME_END})"
-    return rf"{name}(?:, {name})*+"
+def names_at(line, place, known):
+    """Each name that can start at one place of a heading: a known one, or an ID."""
+    one = re.compile(ID).match(line, place)
+    return [name for name in known if line.startswith(name, place)] + ([one[0]] if one else [])
 
 
-def proof_title(line, names):
-    """The names that open a proof's heading, as a match, or None for a heading that names no requirement and no journey."""
-    return re.match(rf"{names}{NAME_END}", line.replace("`", ""))
+def read_heading(line, known):
+    """The names that open a proof's heading, "AB-2, AB-3", and the words after them. No names when it names no requirement and no journey.
+    A name can hold a comma, so a list can be read in many ways. Each place is read once, and the reading that goes furthest counts."""
+    line = line.replace("`", "")
+    before, last, furthest = {0: None}, None, 0
+    for place in range(len(line)):
+        for name in names_at(line, place, known) if place in before else []:
+            end = place + len(name)
+            if end > furthest and NAME_END.match(line, end):
+                last, furthest = (place, name), end
+            if line.startswith(", ", end):
+                before.setdefault(end + len(", "), (place, name))
+    found = []
+    while last:
+        found.insert(0, last[1])
+        last = before[last[0]]
+    return found, line[furthest:]
