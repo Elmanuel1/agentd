@@ -30,7 +30,7 @@ pub fn body(req: &ModelRequest) -> Value {
         "model": req.model,
         "max_tokens": req.max_tokens,
         "messages": messages,
-        "metadata": {"user_id": req.agent},
+        "metadata": {"user_id": req.end_user},
     });
     if let Some(thinking) = thinking(&req.model, req.max_tokens, req.summarized_thinking) {
         crate::json::set(&mut body, "thinking", thinking);

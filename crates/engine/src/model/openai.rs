@@ -45,7 +45,7 @@ pub fn body(req: &ModelRequest) -> Value {
         "max_tokens": req.max_tokens,
         "messages": messages,
         "usage": {"include": true},
-        "user": req.agent,
+        "user": req.end_user,
     });
     if !req.tools.is_empty() {
         crate::json::set(

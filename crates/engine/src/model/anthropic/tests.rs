@@ -8,6 +8,7 @@ fn tool_calls_and_results_use_the_messages_api_blocks() {
     let req = ModelRequest {
         model: "claude-haiku-4-5".into(),
         agent: "a".into(),
+        end_user: "u".into(),
         system: "be brief".into(),
         messages: vec![
             Message { role: Role::User, content: vec![Block::text("list files")] },
@@ -44,6 +45,7 @@ fn tool_calls_and_results_use_the_messages_api_blocks() {
     assert_eq!(b["messages"][2]["content"][0]["cache_control"]["type"], "ephemeral");
     assert_eq!(b["tools"][0]["name"], "bash");
     assert!(b.get("output_config").is_none());
+    assert_eq!(b["metadata"]["user_id"], "u");
 }
 
 #[test]
