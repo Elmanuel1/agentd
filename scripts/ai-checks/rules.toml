@@ -1,0 +1,139 @@
+# When a change calls for a skill. Each rule is one trigger; the fields are described on Rule in rules.py.
+# A skill missed on a pull request is a rule to add here.
+
+# Tests, the SDK conformance suites and the load test.
+tests = '(^|/)tests?(/|\.rs$)|_tests?\.rs$|(^|/)test_[^/]+\.py$|^(conformance|crates/test-support|perf)/'
+# Only high-stakes skips need the user's OK: one of these skills, any skill on a change to one of the risky paths, or any skill on a change no reviewer reads.
+# The reviewer judges every other reason.
+required = ["pr-body", "security", "review"]
+# The schema, who may call the API, and stored secrets.
+risky_paths = '/migrations/|^crates/api/src/(edge/|session_grants\.rs$)|^crates/resources/webhooks/src/endpoints(/|\.rs$)|^crates/.*(keys|tokens?|secrets?|credentials?|vaults?|iam|sign|webhook_endpoints)(_table)?(/|\.rs$)|^crates/adapters/secrets-aws/src/|^crates/shared/src/hash\.rs$|^deploy/iam/'
+# A plan's own folder. It holds requirements.md and adr/.
+plans = '^\.specs/[^/]+/'
+
+# The kinds of change that must meet at least one requirement, with its ID. Nothing replaces it.
+requirements = ["a feature"]
+
+# A pull request holds one kind of change. A migration goes with the code that needs it. The review checks each kind has to pass;
+# any other check can say why it does not apply.
+[kinds]
+"a spec" = '^\.specs/'
+# Anything but a spec and a document. A Markdown file inside a crate is a prompt the binary carries, so it counts.
+"a feature" = '^(?!\.specs/|docs/|[^/]+\.md$|(.*/)?README\.md$)'
+
+[checks]
+all = ["Script checks", "/code-review", "code-design", "sql-transactions", "Bugs", "Architecture", "Complexity", "Duplication", "Stage skills", "Security", "Removals"]
+"a spec" = ["Script checks", "Architecture", "Complexity", "Duplication", "Stage skills", "Security"]
+"a feature" = ["Script checks", "/code-review", "code-design", "Bugs", "Architecture", "Complexity", "Duplication", "Stage skills", "Security"]
+
+[[rule]]
+skill = "pr-body"
+why = "a description a reader can follow"
+path = '.'
+tests = true
+
+[[rule]]
+skill = "design"
+why = "the plan the work will follow"
+path = '^\.specs/'
+
+[[rule]]
+skill = "security"
+why = "a plan for who can see or change data"
+path = '^\.specs/'
+
+[[rule]]
+skill = "review"
+why = "a second look at the plan by someone who did not write it"
+path = '^\.specs/'
+section = "Reviews"
+rounds = true
+
+[[rule]]
+skill = "design"
+why = "agreeing the approach before building it"
+path = '^(?!\.specs/|docs/|[^/]+\.md$|(.*/)?README\.md$)'
+tests = true
+design = true
+
+[[rule]]
+skill = "security"
+why = "keeping out anyone who should not see or change data"
+path = '^(?!\.specs/|docs/|[^/]+\.md$|(.*/)?README\.md$)'
+tests = true
+
+[[rule]]
+skill = "review"
+why = "a second look by someone who did not write it"
+path = '^(?!\.specs/|docs/|[^/]+\.md$|(.*/)?README\.md$)'
+tests = true
+section = "Reviews"
+rounds = true
+
+[[rule]]
+skill = "test"
+why = "proof that each new behaviour works"
+path = '^crates/.*/(src|migrations)/|^scripts/'
+section = "Tests"
+
+[[rule]]
+skill = "build"
+why = "a change to the database's tables"
+path = '/migrations/.*\.sql$'
+
+[[rule]]
+skill = "security"
+why = "a new or changed endpoint"
+path = '^crates/(api|resources/[^/]+)/src/.*\.rs$'
+line = '\.(route|nest)\('
+
+[[rule]]
+skill = "security"
+why = "who may call the API"
+path = '^crates/api/src/(edge/|session_grants\.rs$)|^crates/.*(keys|tokens?)(_table)?(/|\.rs$)'
+
+[[rule]]
+skill = "security"
+why = "how a secret is stored"
+path = '^crates/adapters/secrets-aws/src/|^crates/resources/webhooks/src/endpoints(/|\.rs$)|^crates/shared/src/hash\.rs$|^crates/.*(secrets?|credentials?|vaults?|iam|sign|webhook_endpoints)(_table)?(/|\.rs$)'
+
+[[rule]]
+skill = "security"
+why = "a new outside call"
+path = '^crates/.*/src/.*\.rs$'
+line = 'Client(Builder|Config)?::(new|build\w*|from_conf|open|default)\(|Connection::connect\(|guard\.client\(|\.send\(\)|\.endpoint_url\('
+
+[[rule]]
+skill = "security"
+why = "cloud permissions"
+path = '^deploy/iam/.*\.json$'
+
+[[rule]]
+skill = "security"
+why = "what a pod may reach or act as"
+path = '^deploy/helm/.*/(networkpolicy|serviceaccounts)\.yaml$'
+
+[[rule]]
+skill = "security"
+why = "CI permissions"
+path = '^\.github/workflows/'
+line = '^\s*permissions:|^\s*[\w-]+: *(read|write)\b'
+sign = "+-"
+
+[[rule]]
+skill = "security"
+why = "a secret or token in CI"
+path = '^\.github/workflows/'
+line = 'secrets\.\w+|github\.token'
+
+[[rule]]
+skill = "security"
+why = "an action CI runs"
+path = '^\.github/workflows/'
+line = 'uses: *(?!\./)[\w-]+/'
+
+[[rule]]
+skill = "security"
+why = "a dependency or base image"
+path = '(^|/)(Dockerfile|Cargo\.(toml|lock)|package(-lock)?\.json|requirements\.txt|libs\.versions\.toml)$'
+tests = true

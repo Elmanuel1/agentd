@@ -1,0 +1,77 @@
+"""How each requirement, journey, test and stage case in a pull request description ended, as its author says."""
+import re
+from dataclasses import dataclass
+
+from pr_body import EMPTY, ID, prose, sections, tables
+
+REPORTS = ("Requirements", "Journeys", "Tests", "Staging verification")
+RESULTS = ("Verdict", "Result", "Status")
+TITLES = ("Requirement", "Journey", "Test case", "Case", "Scenario", "Flow", "What it proves")
+# The whole cell is one of these forms, or it is no pass and no excuse. What came back has a column of its own.
+PASSED = re.compile(r"PASS(?: \(spec follows: [^()]+\))?")
+NOT_APPLICABLE = ("not applicable",)
+OUT_OF_SCOPE = (*NOT_APPLICABLE, "not in scope")  # only these excuse a requirement or a journey
+NOT_RUN = (*OUT_OF_SCOPE, "not tested")
+# What follows the name in a proof's heading: "### AB-2: Sent", "### AB-2", "### AB-2 (sent)".
+NAME_END = r"(?=:|$|[ \t]+[-–(\[]|[(\[])"
+
+
+@dataclass(frozen=True)
+class Case:
+    """One requirement, journey, test or stage case, and how the author says it ended."""
+    name: str
+    said: str
+    outcome: str             # passed, idle (not run, not in scope), failed, or unclear for any form the check does not know
+    record: dict
+
+
+def excuse(said, beside="", forms=NOT_RUN):
+    """The reason a result gives for not being a pass, in its own cell or beside it, or an empty string."""
+    found = re.fullmatch(rf"(?:{'|'.join(forms)})(?:[:,] (.+))?", said, re.I)
+    why = (found[1] or beside) if found else ""
+    return "" if EMPTY.fullmatch(why.strip()) else why.strip()
+
+
+def outcome(said, beside="", forms=NOT_RUN):
+    if PASSED.fullmatch(said):
+        return "passed"
+    return "idle" if excuse(said, beside, forms) else "failed" if said == "FAIL" else "unclear"
+
+
+def as_case(record, report):
+    forms = OUT_OF_SCOPE if report in ("Requirements", "Journeys") else NOT_RUN
+    names = list(record)
+    found = [(record[name], outcome(record[name], " ".join(record[after] for after in names[names.index(name) + 1:] if after not in RESULTS), forms)) for name in names if name in RESULTS]
+    # Each result of a row counts, so the worst one decides. A row without any is unclear.
+    said, ended = min(found, key=lambda one: ["failed", "unclear", "idle", "passed"].index(one[1]), default=("", "unclear"))
+    return Case(record.get("ID") or next(iter(record.values())), said, ended, record)
+
+
+def cases(body, report):
+    """The cases in one of the REPORTS: each row of each table. Below the first proof of the stage report, a table with no result is what came back."""
+    found = []
+    for _, text in sections(body, report):
+        listed, *proofs = re.split(r"^### ", prose(text), flags=re.M) if report == "Staging verification" else [prose(text)]
+        found += [rows for rows in tables(listed) if rows]
+        found += [rows for proof in proofs for rows in tables(proof) if rows and set(RESULTS) & set(rows[0])]
+    return [as_case(record, report) for rows in found for record in rows]
+
+
+def names(body):
+    return [case.name for report in ("Requirements", "Journeys") for case in cases(body, report)]
+
+
+def plain(name):
+    """A name as a heading writes it, with no marks and no link. Code keeps what looks like a mark: `_draft`."""
+    return re.sub(r"`([^`]*)`|[*`\[]|~~|(?<!\w)_|_(?!\w)|\](?:\([^)]*\))?", lambda mark: mark[1] or "", name)
+
+
+def name_in_heading(body):
+    """A pattern for one name a proof's heading can carry: an ID, or whatever the tables of requirements and journeys call it."""
+    return "|".join([*(re.escape(name) for name in sorted({text for name in names(body) for text in (name, plain(name))} - {""}, key=len, reverse=True)), ID])
+
+
+def heading(body):
+    """A pattern for the names a proof's heading can carry: "AB-2, AB-3"."""
+    name = name_in_heading(body)
+    return rf"(?:{name})(?:, (?:{name}))*"
