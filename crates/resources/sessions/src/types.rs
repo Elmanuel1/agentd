@@ -4,14 +4,16 @@ use agents::AgentSnapshot;
 use serde::{Deserialize, Serialize};
 use shared::{Id, Metadata, Resource, Timestamp, Usage};
 
+mod agent_ref;
 mod budget;
 mod outcomes;
 mod requests;
 mod resources;
 mod threads;
 
+pub use agent_ref::{AgentOverrides, AgentRefInput, AgentUpdate};
 pub use budget::{Budget, MonetaryAmount, check_budgetable};
-pub use requests::{AgentOverrides, AgentRefInput, AgentUpdate, CreateSessionRequest, UpdateSessionRequest};
+pub use requests::{CreateSessionRequest, UpdateSessionRequest};
 
 pub use threads::{SessionThread, ThreadId, ThreadStats, ThreadStatus, ThreadTag, primary_thread_id};
 
