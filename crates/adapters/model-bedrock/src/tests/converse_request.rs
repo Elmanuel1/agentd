@@ -1,6 +1,6 @@
-//! The body Converse is sent.
+//! What a request to Bedrock holds.
 
-use engine::model::ModelTool;
+use engine::model::{Compact, CompactionMode, ModelTool};
 
 use super::*;
 
@@ -31,10 +31,8 @@ async fn naming_scenarios() {
         let compacts = row["call"] == "compaction";
         for model in [HAIKU, NOVA] {
             let bedrock = Bedrock::answering(vec![ok(model)]).await;
-            let compact = compacts.then(|| engine::model::Compact {
-                mode: engine::model::CompactionMode::Handoff,
-                instructions: "sum up".into(),
-            });
+            let compact =
+                compacts.then(|| Compact { mode: CompactionMode::Handoff, instructions: "sum up".into() });
             let named = ModelRequest { end_user: "CANARY-name".into(), compact, ..request(model) };
             complete(&bedrock.model().await, named).await.unwrap();
             let asked = bedrock.asked();
