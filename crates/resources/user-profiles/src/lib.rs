@@ -1,4 +1,4 @@
-//! user-profiles — an application's records of its end users.
+//! An application's records of its end users.
 //!
 //! Organization-scoped, as live serves them: a profile's id works in every
 //! workspace of the organization. A session names one, and its model calls

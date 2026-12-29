@@ -7,7 +7,8 @@ header and writes Anthropic's response and error envelopes, to the crate of the 
 SDK / ant CLI -> api (auth, beta gate, envelopes)
    |- crates/resources (one crate per resource):
    |    agents, environments, vaults (+ credentials), memory (+ versions)
-   |    user-profiles (the end users of an application), files, skills, sessions (+ events, SSE), deployments (+ runs), dreams (+ runs)
+   |    user-profiles (the end users of an application)
+   |    files, skills, sessions (+ events, SSE), deployments (+ runs), dreams (+ runs)
    |    api-keys (workspace and environment keys), organizations (Admin API: me, workspaces; admin keys only)
    |    webhooks (deliveries to each organization's endpoints)
    |- shared           ids, limits (exact strings), error envelope, cron and DST engine, ports

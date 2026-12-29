@@ -1,4 +1,4 @@
-//! `UserProfilesStore` on Postgres via Diesel — org-scoped CRUD.
+//! `UserProfilesStore` on Postgres via Diesel, scoped to the organization.
 
 use ::user_profiles::store::{Change, NativeUserProfilesStore, StoreError};
 use ::user_profiles::types::{Order, OrderBy, UserProfile, UserProfileId, UserProfileList};
