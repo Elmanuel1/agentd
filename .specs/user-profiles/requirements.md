@@ -65,7 +65,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | ID | Requirement |
 |---|---|
 | UP-18 | While a session has a `user_profile_id`, the loop shall send that ID as the end user's name on every model call of the session to a provider that takes a name (UP-20), those of helper agents, compaction and graders included. |
-| UP-19 | While a session has no `user_profile_id`, the loop shall send the session's own ID as that name, whatever the session's `metadata` holds. |
+| UP-19 | While a session has no `user_profile_id`, the loop shall send the session's own ID as that name to a provider that takes a name (UP-20), whatever the session's `metadata` holds. |
 | UP-20 | The loop shall send the name as `user` to an OpenAI-compatible provider and as `metadata.user_id` to the Messages API, and shall send none to Amazon Bedrock. |
 
 ## Privacy

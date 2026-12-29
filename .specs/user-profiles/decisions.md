@@ -1,8 +1,9 @@
 # User profiles: decisions
 
 A user profile is a record an application keeps in agentd for one of its end users. The application names the
-profile when it creates a session, and agentd names it to the model provider on every call of that session. A
-provider that blocks abuse then blocks one end user, not everyone the application serves. The API is Anthropic's
+profile when it creates a session, and agentd names it to the model provider on every call of that session. Amazon
+Bedrock is the exception: it is sent no name (D12). A provider that blocks abuse then blocks one end user, not
+everyone the application serves. The API is Anthropic's
 User Profiles API ([dependencies](dependencies.md) A1 to A9), and the reasons are in
 [ADR 0001](adr/0001-user-profiles-name-the-end-user.md).
 
