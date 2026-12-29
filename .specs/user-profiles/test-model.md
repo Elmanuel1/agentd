@@ -96,7 +96,7 @@ requirements that decide the answer, and **Checks** the ones verified beside it.
 |---|---|---|---|---|
 | UP-3 | fields | outcome | name in (empty, 256-chars, null-char) | `400` `invalid_request_error` naming the field, nothing stored |
 | UP-3 | fields | outcome | access = other | `400` `invalid_request_error` naming the field, nothing stored |
-| UP-3 | fields | outcome | op = create and access = null | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-3 | fields | outcome | op = create and access = null and body = known-fields | `400` `invalid_request_error` naming the field, nothing stored |
 | UP-4 | fields | outcome | body in (unknown-field, enforcement-status, enforcement-actions, programs, null-details, null-metadata) | `400` `invalid_request_error`, nothing stored |
 | UP-1 | fields | outcome | op = create and name in (absent, null, 1-char, 255-chars) and access in (absent, application, passthrough) and body = known-fields | a new profile with what was sent, `application` when no access type is sent |
 | UP-6 | fields | outcome | op = update and name in (absent, null, 1-char, 255-chars) and access in (absent, null, application, passthrough) and body = known-fields | the profile with only the values sent replaced, `null` changing nothing |
