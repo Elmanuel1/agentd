@@ -178,9 +178,9 @@ requirements that decide the answer, and **Checks** the ones verified beside it.
 | UP-2 | a profile made with an empty body has exactly the eleven fields, with `null`, `[]` and `{}` where nothing is set |
 | UP-2 | an `onboarded_at` sent with the offset `-04:00` comes back as the same time in UTC, with six fraction digits |
 | UP-3 | every value of `access_type`, `account_status` and `entity_type` is accepted, and a refusal names its field |
-| UP-3 | a create with an empty metadata value is a `400` |
-| UP-3 | an update that removes 17 metadata keys is a `400` |
-| UP-3 | an update that removes a key of 65 characters, or one with a null character, is a `400` |
+| UP-3 | a create with an empty metadata value is a `400` `invalid_request_error` naming `metadata` |
+| UP-3 | an update that removes 17 metadata keys is a `400` `invalid_request_error` naming `metadata` |
+| UP-3 | an update that removes a metadata key of 65 characters, or one with a null character, is a `400` `invalid_request_error` naming `metadata` |
 | UP-3 | a metadata key that is an empty string is accepted on a create |
 | UP-6 | an empty metadata value for a key that is not stored changes nothing |
 | UP-6 | an update with an earlier time than the stored `updated_at` keeps the stored one |
