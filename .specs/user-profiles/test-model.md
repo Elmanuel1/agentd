@@ -1,7 +1,23 @@
 # Test model: user profiles
 
-The test model for [requirements.md](requirements.md). `python3 -I <test skill>/scripts/covering-arrays/generate.py`
-makes [test-scenarios.md](test-scenarios.md) from it. Each condition cites a requirement and states only when it applies.
+This file says what can vary in a request to user profiles, and what must happen for each combination. A generator, a
+tool kept outside this repo, reads it with [requirements.md](requirements.md) and writes
+[test-scenarios.md](test-scenarios.md). Change this file, never the generated one.
+
+## How to read it
+
+- **Model:** one group of things that vary together, such as the fields of a create. Its risk sets how much is tested.
+- **Parameter:** one thing that varies, with its values. A `~` marks a value that must be refused, and a scenario holds at
+  most one of them.
+- **Role:** `input` is a value that can decide the answer. `data` is a value that must not change it.
+- **Constraint:** a combination that cannot exist.
+- **Condition:** when a requirement applies. An `outcome` says what the answer must be. A `check` is one more thing to
+  verify on an answer that an outcome decides.
+- **Own case:** a single test that no combination expresses, such as two updates at once.
+
+In `test-scenarios.md`, **Strength** is `all` when every combination is listed. `6-way` means that every six values that
+can occur together do so in at least one scenario. **Proves** names the requirements that decide the answer, and
+**Checks** the ones verified beside it.
 
 ## Models
 

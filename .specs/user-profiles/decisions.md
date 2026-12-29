@@ -18,7 +18,7 @@ This is the plan runtime-parity D37 left to its own initiative.
 | D3 | agentd serves one response shape, live's current one, with or without one of the three `user-profiles-` beta names agentd knows (A2). The older betas' `external_id`, `external_user_onboarded_at` and `trust_grants` are not served. | Live's current API needs no beta (A2) |
 | D4 | `enforcement_status` is always `unrestricted`, `enforcement_actions` always empty, and both `programs` always `null`. agentd makes its profile IDs itself and registers none with Anthropic. Anthropic reports restrictions and bans only on profiles created there (A11), so agentd has nothing to fill these fields from. | User, 2026-12-29 (plan approved) |
 | D5 | `external_user_details.account_status` is the application's own note. agentd stores it and refuses nothing because of it. | Matches live (A6) |
-| D6 | `null` for `name` or `access_type` in an update leaves the stored value as it is. `null` inside `external_user_details` is a `400`. | A5; the first half is ASSUMED (C1) |
+| D6 | `null` for `name` or `access_type` in an update leaves the stored value as it is. `null` inside `external_user_details`, for the whole of it, for `metadata` or for a `metadata` value is a `400`. | A5; the first half is ASSUMED (C1), and so are a create (C2) and the last three (C4) |
 
 ## Naming the end user
 
