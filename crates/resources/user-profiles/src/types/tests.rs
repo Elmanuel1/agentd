@@ -1,6 +1,9 @@
 use serde_json::{Value, json};
+use shared::ErrorType;
 
 use super::*;
+
+mod scenarios;
 
 fn now() -> Timestamp {
     serde_json::from_value(json!("2026-12-29T10:00:00.000000Z")).unwrap()
@@ -142,4 +145,31 @@ fn an_update_moves_the_update_time_and_never_back() {
     let after = profile.updated(change(), later).unwrap();
     assert_eq!((after.created_at, after.updated_at), (now(), later));
     assert_eq!(after.updated(change(), earlier).unwrap().updated_at, later, "one that waited for it");
+}
+
+#[test]
+fn every_value_of_an_enum_is_accepted() {
+    // UP-3.
+    for (field, values) in [
+        ("account_status", vec!["active", "suspended", "blocked"]),
+        ("entity_type", vec!["individual", "business", "non_profit", "government"]),
+    ] {
+        for value in values {
+            let profile = created(json!({"external_user_details": {field: value}})).unwrap();
+            let wire = serde_json::to_value(UserProfileResponse::from(profile)).unwrap();
+            assert_eq!(wire["external_user_details"][field], value);
+        }
+    }
+    for value in ["application", "passthrough"] {
+        let profile = created(json!({"access_type": value})).unwrap();
+        assert_eq!(serde_json::to_value(profile.access_type).unwrap(), value);
+    }
+}
+
+#[test]
+fn a_time_sent_with_an_offset_is_returned_in_utc_with_six_fraction_digits() {
+    // UP-2.
+    let sent = json!({"external_user_details": {"onboarded_at": "2026-12-01T20:30:00-04:00"}});
+    let wire = serde_json::to_value(UserProfileResponse::from(created(sent).unwrap())).unwrap();
+    assert_eq!(wire["external_user_details"]["onboarded_at"], "2026-12-02T00:30:00.000000Z");
 }

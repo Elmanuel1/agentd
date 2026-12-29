@@ -8,11 +8,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ::organizations::registry::{OrganizationsStore, StoreError};
-use diesel::sql_types::BigInt;
+use diesel::sql_types::{BigInt, Text};
 use diesel_async::RunQueryDsl;
 use serde_json::{Value, json};
 use shared::{AuthContext, ListQuery, OrgId, Page, Timestamp, WorkspaceId};
 use store_postgres::{PgBackend, PgOrganizationsStore, PgUserProfilesStore};
+use test_support::user_profile_scenarios;
 use user_profiles::UserProfilesService;
 use user_profiles::types::{UserProfile, UserProfileList};
 
@@ -37,6 +38,11 @@ impl Rig {
 
     async fn create(&self, body: Value) -> UserProfile {
         self.service.create(&self.ctx, serde_json::from_value(body).unwrap()).await.unwrap()
+    }
+
+    /// The cursor after the first page of `limit`.
+    async fn page_after(&self, limit: usize) -> String {
+        self.page(&format!("limit={limit}")).await.1.unwrap()
     }
 
     /// The names of the page `query` asks for, and the cursor after it.
@@ -180,4 +186,225 @@ async fn an_organization_with_a_profile_is_not_deleted() {
 
     rig.service.delete(&rig.ctx, id.as_str()).await.unwrap();
     organizations.delete(&rig.ctx.org).await.unwrap();
+}
+
+/// `n` profiles named in turn from `names`, in an organization of their own.
+async fn filled(pg: &PgBackend, names: &[Option<&str>], n: usize) -> Rig {
+    let service = UserProfilesService::new(Arc::new(PgUserProfilesStore::new(pg.clone())));
+    let rig = Rig { pg: pg.clone(), service, ctx: context(pg).await };
+    for name in names.iter().cycle().take(n) {
+        rig.create(json!({"name": name})).await;
+    }
+    rig
+}
+
+/// What a name sorts by: one with none comes last in either direction.
+fn sorted_names(mut names: Vec<Option<String>>, descending: bool) -> Vec<Option<String>> {
+    names.iter_mut().flatten().for_each(|n| *n = n.to_ascii_lowercase());
+    names.sort_by(|a, b| {
+        let named = if descending { b.cmp(a) } else { a.cmp(b) };
+        a.is_none().cmp(&b.is_none()).then(named)
+    });
+    names
+}
+
+#[tokio::test]
+async fn list_scenarios() {
+    let Some(rig) = Rig::new().await else { return };
+    let rows = user_profile_scenarios("list");
+    assert_eq!(rows.len(), 616);
+    for (kind, names) in [
+        ("mixed-case", [Some("bob"), Some("Ada"), Some("cleo"), Some("Bea")]),
+        ("same-name", [Some("Ada"); 4]),
+        ("some-missing", [None, Some("bob"), None, Some("Ada")]),
+        ("non-ascii", [Some("É"), Some("é"), Some("zoe"), Some("Eve")]),
+    ] {
+        // One more than the largest page, so every page size has a next page.
+        let rig = filled(&rig.pg, &names, 101).await;
+        let everyone = UserProfileList::parse(&ListQuery::parse("limit=100&order=asc").unwrap()).unwrap();
+        let mut oldest_first = rig.service.list(&rig.ctx, &everyone).await.unwrap();
+        assert_eq!(oldest_first.len(), 101);
+        oldest_first.sort_by_key(|p| p.created_at);
+        for row in rows.iter().filter(|r| r["names"] == kind) {
+            let id = row["ID"];
+            let limit = match row["limit"] {
+                "absent" => 20,
+                n => n.parse().unwrap(),
+            };
+            let status =
+                if row["status-spelling"] == "plain" { "enforcement_status" } else { "enforcement_status[]" };
+            let mut query: Vec<String> = Vec::new();
+            for (column, field) in [("order-by", "order_by"), ("order", "order"), ("limit", "limit")] {
+                if row[column] != "absent" {
+                    query.push(format!("{field}={}", row[column]));
+                }
+            }
+            match row["page"] {
+                "first" => {}
+                "next" => query.push(format!("page={}", rig.page_after(limit).await)),
+                "invalid" => query.push("page=nope".into()),
+                other => panic!("{other}"),
+            }
+            query.extend(match row["status"] {
+                "absent" => vec![],
+                "unrestricted" => vec![format!("{status}=unrestricted")],
+                "others-only" => vec![format!("{status}=banned"), format!("{status}=pending")],
+                "both" => vec![format!("{status}=banned"), format!("{status}=unrestricted")],
+                "unknown" => vec![format!("{status}=ok")],
+                other => panic!("{other}"),
+            });
+            if row["query"] == "unknown-parameter" {
+                query.push("name=x".into());
+            }
+            if row["beta-parameter"] == "sent" {
+                query.push("beta=true".into());
+            }
+            let list = ListQuery::parse(&query.join("&")).and_then(|q| UserProfileList::parse(&q));
+            if row["Expect"].starts_with("`400`") {
+                assert_eq!(list.expect_err(id).status, 400, "{id}");
+                continue;
+            }
+            let list = list.unwrap();
+            let page = Page::from_fetched(rig.service.list(&rig.ctx, &list).await.unwrap(), &list.page);
+            if row["status"] == "others-only" {
+                assert!(page.data.is_empty() && page.next_page.is_none(), "{id}");
+                continue;
+            }
+            let start = if row["page"] == "next" { limit } else { 0 };
+            assert_eq!(page.data.len(), limit.min(101 - start), "{id}");
+            assert_eq!(page.next_page.is_some(), start + limit < 101, "{id}");
+            let descending = row["order"] != "asc";
+            if row["order-by"] == "name" {
+                let all = sorted_names(oldest_first.iter().map(|p| p.name.clone()).collect(), descending);
+                let got: Vec<_> =
+                    page.data.iter().map(|p| p.name.as_ref().map(|n| n.to_ascii_lowercase())).collect();
+                assert_eq!(got, all[start..start + got.len()], "{id}");
+                continue;
+            }
+            let mut all: Vec<&UserProfile> = oldest_first.iter().collect();
+            if descending {
+                all.reverse();
+            }
+            let got: Vec<&UserProfile> = page.data.iter().collect();
+            assert_eq!(got, all[start..start + got.len()], "{id}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_name_sorts_by_the_case_of_ascii_letters_only() {
+    // UP-11.
+    let Some(rig) = Rig::new().await else { return };
+    for name in ["é", "É", "b", "A"] {
+        rig.create(json!({"name": name})).await;
+    }
+    assert_eq!(rig.page("order_by=name&order=asc").await.0, names(&["A", "b", "É", "é"]));
+}
+
+#[tokio::test]
+async fn a_list_gives_twenty_by_default_and_a_cursor_only_when_more_remain() {
+    // UP-10.
+    let Some(rig) = Rig::new().await else { return };
+    assert_eq!(rig.page("").await, (vec![], None), "an organization with none");
+    let rig = filled(&rig.pg, &[Some("a")], 21).await;
+    let (first, next) = rig.page("").await;
+    assert_eq!(first.len(), 20);
+    let (rest, end) = rig.page(&format!("page={}", next.unwrap())).await;
+    assert_eq!((rest.len(), end), (1, None));
+    let (all, end) = rig.page("limit=21").await;
+    assert_eq!((all.len(), end), (21, None), "exactly the limit");
+}
+
+#[tokio::test]
+async fn a_delete_between_two_pages_skips_one_profile() {
+    // UP-10.
+    let Some(rig) = Rig::new().await else { return };
+    let first = rig.create(json!({"name": "a"})).await;
+    for name in ["b", "c", "d"] {
+        rig.create(json!({"name": name})).await;
+    }
+    let (read, next) = rig.page("order=asc&limit=2").await;
+    assert_eq!(read, names(&["a", "b"]));
+    rig.service.delete(&rig.ctx, first.id.as_str()).await.unwrap();
+    let rest = rig.page(&format!("order=asc&limit=2&page={}", next.unwrap())).await;
+    assert_eq!(rest, (names(&["d"]), None), "c moved to the page already read");
+}
+
+#[tokio::test]
+async fn a_list_holds_its_organization_s_profiles_only() {
+    // UP-10.
+    let Some(mut rig) = Rig::new().await else { return };
+    rig.create(json!({"name": "Ada"})).await;
+    let home = rig.ctx.clone();
+    rig.ctx = context(&rig.pg).await;
+    rig.create(json!({"name": "Mallory"})).await;
+    assert_eq!(rig.page("").await.0, names(&["Mallory"]));
+    rig.ctx = AuthContext { workspace: WorkspaceId::new("wrkspc_b"), ..home };
+    assert_eq!(rig.page("").await.0, names(&["Ada"]), "from another workspace");
+}
+
+#[tokio::test]
+async fn two_creates_with_one_reference_make_two_profiles() {
+    // UP-1.
+    let Some(rig) = Rig::new().await else { return };
+    let body = json!({"external_user_details": {"reference_id": "u1"}});
+    let (one, two) = (rig.create(body.clone()).await, rig.create(body).await);
+    assert_ne!(one.id, two.id);
+    assert_eq!(rig.page("").await.0.len(), 2);
+}
+
+#[tokio::test]
+async fn of_two_overlapping_updates_of_one_field_the_last_applied_wins() {
+    // UP-7.
+    let Some(rig) = Rig::new().await else { return };
+    let id = rig.create(json!({"name": "Ada"})).await.id;
+    let rename = |name: &str| {
+        let body = serde_json::from_value(json!({"name": name, "metadata": {name: "v"}})).unwrap();
+        rig.service.update(&rig.ctx, id.as_str(), body)
+    };
+    let (one, two) = tokio::join!(rename("Bea"), rename("Cleo"));
+    let (one, two) = (one.unwrap(), two.unwrap());
+    // The one applied last saw the other's change too.
+    let last = if one.metadata.len() == 2 { one } else { two };
+    assert_eq!(last.metadata.len(), 2);
+    assert_eq!(rig.service.get(&rig.ctx, id.as_str()).await.unwrap(), last);
+}
+
+#[tokio::test]
+async fn overlapping_updates_cannot_pass_the_sixteen_metadata_keys() {
+    // UP-3, UP-7.
+    let Some(rig) = Rig::new().await else { return };
+    let fifteen: serde_json::Map<String, Value> = (0..15).map(|i| (format!("k{i}"), json!("v"))).collect();
+    let id = rig.create(json!({"metadata": fifteen})).await.id;
+    let add = |key: &str| {
+        let body = serde_json::from_value(json!({"metadata": {key: "v"}})).unwrap();
+        rig.service.update(&rig.ctx, id.as_str(), body)
+    };
+    let (one, two) = tokio::join!(add("a"), add("b"));
+    let refused: Vec<u16> = [one, two].into_iter().filter_map(|r| r.err().map(|e| e.status)).collect();
+    assert_eq!(refused, [400]);
+    assert_eq!(rig.service.get(&rig.ctx, id.as_str()).await.unwrap().metadata.len(), 16);
+}
+
+#[tokio::test]
+async fn an_update_that_waits_on_a_delete_finds_no_profile() {
+    // UP-7, UP-9.
+    let Some(rig) = Rig::new().await else { return };
+    let id = rig.create(json!({"name": "Ada"})).await.id;
+    let mut deleting = rig.pg.diesel.get().await.unwrap();
+    diesel::sql_query("BEGIN").execute(&mut *deleting).await.unwrap();
+    diesel::sql_query("DELETE FROM user_profiles WHERE user_profile_id = $1")
+        .bind::<Text, _>(id.as_str())
+        .execute(&mut *deleting)
+        .await
+        .unwrap();
+    let body = serde_json::from_value(json!({"name": "Bea"})).unwrap();
+    let update = rig.service.update(&rig.ctx, id.as_str(), body);
+    let commit = async {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        diesel::sql_query("COMMIT").execute(&mut *deleting).await.unwrap();
+    };
+    let (updated, ()) = tokio::join!(update, commit);
+    assert_eq!(updated.unwrap_err().status, 404);
+    assert_eq!(rig.service.get(&rig.ctx, id.as_str()).await.unwrap_err().status, 404);
 }

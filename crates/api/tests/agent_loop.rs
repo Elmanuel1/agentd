@@ -15,6 +15,8 @@ mod created;
 mod cutoff;
 #[path = "agent_loop/mcp.rs"]
 mod mcp;
+#[path = "agent_loop/naming.rs"]
+mod naming;
 #[path = "agent_loop/outcome.rs"]
 mod outcome;
 #[path = "agent_loop/stream.rs"]

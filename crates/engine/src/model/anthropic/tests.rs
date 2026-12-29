@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::model::{ErrorClass, Message, ModelTool, Role};
+use crate::model::{Compact, CompactionMode, ErrorClass, Message, ModelTool, Role};
 
 mod compaction;
 
@@ -186,5 +186,21 @@ fn a_json_answer_with_no_content_list_is_not_a_reply() {
         assert_eq!((error.kind.as_str(), error.class), ("parse_error", ErrorClass::Retryable));
         assert!(error.for_log().ends_with(&answer.to_string()), "{error}");
         assert!(!error.to_string().contains("busy"), "{error}");
+    }
+}
+
+#[test]
+fn naming_scenarios() {
+    // The whole loop's own test gives each kind of call its name.
+    let rows: Vec<_> = test_support::user_profile_scenarios("naming")
+        .into_iter()
+        .filter(|r| r["provider"] == "messages-api")
+        .collect();
+    assert_eq!(rows.len(), 24);
+    for row in rows {
+        let compact = (row["call"] == "compaction")
+            .then(|| Compact { mode: CompactionMode::Provider, instructions: "sum up".into() });
+        let request = ModelRequest { end_user: "uprof_1".into(), compact, ..ModelRequest::default() };
+        assert_eq!(body(&request)["metadata"]["user_id"], "uprof_1", "{}", row["ID"]);
     }
 }
