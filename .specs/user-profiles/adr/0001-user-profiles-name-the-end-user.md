@@ -26,6 +26,7 @@ and it must learn it in a way an application cannot forget without noticing.
 | Read a `user_id` key from the session's metadata | Metadata is the application's own and is never checked, so a missing or misspelled key goes unnoticed. Live has no such rule. |
 | Name only the session | A blocked person gets a new name with each new session, so the provider keeps meeting the same abuse under the account's key. |
 | One name per company | One person's block stops their whole company. |
+| Register each profile with Anthropic too | It needs an Anthropic organization and key, which an agentd that calls only other providers does not have. It also sends the person's details outside agentd. |
 | Take the profile ID in the session's body | Live's session create has no such field, so its SDKs would not offer one. The header is where live's model requests carry the ID. |
 
 ## Consequences
@@ -34,3 +35,4 @@ and it must learn it in a way an application cannot forget without noticing.
 - Live's Managed Agents sessions ignore the header. An application that moves to live keeps working, but its sessions
   there are not tied to a profile.
 - A block is seen only as the refused model call. `enforcement_status` does not show it.
+- An organization that has profiles cannot be deleted until the application deletes them.

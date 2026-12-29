@@ -17,6 +17,9 @@ documentation on the date given; `ASSUMED` rows name what reopens them.
 | A8 | Managed Agents sessions ignore the header. | VERIFIED | Create user profiles and attribute requests, "If you use Claude Managed Agents", 2026-12-29 |
 | A9 | A conversation keeps one profile ID; for a `passthrough` profile a switch can drop earlier thinking blocks. | VERIFIED | Create user profiles and attribute requests, 2026-12-29 |
 | A10 | A list sorts by `created_at` or by `name`, `desc` by default. By name, the case of ASCII letters is ignored and a profile with no name comes last in either direction. `next_page` is `null` on the last page. | VERIFIED | List, 2026-12-29 |
+| A11 | Anthropic reports a restriction or a ban in `enforcement_status` and `enforcement_actions` of a profile created with it. | VERIFIED | Manage user profiles, "Check whether Anthropic has restricted or banned a user profile", 2026-12-29 |
+| A12 | Amazon Bedrock takes a profile ID in the body field `user_profile_id`. The profile is created in an Anthropic organization, and the AWS account is linked to that organization first. | VERIFIED | [Use user profiles on a cloud platform](https://platform.claude.com/docs/en/manage-claude/user-profiles/platforms), 2026-12-29 |
+| A13 | A create takes at most 16 `metadata` keys, and its values must be non-empty strings. | VERIFIED | [Create](https://platform.claude.com/docs/en/api/user_profiles/create), 2026-12-29 |
 
 ## Model providers
 
@@ -35,9 +38,13 @@ documentation on the date given; `ASSUMED` rows name what reopens them.
 | E3 | Environments are the model for a resource that belongs to an organization. | VERIFIED | `crates/resources/environments`, `crates/adapters/store-postgres/src/entities/environments.rs` |
 | E4 | A session that a deployment fires has no caller behind it, so nobody sends it a header. | VERIFIED | `crates/api/src/deps.rs` |
 | E5 | Migrations end at V38 on `main`. | VERIFIED | `crates/adapters/store-postgres/migrations` |
+| E6 | The scripted test model picks its replies by the name a request gives its end user, which is the agent's name today. #146 makes it pick them by the system prompt. | VERIFIED | `conformance/mock_model.py` |
+| E7 | An organization delete is one `DELETE` of its row, and Postgres refuses it while a row of another table names the organization. | VERIFIED | `crates/adapters/store-postgres/src/entities/organizations/delete.rs` |
 
 ## Assumed
 
 | # | Fact | Status | Reopened by |
 |---|---|---|---|
 | C1 | Live takes `null` for `name` or `access_type` in an update as "not sent". Its reference types both as nullable and does not say what `null` does. | ASSUMED | Live's documentation or a probe showing that `null` clears the name or is refused |
+| C2 | Live refuses `null` inside `external_user_details` on a create, as it does on an update. Its guide states the refusal for an update only, and its reference types the fields as nullable. | ASSUMED | Live's documentation or a probe showing that a create takes `null` |
+| C3 | Live counts the 16 `metadata` keys on the profile an update leaves, not on the keys the update sends. | ASSUMED | Live's documentation or a probe |
