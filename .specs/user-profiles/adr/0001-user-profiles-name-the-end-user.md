@@ -16,8 +16,10 @@ and it must refuse a wrong ID instead of ignoring it.
 1. agentd serves Anthropic's User Profiles API. An application creates one profile per end user and stores its ID.
 2. The application sends the ID in `anthropic-user-profile-id` when it creates a session. agentd refuses an ID it
    does not know and keeps a valid one on the session.
-3. Each model call of the session names the profile ID to the provider, except on Amazon Bedrock,
-   which is sent none. With no profile it names the session's ID, so a block then stops that session only.
+3. Each model call of the session names the profile ID to the provider. With no profile it names the session's ID, so
+   a block then stops that session only.
+4. Amazon Bedrock is sent no name. It has a field for one, `user_profile_id`, but the field takes only the ID of a
+   profile created in an Anthropic organization that the AWS account is linked to. agentd makes its own IDs.
 
 ## Alternatives considered
 
@@ -26,7 +28,7 @@ and it must refuse a wrong ID instead of ignoring it.
 | Read a `user_id` key from the session's metadata | Metadata is the application's own and is never checked, so a missing or misspelled key goes unnoticed. Live has no such rule. |
 | Name only the session | A blocked person gets a new name with each new session, so the provider keeps meeting the same abuse under the account's key. |
 | One name per company | One person's block stops their whole company. |
-| Register each profile with Anthropic too | It needs an Anthropic organization and key, which an agentd that calls only other providers does not have. It also sends the person's details outside agentd. |
+| Register each profile with Anthropic too, which would let Bedrock name the person | It needs an Anthropic organization and key, which an agentd that calls only other providers does not have. It also sends the person's details outside agentd. |
 | Take the profile ID in the session's body | Live's session create has no such field, so its SDKs would not offer one. The header is where live's model requests carry the ID. |
 
 ## Consequences
