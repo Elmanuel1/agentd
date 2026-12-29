@@ -71,7 +71,7 @@ impl UserProfile {
                 "invalid metadata: metadata value for key \"{key}\" must not be empty"
             )));
         }
-        storable(&req.metadata)?;
+        validate_sent(&req.metadata)?;
         let access_type = match req.access_type {
             Patch::Keep => AccessType::default(),
             Patch::Clear => return Err(ApiError::invalid_request("access_type: value must not be null")),
@@ -92,7 +92,7 @@ impl UserProfile {
     /// The profile after `req`, updated `now`.
     pub fn updated(self, req: UpdateUserProfileRequest, now: Timestamp) -> Result<Self, ApiError> {
         let access_type = req.access_type.as_deref().map(AccessType::parse).transpose()?;
-        storable(&req.metadata)?;
+        validate_sent(&req.metadata)?;
         let metadata = req.metadata.0.into_iter().map(|(k, v)| (k, Some(v))).collect();
         let profile = Self {
             access_type: access_type.unwrap_or(self.access_type),
@@ -115,12 +115,13 @@ impl UserProfile {
     }
 }
 
-/// Refuse a null character in the metadata sent, also in a key an update removes.
-fn storable(sent: &Metadata) -> Result<(), ApiError> {
+/// Check each key and value as it was sent: the merge drops a key an update
+/// removes. The number of keys is checked on the result.
+fn validate_sent(sent: &Metadata) -> Result<(), ApiError> {
     if sent.0.iter().any(|(k, v)| k.contains('\0') || v.contains('\0')) {
         return Err(ApiError::invalid_request("invalid metadata: a null character is not allowed"));
     }
-    Ok(())
+    sent.validate(MetadataPolicy::unlimited_entries())
 }
 
 #[cfg(test)]

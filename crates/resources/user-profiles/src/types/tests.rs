@@ -127,12 +127,15 @@ fn an_update_replaces_what_it_sends_and_merges_metadata() {
 }
 
 #[test]
-fn a_null_character_in_a_key_an_update_removes_is_refused() {
+fn a_key_an_update_removes_is_held_to_the_same_limits() {
     // UP-3.
     let profile = created(json!({"metadata": {"plan": "pro"}})).unwrap();
-    let refused = updated(profile, json!({"metadata": {"a\u{0}b": ""}})).unwrap_err();
-    assert_eq!(refused.status, 400);
-    assert!(refused.message.contains("metadata"), "{}", refused.message);
+    for key in ["a\u{0}b".to_owned(), "k".repeat(65)] {
+        let refused = updated(profile.clone(), json!({"metadata": {key: ""}})).unwrap_err();
+        assert_eq!(refused.status, 400);
+        assert!(refused.message.contains("metadata"), "{}", refused.message);
+    }
+    assert!(updated(profile, json!({"metadata": {"k".repeat(64): ""}})).is_ok());
 }
 
 #[test]
