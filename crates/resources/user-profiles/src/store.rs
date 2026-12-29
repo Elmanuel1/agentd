@@ -1,4 +1,4 @@
-//! User profile persistence — **org-scoped** (shared across workspaces).
+//! User profile persistence, **org-scoped** (shared across workspaces).
 
 use std::future::Future;
 
