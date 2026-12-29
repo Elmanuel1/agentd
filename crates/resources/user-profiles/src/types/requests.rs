@@ -1,6 +1,6 @@
 use serde::Deserialize;
 use shared::limits::validate_string_len;
-use shared::{ApiError, Metadata, MetadataPatch, Patch};
+use shared::{ApiError, Metadata, MetadataPatch};
 
 use super::{AccessType, ExternalUserDetailsParams};
 
@@ -38,8 +38,8 @@ pub struct UpdateUserProfileRequest {
     pub access_type: Option<AccessType>,
     /// Replace the details sent.
     pub external_user_details: ExternalUserDetailsParams,
-    /// Merge: strings upsert, `""` removes.
-    pub metadata: Patch<MetadataPatch>,
+    /// Merge: strings upsert, `""` removes. Not `null`.
+    pub metadata: MetadataPatch,
     /// Replace (`null` keeps it).
     pub name: Option<String>,
 }

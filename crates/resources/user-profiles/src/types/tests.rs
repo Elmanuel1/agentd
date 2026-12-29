@@ -78,6 +78,10 @@ fn a_field_agentd_sets_or_does_not_know_is_refused() {
         assert!(serde_json::from_value::<UpdateUserProfileRequest>(body).is_err(), "update {field}");
     }
     assert!(serde_json::from_value::<CreateUserProfileRequest>(json!({"access_type": null})).is_err());
+    for field in ["metadata", "external_user_details"] {
+        let body = json!({ field: null });
+        assert!(serde_json::from_value::<UpdateUserProfileRequest>(body).is_err(), "null {field}");
+    }
     let nested = json!({"external_user_details": {"email": "x"}});
     assert!(serde_json::from_value::<CreateUserProfileRequest>(nested).is_err());
 }
