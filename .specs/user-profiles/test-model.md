@@ -16,8 +16,8 @@ tool kept outside this repo, reads it with [requirements.md](requirements.md) an
 - **Own case:** a single test that no combination expresses, such as two updates at once.
 
 In `test-scenarios.md`, **Strength** is `all` when every combination is listed. `6-way` means that every six values that
-can occur together do so in at least one scenario. **Proves** names the requirements that decide the answer, and
-**Checks** the ones verified beside it.
+can occur together do so in at least one scenario, and `4-way` the same for every four. **Proves** names the
+requirements that decide the answer, and **Checks** the ones verified beside it.
 
 ## Models
 
