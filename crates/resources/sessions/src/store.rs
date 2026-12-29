@@ -3,7 +3,7 @@
 
 use shared::page::filters::CreatedRange;
 use shared::ports::BoxFuture;
-use shared::{ApiError, Pagination, Timestamp, WorkspaceId};
+use shared::{ApiError, Order, Pagination, Timestamp, WorkspaceId};
 use std::future::Future;
 
 use crate::events::{Event, EventId};
@@ -30,16 +30,6 @@ pub enum StoreError {
     /// The backing store failed (infrastructure error).
     #[error("store backend: {0}")]
     Backend(#[source] shared::BackendError),
-}
-
-/// List order.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Order {
-    /// Oldest first.
-    Asc,
-    /// Newest first.
-    #[default]
-    Desc,
 }
 
 /// The sessions list's filters.

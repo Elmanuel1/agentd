@@ -10,10 +10,11 @@ mod requests;
 mod response;
 
 pub use details::{AccountStatus, EntityType, ExternalUserDetails, ExternalUserDetailsParams};
-pub use list::{EnforcementStatus, Order, OrderBy, UserProfileList};
+pub use list::{EnforcementStatus, OrderBy, UserProfileList};
 pub use requests::{CreateUserProfileRequest, UpdateUserProfileRequest};
 pub use response::{DeletedUserProfile, UserProfilePage, UserProfileResponse};
 
+use list::value;
 use requests::validate_text;
 
 /// Marker for `uprof_…` ids.
@@ -35,6 +36,12 @@ pub enum AccessType {
     Application,
     /// A company the application resells API access to.
     Passthrough,
+}
+
+impl AccessType {
+    fn parse(raw: &str) -> Result<Self, ApiError> {
+        value("access_type", raw, "application, passthrough")
+    }
 }
 
 /// A profile, as stored.
@@ -64,9 +71,14 @@ impl UserProfile {
                 "invalid metadata: metadata value for key \"{key}\" must not be empty"
             )));
         }
+        let access_type = match req.access_type {
+            Patch::Keep => AccessType::default(),
+            Patch::Clear => return Err(ApiError::invalid_request("access_type: value must not be null")),
+            Patch::Set(raw) => AccessType::parse(&raw)?,
+        };
         let profile = Self {
             id: UserProfileId::generate(),
-            access_type: req.access_type,
+            access_type,
             created_at: now,
             external_user_details: req.external_user_details.apply(ExternalUserDetails::default(), now)?,
             metadata: req.metadata,
@@ -78,12 +90,15 @@ impl UserProfile {
 
     /// The profile after `req`, updated `now`.
     pub fn updated(self, req: UpdateUserProfileRequest, now: Timestamp) -> Result<Self, ApiError> {
+        let access_type = req.access_type.as_deref().map(AccessType::parse).transpose()?;
+        let metadata = req.metadata.0.into_iter().map(|(k, v)| (k, Some(v))).collect();
         let profile = Self {
-            access_type: req.access_type.unwrap_or(self.access_type),
+            access_type: access_type.unwrap_or(self.access_type),
             external_user_details: req.external_user_details.apply(self.external_user_details, now)?,
-            metadata: self.metadata.merged(Patch::Set(req.metadata)),
+            metadata: self.metadata.merged(Patch::Set(metadata)),
             name: req.name.or(self.name),
-            updated_at: now,
+            // An update that waited for this one read its time first.
+            updated_at: now.max(self.updated_at),
             ..self
         };
         profile.valid()

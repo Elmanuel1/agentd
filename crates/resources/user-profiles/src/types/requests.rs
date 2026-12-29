@@ -1,8 +1,8 @@
 use serde::Deserialize;
 use shared::limits::validate_string_len;
-use shared::{ApiError, Metadata, MetadataPatch};
+use shared::{ApiError, Metadata, Patch};
 
-use super::{AccessType, ExternalUserDetailsParams};
+use super::ExternalUserDetailsParams;
 
 /// The longest name, hash or reference.
 const TEXT_MAX: usize = 255;
@@ -21,7 +21,7 @@ pub(super) fn validate_text(field: &str, value: &str) -> Result<(), ApiError> {
 #[serde(deny_unknown_fields, default)]
 pub struct CreateUserProfileRequest {
     /// `application` when left out; not `null`.
-    pub access_type: AccessType,
+    pub access_type: Patch<String>,
     /// What the application says of the entity.
     pub external_user_details: ExternalUserDetailsParams,
     /// User metadata, with no empty value.
@@ -35,11 +35,11 @@ pub struct CreateUserProfileRequest {
 #[serde(deny_unknown_fields, default)]
 pub struct UpdateUserProfileRequest {
     /// Replace (`null` keeps it).
-    pub access_type: Option<AccessType>,
+    pub access_type: Option<String>,
     /// Replace the details sent.
     pub external_user_details: ExternalUserDetailsParams,
-    /// Merge: strings upsert, `""` removes. Not `null`.
-    pub metadata: MetadataPatch,
+    /// Merge: strings upsert, `""` removes. No `null`.
+    pub metadata: Metadata,
     /// Replace (`null` keeps it).
     pub name: Option<String>,
 }

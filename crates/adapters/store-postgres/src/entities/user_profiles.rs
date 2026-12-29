@@ -1,13 +1,13 @@
 //! `UserProfilesStore` on Postgres via Diesel, scoped to the organization.
 
 use ::user_profiles::store::{Change, NativeUserProfilesStore, StoreError};
-use ::user_profiles::types::{Order, OrderBy, UserProfile, UserProfileId, UserProfileList};
+use ::user_profiles::types::{OrderBy, UserProfile, UserProfileId, UserProfileList};
 use chrono::{DateTime, Utc};
 use diesel::dsl::sql;
 use diesel::sql_types::{Bool, Nullable, Text};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl};
 use diesel_async::{AsyncConnection, RunQueryDsl};
-use shared::OrgId;
+use shared::{Order, OrgId};
 
 use crate::schema::user_profiles;
 use crate::{PgBackend, diesel_be, parse_doc, pool_be, to_doc};
@@ -79,7 +79,12 @@ impl NativeUserProfilesStore for PgUserProfilesStore {
             let row = user_profiles::table.find((org.as_str(), id.as_str()));
             let stored: Option<serde_json::Value> =
                 row.select(user_profiles::doc).for_update().first(c).await.optional()?;
-            let (profile, doc) = match changed(stored, change) {
+            let changed = stored
+                .ok_or(StoreError::NotFound)
+                .and_then(parse_doc)
+                .and_then(|profile| change(profile).map_err(StoreError::Refused))
+                .and_then(|profile| to_doc(&profile).map(|doc| (profile, doc)));
+            let (profile, doc) = match changed {
                 Ok(changed) => changed,
                 Err(e) => return Ok(Err(e)),
             };
@@ -125,13 +130,4 @@ impl NativeUserProfilesStore for PgUserProfilesStore {
         let docs: Vec<serde_json::Value> = query.load(&mut conn).await.map_err(diesel_be)?;
         docs.into_iter().map(parse_doc).collect()
     }
-}
-
-fn changed(
-    stored: Option<serde_json::Value>,
-    change: Change,
-) -> Result<(UserProfile, serde_json::Value), StoreError> {
-    let profile = change(parse_doc(stored.ok_or(StoreError::NotFound)?)?).map_err(StoreError::Refused)?;
-    let doc = to_doc(&profile)?;
-    Ok((profile, doc))
 }
