@@ -1,6 +1,6 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use shared::{ApiError, ListQuery, ListSpec, Pagination};
+use shared::{ApiError, ListQuery, ListSpec, Order, Pagination};
 
 const LIST: ListSpec =
     ListSpec::managed(&["enforcement_status", "enforcement_status[]", "order", "order_by"]);
@@ -14,17 +14,6 @@ pub enum OrderBy {
     CreatedAt,
     /// Its name, whatever the case of its ASCII letters; one with no name comes last.
     Name,
-}
-
-/// The direction of a list.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Order {
-    /// Oldest or lowest first.
-    Asc,
-    /// Newest or highest first.
-    #[default]
-    Desc,
 }
 
 /// A provider's block on the profile. agentd learns of none, so every profile is `unrestricted`.
@@ -64,17 +53,17 @@ impl UserProfileList {
             .map(|raw| value("enforcement_status", raw, "unrestricted, pending, restricted, banned"))
             .collect::<Result<_, _>>()?;
         let order_by = params.get("order_by").map(|raw| value("order_by", raw, "created_at, name"));
-        let order = params.get("order").map(|raw| value("order", raw, "asc, desc"));
         Ok(Self {
             page: LIST.parse(&params)?,
             order_by: order_by.transpose()?.unwrap_or_default(),
-            order: order.transpose()?.unwrap_or_default(),
+            order: Order::parse(params.get("order").map(String::as_str), Order::Desc)?,
             none: !statuses.is_empty() && !statuses.contains(&EnforcementStatus::Unrestricted),
         })
     }
 }
 
-fn value<T: DeserializeOwned>(param: &str, raw: &str, allowed: &str) -> Result<T, ApiError> {
+/// `raw` as one of the `allowed` values of `field`.
+pub(super) fn value<T: DeserializeOwned>(field: &str, raw: &str, allowed: &str) -> Result<T, ApiError> {
     serde_json::from_value(raw.into())
-        .map_err(|_| ApiError::invalid_request(format!("{param} must be one of: {allowed}")))
+        .map_err(|_| ApiError::invalid_request(format!("{field} must be one of: {allowed}")))
 }

@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use shared::{ApiError, Patch, Timestamp};
 
+use super::list::value;
 use super::requests::validate_text;
 
 /// How far in the future `onboarded_at` may be, for a caller whose clock runs ahead.
@@ -57,12 +58,12 @@ pub struct ExternalUserDetails {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ExternalUserDetailsParams {
-    account_status: Patch<AccountStatus>,
+    account_status: Patch<String>,
     country: Patch<String>,
     email_hash: Patch<String>,
-    entity_type: Patch<EntityType>,
+    entity_type: Patch<String>,
     name_hash: Patch<String>,
-    onboarded_at: Patch<Timestamp>,
+    onboarded_at: Patch<String>,
     reference_id: Patch<String>,
 }
 
@@ -77,15 +78,27 @@ impl ExternalUserDetailsParams {
         if country.as_ref().is_some_and(|c| c.len() != 2 || !c.bytes().all(|b| b.is_ascii_uppercase())) {
             return Err(refused("country", "value must be two upper-case letters"));
         }
-        let onboarded_at = sent("onboarded_at", self.onboarded_at)?;
+        let account_status = sent("account_status", self.account_status)?
+            .map(|raw| value("external_user_details.account_status", &raw, "active, suspended, blocked"));
+        let entity_type = sent("entity_type", self.entity_type)?.map(|raw| {
+            value("external_user_details.entity_type", &raw, "individual, business, non_profit, government")
+        });
+        let onboarded_at = sent("onboarded_at", self.onboarded_at)?
+            .map(|raw| serde_json::from_value::<Timestamp>(raw.into()))
+            .transpose()
+            .map_err(|_| refused("onboarded_at", "value must be an RFC 3339 time"))?;
+        // A year below 0 is written with a sign, which does not read back.
+        if onboarded_at.is_some_and(|at| at.to_wire().starts_with('-')) {
+            return Err(refused("onboarded_at", "value must not be before the year 0"));
+        }
         if onboarded_at.is_some_and(|at| at.earlier_by(CLOCK_SKEW) > now) {
             return Err(refused("onboarded_at", "value must be no more than 1 minute in the future"));
         }
         Ok(ExternalUserDetails {
-            account_status: sent("account_status", self.account_status)?.or(current.account_status),
+            account_status: account_status.transpose()?.or(current.account_status),
             country: country.or(current.country),
             email_hash: text("email_hash", self.email_hash)?.or(current.email_hash),
-            entity_type: sent("entity_type", self.entity_type)?.or(current.entity_type),
+            entity_type: entity_type.transpose()?.or(current.entity_type),
             name_hash: text("name_hash", self.name_hash)?.or(current.name_hash),
             onboarded_at: onboarded_at.or(current.onboarded_at),
             reference_id: text("reference_id", self.reference_id)?.or(current.reference_id),

@@ -1,12 +1,12 @@
 //! The session event log's reads.
 
 use ::sessions::events::Event;
-use ::sessions::store::{EventFilter, NativeEngineReads, NativeSessionEventReads, Order, StoreError};
+use ::sessions::store::{EventFilter, NativeEngineReads, NativeSessionEventReads, StoreError};
 use ::sessions::types::SessionId;
 use diesel::sql_types::{Array, BigInt, Nullable, Text, Timestamptz};
 use diesel::{ExpressionMethods, OptionalExtension, QueryDsl};
 use diesel_async::RunQueryDsl;
-use shared::{Pagination, Timestamp, WorkspaceId};
+use shared::{Order, Pagination, Timestamp, WorkspaceId};
 
 use super::PgSessionEventLog;
 use super::rows::MaybeDoc;

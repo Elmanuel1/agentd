@@ -56,6 +56,12 @@ fn a_value_outside_live_s_limits_is_refused_and_names_its_field() {
         (json!({"external_user_details": {"country": "us"}}), "country"),
         (json!({"external_user_details": {"country": "USA"}}), "country"),
         (json!({"external_user_details": {"onboarded_at": "2026-12-29T10:01:01Z"}}), "onboarded_at"),
+        (json!({"external_user_details": {"onboarded_at": "yesterday"}}), "onboarded_at"),
+        (json!({"external_user_details": {"onboarded_at": "0000-01-01T00:00:00+23:59"}}), "onboarded_at"),
+        (json!({"external_user_details": {"account_status": "x"}}), "account_status"),
+        (json!({"external_user_details": {"entity_type": "x"}}), "entity_type"),
+        (json!({"access_type": "x"}), "access_type"),
+        (json!({"access_type": null}), "access_type"),
         (json!({"metadata": {"k": ""}}), "metadata"),
         (json!({"metadata": {"k": "a\u{0}"}}), "metadata"),
         (json!({"metadata": many}), "metadata"),
@@ -77,11 +83,12 @@ fn a_field_agentd_sets_or_does_not_know_is_refused() {
         assert!(serde_json::from_value::<CreateUserProfileRequest>(body.clone()).is_err(), "create {field}");
         assert!(serde_json::from_value::<UpdateUserProfileRequest>(body).is_err(), "update {field}");
     }
-    assert!(serde_json::from_value::<CreateUserProfileRequest>(json!({"access_type": null})).is_err());
     for field in ["metadata", "external_user_details"] {
         let body = json!({ field: null });
         assert!(serde_json::from_value::<UpdateUserProfileRequest>(body).is_err(), "null {field}");
     }
+    let cleared_key = json!({"metadata": {"k": null}});
+    assert!(serde_json::from_value::<UpdateUserProfileRequest>(cleared_key).is_err());
     let nested = json!({"external_user_details": {"email": "x"}});
     assert!(serde_json::from_value::<CreateUserProfileRequest>(nested).is_err());
 }
@@ -123,4 +130,16 @@ fn the_sixteen_metadata_keys_are_counted_after_an_update_is_merged() {
     let profile = created(json!({"metadata": sixteen})).unwrap();
     assert_eq!(updated(profile.clone(), json!({"metadata": {"new": "v"}})).unwrap_err().status, 400);
     assert!(updated(profile, json!({"metadata": {"k0": "", "new": "v"}})).is_ok());
+}
+
+#[test]
+fn an_update_moves_the_update_time_and_never_back() {
+    // UP-6.
+    let profile = created(json!({})).unwrap();
+    let at = |raw: &str| serde_json::from_value::<Timestamp>(json!(raw)).unwrap();
+    let (earlier, later) = (at("2026-12-29T09:59:59Z"), at("2026-12-29T10:00:01Z"));
+    let change = UpdateUserProfileRequest::default;
+    let after = profile.updated(change(), later).unwrap();
+    assert_eq!((after.created_at, after.updated_at), (now(), later));
+    assert_eq!(after.updated(change(), earlier).unwrap().updated_at, later, "one that waited for it");
 }

@@ -57,6 +57,7 @@ async fn a_round_starts_only_once_the_delegates_are_done_and_ends_with_its_verdi
         asked.iter().any(|r| r.agent == "grader"),
         "the grader grades the work the coordinator delivered"
     );
+    assert!(asked.iter().all(|r| r.end_user == s), "every agent, the grader too, names the session");
     let (_, got) = send_to(&app, request("GET", &format!("/v1/sessions/{s}"), Auth::Key(KEY), None)).await;
     assert_eq!(got["outcome_evaluations"][0]["result"], "satisfied");
 }
