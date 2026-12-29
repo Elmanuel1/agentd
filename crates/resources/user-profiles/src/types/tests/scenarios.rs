@@ -34,12 +34,33 @@ fn sent(row: &Scenario, stored: UserProfile, body: &Value) -> Result<UserProfile
     }
 }
 
+/// The field whose value breaks its limit in a scenario of UP-3.
+fn limited(row: &Scenario) -> &'static str {
+    let breaks = |column: &str, values: &[&str]| row.get(column).is_some_and(|v| values.contains(v));
+    let text = ["empty", "256-chars", "null-char"];
+    let limits: [(&str, &[&str], &'static str); 6] = [
+        ("name", &text, "name"),
+        ("access", &["other", "null"], "access_type"),
+        ("country", &["lower-case", "three-letters", "not-ascii"], "country"),
+        ("account", &["other"], "account_status"),
+        ("entity", &["other"], "entity_type"),
+        ("onboarded", &["61s-ahead", "before-year-0", "not-a-time"], "onboarded_at"),
+    ];
+    if breaks("text", &text) {
+        return row["text-field"];
+    }
+    limits.iter().find(|(column, values, _)| breaks(column, values)).map_or("metadata", |found| found.2)
+}
+
 /// The profile the scenario ends with; `None` when it is refused as it expects.
 fn answered(row: &Scenario, stored: UserProfile, body: &Value) -> Option<UserProfile> {
     let answer = sent(row, stored, body);
     if row["Expect"].starts_with("`400`") {
         let refused = answer.expect_err(row["ID"]);
         assert_eq!((refused.status, refused.error_type), (400, ErrorType::InvalidRequest), "{}", row["ID"]);
+        if row["Expect"].contains("naming the field") {
+            assert!(refused.message.contains(limited(row)), "{}: {}", row["ID"], refused.message);
+        }
         return None;
     }
     Some(answer.unwrap_or_else(|e| panic!("{}: {}", row["ID"], e.message)))
