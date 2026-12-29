@@ -19,7 +19,8 @@
 **Build order:** this spec, then one feature PR (#146, reworked): V39 and the five endpoints (UP-1 to UP-12, UP-23 to
 UP-25), the session header (UP-13 to UP-17), the name sent to the provider (UP-18 to UP-20). The same PR makes the
 scripted test model, `conformance/mock_model.py`, pick its replies by the system prompt. It picks them by the
-end-user name today, which UP-18 and UP-19 change (E6). A test suite outside this repo that names its scripts by
+end-user name today, which UP-18 and UP-19 change (E6). The agents of `conformance/python/test_runtime.py` that have
+a script of their own get a system prompt that names it. A test suite outside this repo that names its scripts by
 agent, such as `agentd-worker`'s, changes to the system prompt before it takes the new agentd.
 
 Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](dependencies.md). The decision record:
@@ -63,7 +64,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 
 | ID | Requirement |
 |---|---|
-| UP-18 | While a session has a `user_profile_id`, the loop shall send that ID as the end user's name on every model call of the session, those of helper agents, compaction and graders included. |
+| UP-18 | While a session has a `user_profile_id`, the loop shall send that ID as the end user's name on every model call of the session to a provider that takes a name (UP-20), those of helper agents, compaction and graders included. |
 | UP-19 | While a session has no `user_profile_id`, the loop shall send the session's own ID as that name, whatever the session's `metadata` holds. |
 | UP-20 | The loop shall send the name as `user` to an OpenAI-compatible provider and as `metadata.user_id` to the Messages API, and shall send none to Amazon Bedrock. |
 
@@ -94,7 +95,8 @@ its own: it reads one organization's profiles, and it is a listing a person asks
 
 ## Rollout
 
-An older agentd ignores the header, so an application may send it before or after the upgrade. A session created
+An older agentd ignores the header, and it drops `user_profile_id` from a session it saves. While old and new replicas run together, a session can therefore lose its profile and name itself from then
+on (UP-19). To avoid that, an application starts sending the header once every replica is upgraded. A session created
 before the upgrade has no profile and names itself to the provider from then on (UP-19). A provider's usage report
 groups by that name, so its groups change once.
 

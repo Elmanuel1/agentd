@@ -27,7 +27,7 @@ This is the plan runtime-parity D37 left to its own initiative.
 | D8 | A malformed, unknown or deleted ID, or one of another organization, is a `400` `invalid_request_error`, and no session is created. | Matches live's model requests (A7) |
 | D9 | The profile ID is kept in the session's document as `user_profile_id`, as `deployment_id` is. A session with no profile has no such field, so its response stays the same as live's. No column is added. | User, 2026-12-29 (plan approved) |
 | D10 | The profile is fixed when the session is created. No update changes it. | A9: a conversation keeps one ID |
-| D11 | Every model call of a session names its profile ID to the provider. A session with no profile names its own session ID. Both are opaque and hold nothing about the person, so they are sent as they are. | User, 2026-12-29 (plan approved) |
+| D11 | Every model call of a session names its profile ID to the provider, Amazon Bedrock excepted (D12). A session with no profile names its own session ID. Both are opaque and hold nothing about the person, so they are sent as they are. | User, 2026-12-29 (plan approved) |
 | D12 | The name goes in the field each provider has for it: `user` for OpenAI-compatible providers, `metadata.user_id` for the Messages API. Amazon Bedrock is sent none: its field for an end user takes the ID of a profile registered with Anthropic (A12), and agentd's are not. | B1, B2, B3, A12 |
 | D13 | The session's `metadata` decides nothing. A `user_id` key in it is the application's own. | User, 2026-12-29 ("thats not the right solution") |
 | D14 | Deleting a profile does not touch its sessions. They keep the ID and go on naming it; only new sessions are refused. | Keeps a running conversation working; a deleted ID identifies nobody |

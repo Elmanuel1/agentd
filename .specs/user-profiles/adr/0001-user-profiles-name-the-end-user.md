@@ -9,15 +9,15 @@ Scope: the User Profiles API, the profile of a session, and the end-user name on
 
 A provider such as OpenRouter blocks abuse by the end-user name each call carries. agentd sends the agent's name
 there, so one person's block stops every session of that agent. agentd needs to know which person a session is for,
-and it must learn it in a way an application cannot forget without noticing.
+and it must refuse a wrong ID instead of ignoring it.
 
 ## Decision
 
 1. agentd serves Anthropic's User Profiles API. An application creates one profile per end user and stores its ID.
 2. The application sends the ID in `anthropic-user-profile-id` when it creates a session. agentd refuses an ID it
    does not know and keeps a valid one on the session.
-3. Each model call of the session names the profile ID to the provider. With no profile it names the session's ID, so
-   a block then stops that session only.
+3. Each model call of the session names the profile ID to the provider, except on Amazon Bedrock,
+   which is sent none. With no profile it names the session's ID, so a block then stops that session only.
 
 ## Alternatives considered
 
@@ -34,5 +34,7 @@ and it must learn it in a way an application cannot forget without noticing.
 - An application makes one more call per person, once, and stores one ID.
 - Live's Managed Agents sessions ignore the header. An application that moves to live keeps working, but its sessions
   there are not tied to a profile.
+- A session created without the header is accepted and has no `user_profile_id`. The application sees the omission
+  there, not as an error.
 - A block is seen only as the refused model call. `enforcement_status` does not show it.
 - A profile, like a key or a workspace, keeps its organization from being deleted.
