@@ -29,18 +29,23 @@ fn sent(row: &Scenario, stored: UserProfile, body: &Value) -> Result<UserProfile
     let unread = |e: serde_json::Error| ApiError::invalid_request(e.to_string());
     match row["op"] {
         "create" => UserProfile::new(serde_json::from_value(body.clone()).map_err(unread)?, now()),
-        "update" => stored.updated(serde_json::from_value(body.clone()).map_err(unread)?, now()),
+        "update" => {
+            let req: UpdateUserProfileRequest = serde_json::from_value(body.clone()).map_err(unread)?;
+            stored.updated(req.checked(now())?)
+        }
         op => panic!("{op}"),
     }
 }
 
-/// The fields whose values break their limits in a scenario of UP-3. A refusal names one of them.
+/// The fields a scenario of UP-3 or UP-4 breaks: a value outside its limits, or an update's `null` for
+/// a detail. A refusal names one of them.
 fn limited(row: &Scenario) -> Vec<&'static str> {
     let text: &[&str] = &["empty", "256-chars", "null-char"];
-    let limits: [(&str, &[&str], &'static str); 7] = [
+    let limits: [(&str, &[&str], &'static str); 8] = [
         ("name", text, "name"),
         ("text", text, row.get("text-field").copied().unwrap_or_default()),
-        ("access", &["other", "null"], "access_type"),
+        ("access", &["other"], "access_type"),
+        ("body", &["null-details"], "external_user_details"),
         ("country", &["lower-case", "three-letters", "not-ascii"], "country"),
         ("account", &["other"], "account_status"),
         ("entity", &["other"], "entity_type"),
@@ -49,7 +54,11 @@ fn limited(row: &Scenario) -> Vec<&'static str> {
     if row["ID"].starts_with("metadata-") {
         return vec!["metadata"];
     }
-    let breaks = |column: &str, values: &[&str]| row.get(column).is_some_and(|v| values.contains(v));
+    let details = ["text", "country", "account", "entity", "onboarded"];
+    let breaks = |column: &str, values: &[&str]| {
+        let null = row["op"] == "update" && details.contains(&column);
+        row.get(column).is_some_and(|v| values.contains(v) || (null && *v == "null"))
+    };
     limits.iter().filter(|(column, values, _)| breaks(column, values)).map(|found| found.2).collect()
 }
 
@@ -93,7 +102,7 @@ fn text(kind: &str) -> Option<Value> {
 #[test]
 fn fields_scenarios() {
     let rows = user_profile_scenarios("fields");
-    assert_eq!(rows.len(), 384);
+    assert_eq!(rows.len(), 480);
     for row in rows {
         let mut body = json!({});
         if let Some(name) = text(row["name"]) {
@@ -130,7 +139,7 @@ fn fields_scenarios() {
 #[test]
 fn details_scenarios() {
     let rows = user_profile_scenarios("details");
-    assert_eq!(rows.len(), 3011);
+    assert_eq!(rows.len(), 7860);
     for row in rows {
         let mut details = json!({});
         if let Some(value) = text(row["text"]) {

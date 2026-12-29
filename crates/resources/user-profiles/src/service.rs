@@ -63,8 +63,8 @@ impl UserProfilesService {
         req: UpdateUserProfileRequest,
     ) -> Result<UserProfile, ApiError> {
         let id = parse_id(raw_id)?;
-        let now = Timestamp::now();
-        let change = Box::new(move |stored: UserProfile| stored.updated(req, now));
+        let update = req.checked(Timestamp::now())?;
+        let change = Box::new(move |stored: UserProfile| stored.updated(update));
         self.store.update(&ctx.org, &id, change).await.map_err(map_store)
     }
 

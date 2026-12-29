@@ -177,16 +177,17 @@ async fn reach_scenarios() {
 }
 
 #[tokio::test]
-async fn an_update_of_a_missing_profile_is_a_404_unless_its_body_cannot_be_read() {
+async fn an_update_of_a_missing_profile_is_a_404_unless_its_body_is_refused() {
     // UP-9.
     let Some(rig) = Rig::new().await else { return };
     let uri = format!("{PROFILES}/uprof_{}", "0".repeat(24));
     for (body, status) in [
-        (json!({"name": ""}), StatusCode::NOT_FOUND),
-        (json!({"external_user_details": {"country": null}}), StatusCode::NOT_FOUND),
-        (json!({"external_id": "x"}), StatusCode::BAD_REQUEST),
+        (json!({"name": "Ada"}), StatusCode::NOT_FOUND),
+        (json!({"metadata": null}), StatusCode::NOT_FOUND),
+        (json!({"name": ""}), StatusCode::BAD_REQUEST),
+        (json!({"external_user_details": {"country": null}}), StatusCode::BAD_REQUEST),
         (json!({"external_user_details": null}), StatusCode::BAD_REQUEST),
-        (json!({"metadata": null}), StatusCode::BAD_REQUEST),
+        (json!({"external_id": "x"}), StatusCode::BAD_REQUEST),
         (json!({"metadata": {"k": null}}), StatusCode::BAD_REQUEST),
     ] {
         let (st, refused) = rig.call("POST", &uri, Auth::Key(KEY), Some(body.clone())).await;

@@ -11,7 +11,7 @@ mod response;
 
 pub use details::{AccountStatus, EntityType, ExternalUserDetails, ExternalUserDetailsParams};
 pub use list::{EnforcementStatus, OrderBy, UserProfileList};
-pub use requests::{CreateUserProfileRequest, UpdateUserProfileRequest};
+pub use requests::{CreateUserProfileRequest, UpdateUserProfileRequest, UserProfileUpdate};
 pub use response::{DeletedUserProfile, UserProfilePage, UserProfileResponse};
 
 use list::value;
@@ -66,62 +66,50 @@ pub struct UserProfile {
 impl UserProfile {
     /// A new profile, created `now`.
     pub fn new(req: CreateUserProfileRequest, now: Timestamp) -> Result<Self, ApiError> {
-        if let Some(key) = req.metadata.0.iter().find_map(|(k, v)| v.is_empty().then_some(k)) {
+        let metadata = req.metadata.unwrap_or_default();
+        if let Some(key) = metadata.0.iter().find_map(|(k, v)| v.is_empty().then_some(k)) {
             return Err(ApiError::invalid_request(format!(
                 "invalid metadata: metadata value for key \"{key}\" must not be empty"
             )));
         }
-        validate_sent(&req.metadata)?;
-        let access_type = match req.access_type {
-            Patch::Keep => AccessType::default(),
-            Patch::Clear => return Err(ApiError::invalid_request("access_type: value must not be null")),
-            Patch::Set(raw) => AccessType::parse(&raw)?,
-        };
-        let profile = Self {
-            id: UserProfileId::generate(),
-            access_type,
-            created_at: now,
-            external_user_details: req.external_user_details.apply(ExternalUserDetails::default(), now)?,
-            metadata: req.metadata,
-            name: req.name,
-            updated_at: now,
-        };
-        profile.valid()
-    }
-
-    /// The profile after `req`, updated `now`.
-    pub fn updated(self, req: UpdateUserProfileRequest, now: Timestamp) -> Result<Self, ApiError> {
-        let access_type = req.access_type.as_deref().map(AccessType::parse).transpose()?;
-        validate_sent(&req.metadata)?;
-        let metadata = req.metadata.0.into_iter().map(|(k, v)| (k, Some(v))).collect();
-        let profile = Self {
-            access_type: access_type.unwrap_or(self.access_type),
-            external_user_details: req.external_user_details.apply(self.external_user_details, now)?,
-            metadata: self.metadata.merged(Patch::Set(metadata)),
-            name: req.name.or(self.name),
-            // An update that waited for this one read its time first.
-            updated_at: now.max(self.updated_at),
-            ..self
-        };
-        profile.valid()
-    }
-
-    fn valid(self) -> Result<Self, ApiError> {
-        if let Some(name) = &self.name {
+        validate_sent(&metadata)?;
+        if let Some(name) = &req.name {
             validate_text("name", name)?;
         }
-        self.metadata.validate(MetadataPolicy::capped())?;
-        Ok(self)
+        Ok(Self {
+            id: UserProfileId::generate(),
+            access_type: req.access_type.as_deref().map(AccessType::parse).transpose()?.unwrap_or_default(),
+            created_at: now,
+            external_user_details: req.external_user_details.unwrap_or_default().checked(now)?,
+            metadata,
+            name: req.name,
+            updated_at: now,
+        })
+    }
+
+    /// The profile after `update`. Only the number of keys it leaves can still be refused.
+    pub fn updated(self, update: UserProfileUpdate) -> Result<Self, ApiError> {
+        let sent = update.metadata.0.into_iter().map(|(k, v)| (k, Some(v))).collect();
+        let metadata = self.metadata.merged(Patch::Set(sent));
+        metadata.validate(MetadataPolicy::capped())?;
+        Ok(Self {
+            access_type: update.access_type.unwrap_or(self.access_type),
+            external_user_details: self.external_user_details.replaced(update.external_user_details),
+            metadata,
+            name: update.name.or(self.name),
+            // An update that waited for this one read its time first.
+            updated_at: update.at.max(self.updated_at),
+            ..self
+        })
     }
 }
 
-/// Check each key and value as it was sent: the merge drops a key an update
-/// removes. The number of keys is checked on the result.
+/// Check the metadata as it was sent: the merge drops a key an update removes.
 fn validate_sent(sent: &Metadata) -> Result<(), ApiError> {
     if sent.0.iter().any(|(k, v)| k.contains('\0') || v.contains('\0')) {
         return Err(ApiError::invalid_request("invalid metadata: a null character is not allowed"));
     }
-    sent.validate(MetadataPolicy::unlimited_entries())
+    sent.validate(MetadataPolicy::capped())
 }
 
 #[cfg(test)]

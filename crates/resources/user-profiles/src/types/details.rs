@@ -53,8 +53,23 @@ pub struct ExternalUserDetails {
     pub reference_id: Option<String>,
 }
 
-/// The details of a create or update body. A field left out keeps its value,
-/// and one that is set cannot be cleared.
+impl ExternalUserDetails {
+    /// These details with the ones `sent` replaced.
+    pub(super) fn replaced(self, sent: Self) -> Self {
+        Self {
+            account_status: sent.account_status.or(self.account_status),
+            country: sent.country.or(self.country),
+            email_hash: sent.email_hash.or(self.email_hash),
+            entity_type: sent.entity_type.or(self.entity_type),
+            name_hash: sent.name_hash.or(self.name_hash),
+            onboarded_at: sent.onboarded_at.or(self.onboarded_at),
+            reference_id: sent.reference_id.or(self.reference_id),
+        }
+    }
+}
+
+/// The details of a create or update body. A create reads `null` as left out;
+/// an update refuses it, because a detail that is set cannot be cleared.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ExternalUserDetailsParams {
@@ -68,22 +83,39 @@ pub struct ExternalUserDetailsParams {
 }
 
 impl ExternalUserDetailsParams {
-    /// `current` with the fields sent replaced.
-    pub(super) fn apply(
-        self,
-        current: ExternalUserDetails,
-        now: Timestamp,
-    ) -> Result<ExternalUserDetails, ApiError> {
-        let country = sent("country", self.country)?;
+    /// Refuse a field sent as `null`.
+    pub(super) fn refuse_null(&self) -> Result<(), ApiError> {
+        let fields = [
+            ("account_status", &self.account_status),
+            ("country", &self.country),
+            ("email_hash", &self.email_hash),
+            ("entity_type", &self.entity_type),
+            ("name_hash", &self.name_hash),
+            ("onboarded_at", &self.onboarded_at),
+            ("reference_id", &self.reference_id),
+        ];
+        match fields.iter().find(|(_, value)| matches!(value, Patch::Clear)) {
+            Some((field, _)) => Err(refused(field, "value must not be null")),
+            None => Ok(()),
+        }
+    }
+
+    /// The details sent, each within its limits; `None` for the rest.
+    pub(super) fn checked(self, now: Timestamp) -> Result<ExternalUserDetails, ApiError> {
+        let country = self.country.apply_to_option(None);
         if country.as_ref().is_some_and(|c| c.len() != 2 || !c.bytes().all(|b| b.is_ascii_uppercase())) {
             return Err(refused("country", "value must be two upper-case letters"));
         }
-        let account_status = sent("account_status", self.account_status)?
+        let account_status = self
+            .account_status
+            .apply_to_option(None)
             .map(|raw| value("external_user_details.account_status", &raw, "active, suspended, blocked"));
-        let entity_type = sent("entity_type", self.entity_type)?.map(|raw| {
+        let entity_type = self.entity_type.apply_to_option(None).map(|raw| {
             value("external_user_details.entity_type", &raw, "individual, business, non_profit, government")
         });
-        let onboarded_at = sent("onboarded_at", self.onboarded_at)?
+        let onboarded_at = self
+            .onboarded_at
+            .apply_to_option(None)
             .map(|raw| serde_json::from_value::<Timestamp>(raw.into()))
             .transpose()
             .map_err(|_| refused("onboarded_at", "value must be an RFC 3339 time"))?;
@@ -95,13 +127,13 @@ impl ExternalUserDetailsParams {
             return Err(refused("onboarded_at", "value must be no more than 1 minute in the future"));
         }
         Ok(ExternalUserDetails {
-            account_status: account_status.transpose()?.or(current.account_status),
-            country: country.or(current.country),
-            email_hash: text("email_hash", self.email_hash)?.or(current.email_hash),
-            entity_type: entity_type.transpose()?.or(current.entity_type),
-            name_hash: text("name_hash", self.name_hash)?.or(current.name_hash),
-            onboarded_at: onboarded_at.or(current.onboarded_at),
-            reference_id: text("reference_id", self.reference_id)?.or(current.reference_id),
+            account_status: account_status.transpose()?,
+            country,
+            email_hash: text("email_hash", self.email_hash)?,
+            entity_type: entity_type.transpose()?,
+            name_hash: text("name_hash", self.name_hash)?,
+            onboarded_at,
+            reference_id: text("reference_id", self.reference_id)?,
         })
     }
 }
@@ -110,17 +142,8 @@ fn refused(field: &str, why: &str) -> ApiError {
     ApiError::invalid_request(format!("external_user_details.{field}: {why}"))
 }
 
-/// The value sent for `field`, if any; `null` is refused.
-fn sent<T>(field: &str, value: Patch<T>) -> Result<Option<T>, ApiError> {
-    match value {
-        Patch::Keep => Ok(None),
-        Patch::Clear => Err(refused(field, "value must not be null")),
-        Patch::Set(v) => Ok(Some(v)),
-    }
-}
-
 fn text(field: &str, value: Patch<String>) -> Result<Option<String>, ApiError> {
-    let value = sent(field, value)?;
+    let value = value.apply_to_option(None);
     if let Some(v) = &value {
         validate_text(&format!("external_user_details.{field}"), v)?;
     }

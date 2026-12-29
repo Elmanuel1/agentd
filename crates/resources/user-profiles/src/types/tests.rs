@@ -14,7 +14,8 @@ fn created(body: Value) -> Result<UserProfile, ApiError> {
 }
 
 fn updated(profile: UserProfile, body: Value) -> Result<UserProfile, ApiError> {
-    profile.updated(serde_json::from_value(body).unwrap(), now())
+    let req: UpdateUserProfileRequest = serde_json::from_value(body).unwrap();
+    profile.updated(req.checked(now())?)
 }
 
 #[test]
@@ -64,7 +65,6 @@ fn a_value_outside_live_s_limits_is_refused_and_names_its_field() {
         (json!({"external_user_details": {"account_status": "x"}}), "account_status"),
         (json!({"external_user_details": {"entity_type": "x"}}), "entity_type"),
         (json!({"access_type": "x"}), "access_type"),
-        (json!({"access_type": null}), "access_type"),
         (json!({"metadata": {"k": ""}}), "metadata"),
         (json!({"metadata": {"k": "a\u{0}"}}), "metadata"),
         (json!({"metadata": many}), "metadata"),
@@ -86,24 +86,52 @@ fn a_field_agentd_sets_or_does_not_know_is_refused() {
         assert!(serde_json::from_value::<CreateUserProfileRequest>(body.clone()).is_err(), "create {field}");
         assert!(serde_json::from_value::<UpdateUserProfileRequest>(body).is_err(), "update {field}");
     }
-    for field in ["metadata", "external_user_details"] {
-        let body = json!({ field: null });
-        assert!(serde_json::from_value::<UpdateUserProfileRequest>(body).is_err(), "null {field}");
-    }
     let cleared_key = json!({"metadata": {"k": null}});
+    assert!(serde_json::from_value::<CreateUserProfileRequest>(cleared_key.clone()).is_err());
     assert!(serde_json::from_value::<UpdateUserProfileRequest>(cleared_key).is_err());
     let nested = json!({"external_user_details": {"email": "x"}});
     assert!(serde_json::from_value::<CreateUserProfileRequest>(nested).is_err());
 }
 
 #[test]
-fn null_in_a_detail_is_refused_and_null_for_a_name_changes_nothing() {
+fn a_create_reads_null_as_not_sent() {
+    // UP-1.
+    let wire = |body: Value| {
+        let mut wire = serde_json::to_value(UserProfileResponse::from(created(body).unwrap())).unwrap();
+        wire["id"] = Value::Null;
+        wire
+    };
+    let details = json!({
+        "account_status": null, "country": null, "email_hash": null, "entity_type": null,
+        "name_hash": null, "onboarded_at": null, "reference_id": null,
+    });
+    for body in [
+        json!({"access_type": null, "external_user_details": null, "metadata": null, "name": null}),
+        json!({ "external_user_details": details }),
+    ] {
+        assert_eq!(wire(body.clone()), wire(json!({})), "{body}");
+    }
+}
+
+#[test]
+fn an_update_refuses_null_for_a_detail_and_reads_it_as_not_sent_elsewhere() {
     // UP-4, UP-6.
-    let cleared = json!({"external_user_details": {"country": null}});
-    assert_eq!(created(cleared.clone()).unwrap_err().status, 400);
-    let profile = created(json!({"name": "Ada", "access_type": "passthrough"})).unwrap();
-    assert_eq!(updated(profile.clone(), cleared).unwrap_err().status, 400);
-    assert_eq!(updated(profile.clone(), json!({"name": null, "access_type": null})).unwrap(), profile);
+    let body = json!({
+        "name": "Ada", "access_type": "passthrough", "metadata": {"plan": "pro"},
+        "external_user_details": {"country": "US"},
+    });
+    let profile = created(body).unwrap();
+    for (body, field) in [
+        (json!({"external_user_details": null}), "external_user_details"),
+        (json!({"external_user_details": {"country": null}}), "country"),
+        (json!({"external_user_details": {"onboarded_at": null}}), "onboarded_at"),
+    ] {
+        let refused = updated(profile.clone(), body).unwrap_err();
+        assert_eq!(refused.status, 400);
+        assert!(refused.message.contains(field), "{field}: {}", refused.message);
+    }
+    let nulls = json!({"name": null, "access_type": null, "metadata": null});
+    assert_eq!(updated(profile.clone(), nulls).unwrap(), profile);
 }
 
 #[test]
@@ -139,12 +167,16 @@ fn a_key_an_update_removes_is_held_to_the_same_limits() {
 }
 
 #[test]
-fn the_sixteen_metadata_keys_are_counted_after_an_update_is_merged() {
+fn the_sixteen_metadata_keys_are_counted_as_sent_and_after_an_update_is_merged() {
     // UP-3.
     let sixteen: serde_json::Map<String, Value> = (0..16).map(|i| (format!("k{i}"), json!("v"))).collect();
     let profile = created(json!({"metadata": sixteen})).unwrap();
     assert_eq!(updated(profile.clone(), json!({"metadata": {"new": "v"}})).unwrap_err().status, 400);
-    assert!(updated(profile, json!({"metadata": {"k0": "", "new": "v"}})).is_ok());
+    assert!(updated(profile.clone(), json!({"metadata": {"k0": "", "new": "v"}})).is_ok());
+    let removed: serde_json::Map<String, Value> = (0..17).map(|i| (format!("k{i}"), json!(""))).collect();
+    let refused = updated(profile, json!({ "metadata": removed })).unwrap_err();
+    assert_eq!(refused.status, 400, "17 keys sent, all to remove");
+    assert!(refused.message.contains("metadata"), "{}", refused.message);
 }
 
 #[test]
@@ -153,10 +185,10 @@ fn an_update_moves_the_update_time_and_never_back() {
     let profile = created(json!({})).unwrap();
     let at = |raw: &str| serde_json::from_value::<Timestamp>(json!(raw)).unwrap();
     let (earlier, later) = (at("2026-12-29T09:59:59Z"), at("2026-12-29T10:00:01Z"));
-    let change = UpdateUserProfileRequest::default;
-    let after = profile.updated(change(), later).unwrap();
+    let change = |at| UpdateUserProfileRequest::default().checked(at).unwrap();
+    let after = profile.updated(change(later)).unwrap();
     assert_eq!((after.created_at, after.updated_at), (now(), later));
-    assert_eq!(after.updated(change(), earlier).unwrap().updated_at, later, "one that waited for it");
+    assert_eq!(after.updated(change(earlier)).unwrap().updated_at, later, "one that waited for it");
 }
 
 #[test]
