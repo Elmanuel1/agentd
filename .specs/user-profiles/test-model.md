@@ -181,6 +181,7 @@ requirements that decide the answer, and **Checks** the ones verified beside it.
 | UP-3 | a create with an empty metadata value is a `400` |
 | UP-3 | an update that removes 17 metadata keys is a `400` |
 | UP-3 | an update that removes a key of 65 characters, or one with a null character, is a `400` |
+| UP-3 | a metadata key that is an empty string is accepted on a create |
 | UP-6 | an empty metadata value for a key that is not stored changes nothing |
 | UP-6 | an update with an earlier time than the stored `updated_at` keeps the stored one |
 | UP-7 | two overlapping updates of different fields both survive |
