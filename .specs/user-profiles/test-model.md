@@ -38,16 +38,16 @@ requirements that decide the answer, and **Checks** the ones verified beside it.
 | fields | op | input | create, update |
 | fields | name | input | absent, null, 1-char, 255-chars, ~empty, ~256-chars, ~null-char |
 | fields | access | input | absent, null, application, passthrough, ~other |
-| fields | body | input | known-fields, ~unknown-field, ~enforcement-status, ~enforcement-actions, ~programs, ~null-details, ~null-metadata |
+| fields | body | input | known-fields, ~unknown-field, ~enforcement-status, ~enforcement-actions, ~programs, null-details, null-metadata |
 | fields | stored | data | nothing-set, all-set |
 | details | op | input | create, update |
 | details | stored | input | nothing-set, all-set |
 | details | text-field | data | email_hash, name_hash, reference_id |
-| details | text | input | absent, 1-char, 255-chars, ~empty, ~256-chars, ~null-char, ~null |
-| details | country | input | absent, upper-case, ~lower-case, ~three-letters, ~not-ascii, ~null |
-| details | account | input | absent, active, blocked, ~other, ~null |
-| details | entity | input | absent, business, ~other, ~null |
-| details | onboarded | input | absent, past, 60s-ahead, ~61s-ahead, ~before-year-0, ~not-a-time, ~null |
+| details | text | input | absent, 1-char, 255-chars, ~empty, ~256-chars, ~null-char, null |
+| details | country | input | absent, upper-case, ~lower-case, ~three-letters, ~not-ascii, null |
+| details | account | input | absent, active, blocked, ~other, null |
+| details | entity | input | absent, business, ~other, null |
+| details | onboarded | input | absent, past, 60s-ahead, ~61s-ahead, ~before-year-0, ~not-a-time, null |
 | metadata | op | input | create, update |
 | metadata | stored | input | 0-keys, 15-keys, 16-keys |
 | metadata | new-keys | input | 0, 1, 16, ~17 |
@@ -96,23 +96,23 @@ requirements that decide the answer, and **Checks** the ones verified beside it.
 |---|---|---|---|---|
 | UP-3 | fields | outcome | name in (empty, 256-chars, null-char) | `400` `invalid_request_error` naming the field, nothing stored |
 | UP-3 | fields | outcome | access = other | `400` `invalid_request_error` naming the field, nothing stored |
-| UP-3 | fields | outcome | op = create and access = null and body = known-fields | `400` `invalid_request_error` naming the field, nothing stored |
-| UP-4 | fields | outcome | body in (unknown-field, enforcement-status, enforcement-actions, programs, null-details, null-metadata) | `400` `invalid_request_error`, nothing stored |
-| UP-1 | fields | outcome | op = create and name in (absent, null, 1-char, 255-chars) and access in (absent, application, passthrough) and body = known-fields | a new profile with what was sent, `application` when no access type is sent |
-| UP-6 | fields | outcome | op = update and name in (absent, null, 1-char, 255-chars) and access in (absent, null, application, passthrough) and body = known-fields | the profile with only the values sent replaced, `null` changing nothing |
-| UP-2 | fields | check | op = create and name in (absent, null) and access in (absent, application, passthrough) and body = known-fields | |
-| UP-2 | fields | check | op = update and name in (absent, null) and access != other and body = known-fields | |
+| UP-4 | fields | outcome | body in (unknown-field, enforcement-status, enforcement-actions, programs) | `400` `invalid_request_error`, nothing stored |
+| UP-4 | fields | outcome | op = update and body = null-details | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-1 | fields | outcome | op = create and name in (absent, null, 1-char, 255-chars) and access in (absent, null, application, passthrough) and body in (known-fields, null-details, null-metadata) | a new profile with what was sent, `application` when no access type is sent |
+| UP-6 | fields | outcome | op = update and name in (absent, null, 1-char, 255-chars) and access in (absent, null, application, passthrough) and body in (known-fields, null-metadata) | the profile with only the values sent replaced, `null` changing nothing |
+| UP-2 | fields | check | op = create and name in (absent, null) and access != other and body in (known-fields, null-details, null-metadata) | |
+| UP-2 | fields | check | op = update and name in (absent, null) and access != other and body in (known-fields, null-metadata) | |
 | UP-3 | details | outcome | text in (empty, 256-chars, null-char) | `400` `invalid_request_error` naming the field, nothing stored |
 | UP-3 | details | outcome | country in (lower-case, three-letters, not-ascii) | `400` `invalid_request_error` naming the field, nothing stored |
 | UP-3 | details | outcome | account = other | `400` `invalid_request_error` naming the field, nothing stored |
 | UP-3 | details | outcome | entity = other | `400` `invalid_request_error` naming the field, nothing stored |
 | UP-3 | details | outcome | onboarded in (61s-ahead, before-year-0, not-a-time) | `400` `invalid_request_error` naming the field, nothing stored |
-| UP-4 | details | outcome | text = null | `400` `invalid_request_error`, nothing stored |
-| UP-4 | details | outcome | country = null | `400` `invalid_request_error`, nothing stored |
-| UP-4 | details | outcome | account = null | `400` `invalid_request_error`, nothing stored |
-| UP-4 | details | outcome | entity = null | `400` `invalid_request_error`, nothing stored |
-| UP-4 | details | outcome | onboarded = null | `400` `invalid_request_error`, nothing stored |
-| UP-1 | details | outcome | op = create and text in (absent, 1-char, 255-chars) and country in (absent, upper-case) and account in (absent, active, blocked) and entity in (absent, business) and onboarded in (absent, past, 60s-ahead) | the values sent, and `null` for the rest |
+| UP-4 | details | outcome | op = update and text = null | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-4 | details | outcome | op = update and country = null | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-4 | details | outcome | op = update and account = null | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-4 | details | outcome | op = update and entity = null | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-4 | details | outcome | op = update and onboarded = null | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-1 | details | outcome | op = create and text in (absent, 1-char, 255-chars, null) and country in (absent, upper-case, null) and account in (absent, active, blocked, null) and entity in (absent, business, null) and onboarded in (absent, past, 60s-ahead, null) | the values sent, and `null` for the rest |
 | UP-6 | details | outcome | op = update and text in (absent, 1-char, 255-chars) and country in (absent, upper-case) and account in (absent, active, blocked) and entity in (absent, business) and onboarded in (absent, past, 60s-ahead) | the values sent replaced, and the rest as stored |
 | UP-6 | details | check | op = update and text in (absent, 1-char, 255-chars) and country in (absent, upper-case) and account in (absent, active, blocked) and entity in (absent, business) and onboarded in (absent, past, 60s-ahead) and stored = all-set | |
 | UP-2 | details | check | text = absent and country in (absent, upper-case) and account in (absent, active, blocked) and entity in (absent, business) and onboarded in (absent, past, 60s-ahead) | |
@@ -179,13 +179,14 @@ requirements that decide the answer, and **Checks** the ones verified beside it.
 | UP-2 | an `onboarded_at` sent with the offset `-04:00` comes back as the same time in UTC, with six fraction digits |
 | UP-3 | every value of `access_type`, `account_status` and `entity_type` is accepted, and a refusal names its field |
 | UP-3 | a create with an empty metadata value is a `400` |
+| UP-3 | an update that removes 17 metadata keys is a `400` |
 | UP-6 | an empty metadata value for a key that is not stored changes nothing |
 | UP-6 | an update with an earlier time than the stored `updated_at` keeps the stored one |
 | UP-7 | two overlapping updates of different fields both survive |
 | UP-7 | of two overlapping updates of one field, the one applied last wins |
 | UP-7 | with 15 keys stored, two overlapping updates that each add a different key store 16: the second is a `400` |
 | UP-9 | an update that waits on a delete of the same profile is a `404`, and the profile stays deleted |
-| UP-9 | an update of a profile that is not there is a `404` with an empty `name` or a `null` `country`, and a `400` with an unknown field or `null` for `external_user_details` |
+| UP-9 | an update of a profile that is not there is a `404` with `null` for `metadata`, and a `400` with an empty `name`, an unknown field, a `null` `country` or `null` for `external_user_details` |
 | UP-10 | 21 profiles and no `limit` give 20 and a cursor; following it gives every profile once and then `null` |
 | UP-10 | exactly `limit` profiles give `next_page` `null` |
 | UP-10 | an organization with no profile gives an empty `data` and `next_page` `null` |

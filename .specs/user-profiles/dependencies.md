@@ -1,7 +1,7 @@
 # User profiles: dependencies
 
 Each fact the design rests on, with its evidence. `VERIFIED` rows were read in the code or in the vendor's
-documentation on the date given; `ASSUMED` rows name what reopens them.
+documentation, or seen in the vendor's answer to a request (a live probe), on the date given.
 
 ## Anthropic's User Profiles API
 
@@ -19,7 +19,13 @@ documentation on the date given; `ASSUMED` rows name what reopens them.
 | A10 | A list sorts by `created_at` or by `name`, `desc` by default. By name, the case of ASCII letters is ignored and a profile with no name comes last in either direction. `next_page` is `null` on the last page. | VERIFIED | List, 2026-12-29 |
 | A11 | Anthropic reports a restriction or a ban in `enforcement_status` and `enforcement_actions` of a profile created with it. | VERIFIED | Manage user profiles, "Check whether Anthropic has restricted or banned a user profile", 2026-12-29 |
 | A12 | Amazon Bedrock takes a profile ID in the body field `user_profile_id`. The profile is created in an Anthropic organization, and the AWS account is linked to that organization first. | VERIFIED | [Use user profiles on a cloud platform](https://platform.claude.com/docs/en/manage-claude/user-profiles/platforms), 2026-12-29 |
-| A13 | A create takes at most 16 `metadata` keys, and its values must be non-empty strings. Its `name` may be `null`; its `access_type` may not. | VERIFIED | [Create](https://platform.claude.com/docs/en/api/user_profiles/create), 2026-12-29 |
+| A13 | A create takes at most 16 `metadata` keys, and its values must be non-empty strings. | VERIFIED | [Create](https://platform.claude.com/docs/en/api/user_profiles/create), 2026-12-29 |
+| A14 | A create takes `null` for `access_type`, `name`, `metadata`, `external_user_details` and each field inside it, and answers as if it were not sent. | VERIFIED | A live probe, 2026-12-29 |
+| A15 | An update takes `null` for `name`, `access_type` and `metadata`, and changes nothing. It refuses `null` for `external_user_details` and for a field inside it with a `400` that names the field. `null` for a `metadata` value is a `400` on a create and on an update. | VERIFIED | A live probe, 2026-12-29 |
+| A16 | A request with 17 `metadata` keys is a `400`, also when an update sends them only to remove them. So is an update that leaves the profile with 17. One that removes a key and adds another at 16 is accepted. A key to remove is held to 64 characters and may hold no null character. | VERIFIED | A live probe, 2026-12-29 |
+| A17 | An update of a profile that does not exist is a `400` when its body is refused, and a `404` otherwise. | VERIFIED | A live probe, 2026-12-29 |
+| A18 | A malformed profile ID in the path is a `400` `invalid_request_error`. | VERIFIED | A live probe, 2026-12-29 |
+| A19 | A `page` cursor sent with another sort order than the one it was issued for is a `400`. | VERIFIED | A live probe, 2026-12-29 |
 
 ## Model providers
 
@@ -40,13 +46,3 @@ documentation on the date given; `ASSUMED` rows name what reopens them.
 | E5 | Migrations end at V38 on `main`. | VERIFIED | `crates/adapters/store-postgres/migrations` |
 | E6 | The scripted test model picks its replies by the name a request gives its end user, which is the agent's name today. #146 makes it pick them by the system prompt. | VERIFIED | `conformance/mock_model.py` |
 | E7 | An organization delete is one `DELETE` of its row, and Postgres refuses it while a row of another table names the organization. | VERIFIED | `crates/adapters/store-postgres/src/entities/organizations/delete.rs` |
-
-## Assumed
-
-| # | Fact | Status | Reopened by |
-|---|---|---|---|
-| C1 | Live takes `null` for `name` or `access_type` in an update as "not sent". Its reference types both as nullable and does not say what `null` does. | ASSUMED | Live's documentation or a probe showing that `null` clears the name or is refused |
-| C2 | Live refuses `null` inside `external_user_details` on a create, as it does on an update. Its guide states the refusal for an update only, and its reference types the fields as nullable. | ASSUMED | Live's documentation or a probe showing that a create takes `null` |
-| C3 | Live counts the 16 `metadata` keys on the profile an update leaves, not on the keys the update sends. | ASSUMED | Live's documentation or a probe |
-| C4 | Live refuses `null` for the whole of `external_user_details`, for `metadata` and for a `metadata` value, on a create and on an update. Its [Create](https://platform.claude.com/docs/en/api/user_profiles/create) reference, read 2026-12-29, types them as optional and not nullable, and does not state the refusal. | ASSUMED | Live's documentation or a probe showing that one of them takes `null` |
-| C5 | Live answers a malformed profile ID in the path with a `400`, as a live probe showed for a malformed agent ID (`crates/shared/src/error.rs`). Its documentation does not say. | ASSUMED | Live's documentation or a probe showing a `404` |

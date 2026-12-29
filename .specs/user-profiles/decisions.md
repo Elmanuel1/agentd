@@ -18,7 +18,9 @@ This is the plan runtime-parity D37 left to its own initiative.
 | D3 | agentd serves one response shape, live's current one, with or without one of the three `user-profiles-` beta names agentd knows (A2). The older betas' `external_id`, `external_user_onboarded_at` and `trust_grants` are not served. | Live's current API needs no beta (A2) |
 | D4 | `enforcement_status` is always `unrestricted`, `enforcement_actions` always empty, and both `programs` always `null`. agentd makes its profile IDs itself and registers none with Anthropic. Anthropic reports restrictions and bans only on profiles created there (A11), so agentd has nothing to fill these fields from. | User, 2026-12-29 (plan approved) |
 | D5 | `external_user_details.account_status` is the application's own note. agentd stores it and refuses nothing because of it. | Matches live (A6) |
-| D6 | `null` for `name` or `access_type` in an update leaves the stored value as it is. `null` inside `external_user_details`, for the whole of it, for `metadata` or for a `metadata` value is a `400`. | A5; the first half is ASSUMED (C1), and so are a create (C2) and the last three (C4) |
+| D6 | On a create, `null` for a field is the same as leaving it out, and so it is for `name`, `access_type` and `metadata` on an update. On an update, `null` for `external_user_details` or a field inside it is a `400`: a stored detail cannot be cleared. `null` for a `metadata` value is a `400` on both. | Matches live (A14, A15) |
+| D20 | An update's body is checked before its profile is looked up, so a bad value is a `400` also for a profile that does not exist. Only the count of keys after the merge needs the profile. | Matches live (A17) |
+| D21 | `page` is the cursor every agentd list shares, a position in the sorted list. Sent with another sort order, it is read as a position in that order, where live refuses it (A19). | One cursor for every list |
 
 ## Naming the end user
 
