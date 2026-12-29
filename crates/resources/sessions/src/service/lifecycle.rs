@@ -63,6 +63,9 @@ impl SessionsService {
             check_mcp_egress(&agent, &environment)?;
         }
         self.deps.check_vaults(ctx, &req.vault_ids).await?;
+        if let Some(id) = &req.user_profile_id {
+            self.deps.check_user_profile(ctx, id).await?;
+        }
         let initial = queued(initial);
         let now = Timestamp::now();
         let session = Session {
@@ -86,6 +89,7 @@ impl SessionsService {
             usage: Usage::default(),
             vault_ids: req.vault_ids,
             deployment_id: req.deployment_id,
+            user_profile_id: req.user_profile_id,
         };
         self.queue_work(ctx, &session, &environment).await?;
         match self.store.insert(&ctx.workspace, session.clone(), &initial).await {

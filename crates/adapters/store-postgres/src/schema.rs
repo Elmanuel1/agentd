@@ -74,6 +74,16 @@ diesel::table! {
 }
 
 diesel::table! {
+    user_profiles (org_id, user_profile_id) {
+        org_id -> Text,
+        user_profile_id -> Text,
+        name -> Nullable<Text>,
+        created_at -> Timestamptz,
+        doc -> Jsonb,
+    }
+}
+
+diesel::table! {
     vaults (workspace_id, vault_id) {
         workspace_id -> Text,
         vault_id -> Text,

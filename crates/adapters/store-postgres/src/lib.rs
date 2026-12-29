@@ -56,6 +56,7 @@ pub use entities::session_events::PgSessionEventLog;
 pub use entities::sessions::PgSessionsStore;
 pub use entities::skill_versions::PgSkillVersionsStore;
 pub use entities::skills::PgSkillsStore;
+pub use entities::user_profiles::PgUserProfilesStore;
 pub use entities::vault_secrets::{PgSecretStore, Resealed};
 pub use entities::vaults::PgVaultsStore;
 pub use entities::webhook_deliveries::PgDeliveryMarks;
@@ -134,6 +135,7 @@ from_backend!(
     organizations::registry::StoreError,
     work::store::StoreError,
     webhooks::StoreError,
+    user_profiles::store::StoreError,
 );
 
 /// Serialize a snake_case enum to its wire string for a filter column

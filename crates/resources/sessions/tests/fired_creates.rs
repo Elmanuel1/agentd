@@ -156,6 +156,9 @@ impl NativeSessionDeps for Deps {
     async fn check_vaults(&self, _: &AuthContext, _: &[String]) -> Result<(), ApiError> {
         Ok(())
     }
+    async fn check_user_profile(&self, _: &AuthContext, _: &str) -> Result<(), ApiError> {
+        Ok(())
+    }
 }
 
 /// A log a create never appends to: its initial events come with its insert.
@@ -242,6 +245,7 @@ fn request(title: &str, id: &SessionId) -> CreateSessionRequest {
         initial_events: vec![],
         deployment_id: Some("depl_01fired".into()),
         id: Some(id.clone()),
+        user_profile_id: None,
     }
 }
 

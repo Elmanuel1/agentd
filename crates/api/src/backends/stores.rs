@@ -18,8 +18,10 @@ use skills::{SkillVersionsStore, SkillsStore};
 use store_postgres::{
     PgAdminKeysStore, PgAgentsStore, PgApiKeysStore, PgBackend, PgDeploymentsStore, PgEnvironmentKeysStore,
     PgEnvironmentsStore, PgFilesStore, PgMcpConnections, PgMemoryStore, PgSessionEventLog, PgSessionsStore,
-    PgSkillVersionsStore, PgSkillsStore, PgSteps, PgVaultsStore, PgWorkStore, PgWorkspacesStore,
+    PgSkillVersionsStore, PgSkillsStore, PgSteps, PgUserProfilesStore, PgVaultsStore, PgWorkStore,
+    PgWorkspacesStore,
 };
+use user_profiles::UserProfilesStore;
 use vaults::{VaultCredentialStore, VaultStore};
 use work::{WorkReads, WorkStore};
 
@@ -30,6 +32,8 @@ pub struct Stores {
     pub agents: Arc<dyn AgentsStore>,
     /// Environments.
     pub environments: Arc<dyn EnvironmentsStore>,
+    /// User profiles.
+    pub user_profiles: Arc<dyn UserProfilesStore>,
     /// Vaults.
     pub vaults: Arc<dyn VaultStore>,
     /// Vault credentials, on the same store as the vaults.
@@ -83,6 +87,7 @@ impl Stores {
         Self {
             agents: Arc::new(PgAgentsStore::new(backend.clone())),
             environments: Arc::new(PgEnvironmentsStore::new(backend.clone())),
+            user_profiles: Arc::new(PgUserProfilesStore::new(backend.clone())),
             vaults: vaults.clone(),
             vault_credentials: vaults,
             memory: Arc::new(PgMemoryStore::new(backend.clone(), blobs.clone())),

@@ -168,6 +168,9 @@ impl NativeSessionDeps for NoDeps {
     async fn check_vaults(&self, _: &AuthContext, _: &[String]) -> Result<(), ApiError> {
         unimplemented!()
     }
+    async fn check_user_profile(&self, _: &AuthContext, _: &str) -> Result<(), ApiError> {
+        unimplemented!()
+    }
 }
 
 struct Quiet;

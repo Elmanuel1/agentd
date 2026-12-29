@@ -14,6 +14,16 @@ fn fixture_roundtrip_is_lossless() {
 }
 
 #[test]
+fn a_provider_knows_a_session_by_its_profile_or_by_its_own_id() {
+    // UP-18, UP-19.
+    let mut s: Session = serde_json::from_str(SESSION_FIXTURE).unwrap();
+    s.metadata.0.insert("user_id".into(), "ada".into());
+    assert_eq!(s.end_user(), s.id.as_str());
+    s.user_profile_id = Some("uprof_1".into());
+    assert_eq!(s.end_user(), "uprof_1");
+}
+
+#[test]
 fn agent_ref_input_forms() {
     let a: AgentRefInput = serde_json::from_str("\"agent_01XdReZgC7eHpg9b9Nvrwdcm\"").unwrap();
     assert_eq!(a.id(), "agent_01XdReZgC7eHpg9b9Nvrwdcm");
