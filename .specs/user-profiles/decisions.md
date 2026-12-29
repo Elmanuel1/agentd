@@ -1,0 +1,43 @@
+# User profiles: decisions
+
+A user profile is a record an application keeps in agentd for one of its end users. The application names the
+profile when it creates a session, and agentd names it to the model provider on every call of that session. A
+provider that blocks abuse then blocks one end user, not everyone the application serves. The API is Anthropic's
+User Profiles API ([dependencies](dependencies.md) A1 to A9), and the reasons are in
+[ADR 0001](adr/0001-user-profiles-name-the-end-user.md).
+
+This is the plan runtime-parity D37 left to its own initiative.
+
+## The API
+
+| # | Decision | Source |
+|---|---|---|
+| D1 | agentd serves live's five endpoints under `/v1/user_profiles`: create, list, retrieve, update and delete. Fields, limits and defaults are live's. | User, 2026-12-29 ("find the equivalent in anthropic live", then "yes, replace it with user profiles, one per person") |
+| D2 | A profile belongs to the organization, so its ID works in every workspace of that organization. | Matches live (A1) |
+| D3 | agentd serves one response shape, live's current one, with or without a `user-profiles-*` beta header. The older betas' `external_id`, `external_user_onboarded_at` and `trust_grants` are not served. | Live's current API needs no beta (A2) |
+| D4 | `enforcement_status` is always `unrestricted`, `enforcement_actions` always empty, and both `programs` always `null`. No model provider agentd calls reports a block on one end user, so agentd has nothing to fill them from. | User, 2026-12-29 (plan approved) |
+| D5 | `external_user_details.account_status` is the application's own note. agentd stores it and refuses nothing because of it. | Matches live (A6) |
+| D6 | `null` for `name` or `access_type` in an update leaves the stored value as it is. `null` inside `external_user_details` is a `400`. | A5; the first half is ASSUMED (C1) |
+
+## Naming the end user
+
+| # | Decision | Source |
+|---|---|---|
+| D7 | A session create reads the profile from the `anthropic-user-profile-id` header, live's header for a model request. Live's own sessions ignore that header (A8), so reading it here goes one step past live. | User, 2026-12-29 (plan approved, this step included) |
+| D8 | A malformed, unknown or deleted ID, or one of another organization, is a `400` `invalid_request_error`, and no session is created. | Matches live's model requests (A7) |
+| D9 | The profile ID is kept in the session's document as `user_profile_id`, as `deployment_id` is. A session with no profile has no such field, so its response stays the same as live's. No column is added. | User, 2026-12-29 (plan approved) |
+| D10 | The profile is fixed when the session is created. No update changes it. | A9: a conversation keeps one ID |
+| D11 | Every model call of a session names its profile ID to the provider. A session with no profile names its own session ID. Both are random and hold nothing about the person, so they are sent as they are. | User, 2026-12-29 (plan approved) |
+| D12 | The name goes in the field each provider has for it: `user` for OpenAI-compatible providers, `metadata.user_id` for the Messages API. Amazon Bedrock is sent none. | B1, B2, B3 |
+| D13 | The session's `metadata` decides nothing. A `user_id` key in it is the application's own. | User, 2026-12-29 ("thats not the right solution") |
+| D14 | Deleting a profile does not touch its sessions. They keep the ID and go on naming it; only new sessions are refused. | Keeps a running conversation working; a deleted ID identifies nobody |
+
+## Storage
+
+| # | Decision | Source |
+|---|---|---|
+| D15 | One table, `user_profiles` (V39), keyed by organization and profile. | User, 2026-12-29 (plan approved) |
+| D16 | `user_profiles` stays out of the change feed and of resource history: a copy there would keep a person's details after a delete. | A4: a delete removes the details the application supplied |
+| D17 | The migration ships with the code that needs it, in one feature PR after this one. | `scripts/ai-checks/rules.toml` |
+
+Out of scope: [requirements.md](requirements.md#out-of-scope).
