@@ -19,7 +19,7 @@ documentation on the date given; `ASSUMED` rows name what reopens them.
 | A10 | A list sorts by `created_at` or by `name`, `desc` by default. By name, the case of ASCII letters is ignored and a profile with no name comes last in either direction. `next_page` is `null` on the last page. | VERIFIED | List, 2026-12-29 |
 | A11 | Anthropic reports a restriction or a ban in `enforcement_status` and `enforcement_actions` of a profile created with it. | VERIFIED | Manage user profiles, "Check whether Anthropic has restricted or banned a user profile", 2026-12-29 |
 | A12 | Amazon Bedrock takes a profile ID in the body field `user_profile_id`. The profile is created in an Anthropic organization, and the AWS account is linked to that organization first. | VERIFIED | [Use user profiles on a cloud platform](https://platform.claude.com/docs/en/manage-claude/user-profiles/platforms), 2026-12-29 |
-| A13 | A create takes at most 16 `metadata` keys, and its values must be non-empty strings. | VERIFIED | [Create](https://platform.claude.com/docs/en/api/user_profiles/create), 2026-12-29 |
+| A13 | A create takes at most 16 `metadata` keys, and its values must be non-empty strings. Its `name` may be `null`; its `access_type` may not. | VERIFIED | [Create](https://platform.claude.com/docs/en/api/user_profiles/create), 2026-12-29 |
 
 ## Model providers
 

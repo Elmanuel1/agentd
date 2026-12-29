@@ -29,9 +29,9 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 
 | ID | Requirement |
 |---|---|
-| UP-1 | When `POST /v1/user_profiles` is called, agentd shall create a new profile and return it, with every field optional and `access_type` `application` when none is sent. |
+| UP-1 | When `POST /v1/user_profiles` is called, agentd shall create a new profile and return it, with every field optional and `access_type` `application` when none is sent. `null` for `name` is the same as not sending it. |
 | UP-2 | agentd shall return a profile with exactly these fields: `type` (`user_profile`), `id`, `access_type`, `created_at`, `updated_at`, `enforcement_actions` (`[]`), `enforcement_status` (`unrestricted`), `external_user_details`, `metadata`, `name`, and `programs` (`cyber` and `efs`, both `null`). A detail or name never set is `null`. |
-| UP-3 | If a create or update sends a value outside these limits, then agentd shall return `400` `invalid_request_error` naming the field and store nothing: `access_type` is `application` or `passthrough`; `name`, `email_hash`, `name_hash` and `reference_id` have 1 to 255 characters; `country` is two upper-case ASCII letters; `account_status` is `active`, `suspended` or `blocked`; `entity_type` is `individual`, `business`, `non_profit` or `government`; `onboarded_at` is an RFC 3339 time at most 1 minute in the future; `metadata` has at most 16 keys once an update is merged in, each of up to 64 characters, with values up to 512, and a create sends no empty value. No text holds a null character, which Postgres cannot store. |
+| UP-3 | If a create or update sends a value outside these limits, then agentd shall return `400` `invalid_request_error` naming the field and store nothing: `access_type` is `application` or `passthrough`, and not `null` on a create; `name`, `email_hash`, `name_hash` and `reference_id` have 1 to 255 characters; `country` is two upper-case ASCII letters; `account_status` is `active`, `suspended` or `blocked`; `entity_type` is `individual`, `business`, `non_profit` or `government`; `onboarded_at` is an RFC 3339 time at most 1 minute in the future; `metadata` has at most 16 keys once an update is merged in, each of up to 64 characters, with values up to 512, and a create sends no empty value. No text holds a null character, which Postgres cannot store. |
 | UP-4 | If a create or update sends `null` inside `external_user_details`, or a field agentd does not know or sets itself (`enforcement_status`, `enforcement_actions`, `programs`), then agentd shall return `400` `invalid_request_error` and store nothing. |
 | UP-5 | When `GET /v1/user_profiles/{id}` names a profile of the caller's organization, agentd shall return it, from any workspace of that organization. |
 | UP-6 | When `POST /v1/user_profiles/{id}` is called, agentd shall replace only the fields sent, merge `metadata` by key, delete a key sent as an empty string, and set `updated_at`; `null` for `name` or `access_type` changes nothing. |
@@ -73,7 +73,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 |---|---|
 | UP-21 | agentd shall send a provider no field of a profile other than its ID. |
 | UP-22 | The change feed and resource history shall not capture `user_profiles`, and agentd shall write no `name`, `external_user_details` or `metadata` of a profile to a log. |
-| UP-25 | If `agentd organization delete` names an organization that has a user profile, then agentd shall delete nothing and name `user_profiles` as a table that still names the organization. |
+| UP-25 | If `agentd organization delete` names an organization that has a user profile, then agentd shall delete nothing and name a table that still names the organization; when only profiles name it, that table is `user_profiles`. |
 
 ## Statements per operation
 

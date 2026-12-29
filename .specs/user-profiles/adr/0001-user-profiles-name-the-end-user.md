@@ -35,4 +35,4 @@ and it must learn it in a way an application cannot forget without noticing.
 - Live's Managed Agents sessions ignore the header. An application that moves to live keeps working, but its sessions
   there are not tied to a profile.
 - A block is seen only as the refused model call. `enforcement_status` does not show it.
-- An organization that has profiles cannot be deleted until the application deletes them.
+- A profile, like a key or a workspace, keeps its organization from being deleted.

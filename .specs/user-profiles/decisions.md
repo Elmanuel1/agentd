@@ -36,7 +36,7 @@ This is the plan runtime-parity D37 left to its own initiative.
 
 | # | Decision | Source |
 |---|---|---|
-| D15 | One table, `user_profiles` (V39), keyed by organization and profile. `org_id` references `organizations` with no cascade, so an organization that has a profile cannot be deleted. | User, 2026-12-29 (plan approved); the key follows [controller-feed](../controller-feed/decisions.md) D3 and D4 |
+| D15 | One table, `user_profiles` (V39), keyed by organization and profile. `org_id` references `organizations` with no cascade, so a profile, like a key or a workspace, keeps its organization from being deleted. | User, 2026-12-29 (plan approved); the key follows [controller-feed](../controller-feed/decisions.md) D3 and D4 |
 | D16 | `user_profiles` stays out of the change feed and of resource history: a copy there would keep a person's details after a delete. | A4: a delete removes the details the application supplied |
 | D17 | A profile is kept until the application deletes it. Copies in database backups last as long as the operator keeps its backups. | Only the application knows when a person has left |
 | D18 | The migration ships with the code that needs it, in one feature PR after this one. | `scripts/ai-checks/rules.toml` |
