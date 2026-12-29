@@ -34,22 +34,23 @@ fn sent(row: &Scenario, stored: UserProfile, body: &Value) -> Result<UserProfile
     }
 }
 
-/// The field whose value breaks its limit in a scenario of UP-3.
-fn limited(row: &Scenario) -> &'static str {
-    let breaks = |column: &str, values: &[&str]| row.get(column).is_some_and(|v| values.contains(v));
-    let text = ["empty", "256-chars", "null-char"];
-    let limits: [(&str, &[&str], &'static str); 6] = [
-        ("name", &text, "name"),
+/// The fields whose values break their limits in a scenario of UP-3. A refusal names one of them.
+fn limited(row: &Scenario) -> Vec<&'static str> {
+    let text: &[&str] = &["empty", "256-chars", "null-char"];
+    let limits: [(&str, &[&str], &'static str); 7] = [
+        ("name", text, "name"),
+        ("text", text, row.get("text-field").copied().unwrap_or_default()),
         ("access", &["other", "null"], "access_type"),
         ("country", &["lower-case", "three-letters", "not-ascii"], "country"),
         ("account", &["other"], "account_status"),
         ("entity", &["other"], "entity_type"),
         ("onboarded", &["61s-ahead", "before-year-0", "not-a-time"], "onboarded_at"),
     ];
-    if breaks("text", &text) {
-        return row["text-field"];
+    if row["ID"].starts_with("metadata-") {
+        return vec!["metadata"];
     }
-    limits.iter().find(|(column, values, _)| breaks(column, values)).map_or("metadata", |found| found.2)
+    let breaks = |column: &str, values: &[&str]| row.get(column).is_some_and(|v| values.contains(v));
+    limits.iter().filter(|(column, values, _)| breaks(column, values)).map(|found| found.2).collect()
 }
 
 /// The profile the scenario ends with; `None` when it is refused as it expects.
@@ -59,7 +60,12 @@ fn answered(row: &Scenario, stored: UserProfile, body: &Value) -> Option<UserPro
         let refused = answer.expect_err(row["ID"]);
         assert_eq!((refused.status, refused.error_type), (400, ErrorType::InvalidRequest), "{}", row["ID"]);
         if row["Expect"].contains("naming the field") {
-            assert!(refused.message.contains(limited(row)), "{}: {}", row["ID"], refused.message);
+            assert!(
+                limited(row).iter().any(|field| refused.message.contains(field)),
+                "{}: {}",
+                row["ID"],
+                refused.message
+            );
         }
         return None;
     }
