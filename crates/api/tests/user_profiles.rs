@@ -257,6 +257,7 @@ async fn no_log_line_holds_what_a_profile_says_of_a_person() {
 async fn deployed(rig: &Rig, body: &Value, profiles: &[&str]) -> Value {
     let mut deployment = body.clone();
     deployment["name"] = json!("p-deployment");
+    deployment["schedule"] = json!({"type": "cron", "expression": "0 0 1 1 *", "timezone": "UTC"});
     deployment["initial_events"] =
         json!([{"type": "user.message", "content": [{"type": "text", "text": "run"}]}]);
     let (st, made) = rig.call("POST", "/v1/deployments", Auth::Key(KEY), Some(deployment)).await;

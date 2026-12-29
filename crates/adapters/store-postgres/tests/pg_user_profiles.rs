@@ -241,7 +241,8 @@ async fn list_scenarios() {
             }
             match row["page"] {
                 "first" => {}
-                "next" => query.push(format!("page={}", rig.page_after(limit).await)),
+                // A limit that is refused has no page of its own to follow.
+                "next" => query.push(format!("page={}", rig.page_after(limit.clamp(1, 100)).await)),
                 "invalid" => query.push("page=nope".into()),
                 other => panic!("{other}"),
             }
