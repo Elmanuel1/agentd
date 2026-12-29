@@ -10,7 +10,6 @@ use shared::prices::lists;
 use shared::route::route;
 
 use super::Loop;
-use super::end_user::end_user;
 use super::team::{Thread, roster};
 use crate::mcp::McpTool;
 use crate::model::retry::{LIMITS, log_failed};
@@ -65,7 +64,7 @@ impl Loop {
         let request = ModelRequest {
             model: model.clone(),
             agent: agent.config.name.clone(),
-            end_user: end_user(ws, session),
+            end_user: session.end_user().to_owned(),
             system: system_prompt(agent, &skills),
             messages,
             tools: tools.tools.clone(),

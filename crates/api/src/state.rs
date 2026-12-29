@@ -15,6 +15,7 @@ use shared::limits::ModelCatalog;
 use shared::ports::fire::FireError;
 use shared::ports::keys::{AdminKeySource, EnvironmentKeySource, KeySource};
 use skills::SkillsService;
+use user_profiles::UserProfilesService;
 use vaults::{McpReach, VaultsService};
 
 use crate::backends::Backends;
@@ -75,6 +76,7 @@ impl AppState {
         let catalog = ModelCatalog::default();
         let agents = Arc::new(AgentsService::new(stores.agents, catalog.clone()));
         let environments = Arc::new(EnvironmentsService::new(stores.environments));
+        let user_profiles = Arc::new(UserProfilesService::new(stores.user_profiles));
         let probe = Arc::new(engine::mcp::Probe::new(guard.clone(), MCP_PROBE_TIMEOUT));
         let vaults = VaultsService::new(stores.vaults, stores.vault_credentials.clone());
         let vaults = Arc::new(vaults.with_mcp(McpReach { probe, guard }));
@@ -89,6 +91,7 @@ impl AppState {
                 agents: agents.clone(),
                 environments: environments.clone(),
                 vaults: vaults.clone(),
+                user_profiles: user_profiles.clone(),
             }),
             catalog,
         )
@@ -113,6 +116,7 @@ impl AppState {
         let modules = vec![
             agents::module(agents),
             environments::module(environments),
+            user_profiles::module(user_profiles),
             vaults::module(vaults),
             memory::module(Arc::new(MemoriesService::new(stores.memory))),
             files::module(files, reach.clone()),

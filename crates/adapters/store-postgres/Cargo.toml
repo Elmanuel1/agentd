@@ -13,6 +13,7 @@ api-keys = { workspace = true }
 deployments = { workspace = true }
 files = { workspace = true }
 environments = { workspace = true }
+user-profiles = { workspace = true }
 vaults = { workspace = true }
 webhooks = { workspace = true }
 skills = { workspace = true }

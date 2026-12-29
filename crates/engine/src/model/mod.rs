@@ -86,7 +86,7 @@ pub struct ModelRequest {
     /// The agent's name, which no provider is sent; the in-process scripted
     /// model plays each agent its own script.
     pub agent: String,
-    /// The person the call is for, as the provider is told: a hash.
+    /// The person the call is for, as the provider is told: an opaque id.
     pub end_user: String,
     /// System prompt.
     pub system: String,

@@ -109,6 +109,9 @@ pub struct CreateSessionRequest {
     /// never read from the wire.
     #[serde(skip)]
     pub id: Option<SessionId>,
+    /// The user profile the request's header names; never read from the body.
+    #[serde(skip)]
+    pub user_profile_id: Option<String>,
 }
 
 /// The agent fields a session update may change (only while not running).

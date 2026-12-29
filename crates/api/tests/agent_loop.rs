@@ -729,8 +729,13 @@ async fn a_coordinator_delegates_to_a_roster_thread_and_hears_back() {
     });
     let (st, coord) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(coord))).await;
     assert_eq!(st, StatusCode::OK, "{coord}");
+    let (_, person) =
+        send_to(&app, request("POST", "/v1/user_profiles", Auth::Key(KEY), Some(json!({})))).await;
+    let person = person["id"].as_str().unwrap();
     let body = json!({"agent": coord["id"], "environment_id": env, "metadata": {"user_id": "ada"}});
-    let (_, created) = send_to(&app, request("POST", "/v1/sessions", Auth::Key(KEY), Some(body))).await;
+    let mut create = request("POST", "/v1/sessions", Auth::Key(KEY), Some(body));
+    create.headers_mut().insert("anthropic-user-profile-id", person.parse().unwrap());
+    let (_, created) = send_to(&app, create).await;
     let s = created["id"].as_str().unwrap().to_owned();
     send(&app, &s, message("run it")).await;
     let events = events_until(&app, &s, "session.status_idle", 1).await;
@@ -762,9 +767,7 @@ async fn a_coordinator_delegates_to_a_roster_thread_and_hears_back() {
         r.messages.iter().flat_map(|m| &m.content).any(|b| matches!(b, Block::Text { text } if text.starts_with("<agent-notification thread_id=") && text.contains(&format!("agent_name=\"{name}\""))))
     });
     assert!(heard, "the coordinator hears the helper's reply");
-    let person = &asked[0].end_user;
-    assert_eq!(person.len(), 64, "a hash: {person}");
-    assert!(asked.iter().all(|r| r.end_user == *person), "both agents call for the same person");
+    assert!(asked.iter().all(|r| r.end_user == person), "both agents call for the session's person");
 }
 
 #[tokio::test]

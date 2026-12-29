@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use axum::extract::{Extension, Path};
+use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -45,11 +46,29 @@ pub fn router() -> Router {
     sessions.merge(events::router()).merge(resources::router()).merge(threads::router())
 }
 
+/// Names the user profile the session is for. Live reads it on model
+/// requests; agentd reads it on the session that makes them.
+const USER_PROFILE: &str = "anthropic-user-profile-id";
+
+fn user_profile(headers: &HeaderMap) -> Result<Option<String>, ApiError> {
+    let mut sent = headers.get_all(USER_PROFILE).iter();
+    let Some(id) = sent.next() else { return Ok(None) };
+    if sent.next().is_some() {
+        return Err(ApiError::invalid_request(format!("{USER_PROFILE}: header must be sent once")));
+    }
+    let id = id
+        .to_str()
+        .map_err(|_| ApiError::invalid_request(format!("{USER_PROFILE}: value must be a user profile id")))?;
+    Ok(Some(id.to_owned()))
+}
+
 async fn create(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,
-    ApiJson(body): ApiJson<CreateSessionRequest>,
+    headers: HeaderMap,
+    ApiJson(mut body): ApiJson<CreateSessionRequest>,
 ) -> Result<Response, RouteError> {
+    body.user_profile_id = user_profile(&headers)?;
     Ok(Json(svc.create(&ctx, body).await?).into_response())
 }
 

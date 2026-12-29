@@ -18,7 +18,6 @@ use crate::model::retry::Retry;
 
 mod compact;
 mod cutoff;
-mod end_user;
 mod fit;
 mod grade;
 mod keep;
