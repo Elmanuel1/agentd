@@ -126,8 +126,8 @@ requirements that decide the answer, and **Checks** the ones verified beside it.
 | UP-3 | metadata | outcome | new-keys = 17 | `400` `invalid_request_error` naming the field, nothing stored |
 | UP-3 | metadata | outcome | key-size in (65-chars, null-char) | `400` `invalid_request_error` naming the field, nothing stored |
 | UP-3 | metadata | outcome | value-size in (513-chars, null-char) | `400` `invalid_request_error` naming the field, nothing stored |
-| UP-3 | metadata | outcome | stored != 0-keys and new-keys = 16 | `400` `invalid_request_error` naming the field, nothing stored |
-| UP-3 | metadata | outcome | stored = 16-keys and new-keys = 1 and same-key != deleted | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-3 | metadata | outcome | stored != 0-keys and new-keys = 16 and value-size != null | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-3 | metadata | outcome | stored = 16-keys and new-keys = 1 and same-key != deleted and value-size != null | `400` `invalid_request_error` naming the field, nothing stored |
 | UP-4 | metadata | outcome | value-size = null | `400` `invalid_request_error`, nothing stored |
 | UP-1 | metadata | outcome | op = create and new-keys != 17 and key-size = 64-chars and value-size = 512-chars | the metadata sent, a stored key replaced or removed, the rest kept |
 | UP-6 | metadata | outcome | op = update and stored = 0-keys and new-keys != 17 and key-size = 64-chars and value-size = 512-chars | the metadata sent, a stored key replaced or removed, the rest kept |
