@@ -7,11 +7,13 @@
 mod admin_keys_table;
 mod api_keys_table;
 mod environment_keys_table;
+mod user_profiles_table;
 mod vault_secrets_table;
 mod workspaces_table;
 pub use admin_keys_table::admin_keys;
 pub use api_keys_table::api_keys;
 pub use environment_keys_table::environment_keys;
+pub use user_profiles_table::user_profiles;
 pub use vault_secrets_table::vault_secrets;
 pub use workspaces_table::workspaces;
 
@@ -68,16 +70,6 @@ diesel::table! {
         environment_id -> Text,
         name -> Text,
         state -> Text,
-        created_at -> Timestamptz,
-        doc -> Jsonb,
-    }
-}
-
-diesel::table! {
-    user_profiles (org_id, user_profile_id) {
-        org_id -> Text,
-        user_profile_id -> Text,
-        name -> Nullable<Text>,
         created_at -> Timestamptz,
         doc -> Jsonb,
     }
