@@ -127,6 +127,15 @@ fn an_update_replaces_what_it_sends_and_merges_metadata() {
 }
 
 #[test]
+fn a_null_character_in_a_key_an_update_removes_is_refused() {
+    // UP-3.
+    let profile = created(json!({"metadata": {"plan": "pro"}})).unwrap();
+    let refused = updated(profile, json!({"metadata": {"a\u{0}b": ""}})).unwrap_err();
+    assert_eq!(refused.status, 400);
+    assert!(refused.message.contains("metadata"), "{}", refused.message);
+}
+
+#[test]
 fn the_sixteen_metadata_keys_are_counted_after_an_update_is_merged() {
     // UP-3.
     let sixteen: serde_json::Map<String, Value> = (0..16).map(|i| (format!("k{i}"), json!("v"))).collect();
