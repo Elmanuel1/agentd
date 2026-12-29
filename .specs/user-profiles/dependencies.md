@@ -36,7 +36,7 @@ documentation on the date given; `ASSUMED` rows name what reopens them.
 | E1 | Every model call, those of helper agents, compaction and graders included, is built from one request that carries one name for the provider. | VERIFIED | `crates/engine/src/worker/request.rs` |
 | E2 | A session is stored as one JSON document, and `deployment_id` is left out of it when there is none. | VERIFIED | `crates/resources/sessions/src/types.rs` |
 | E3 | Environments are the model for a resource that belongs to an organization. | VERIFIED | `crates/resources/environments`, `crates/adapters/store-postgres/src/entities/environments.rs` |
-| E4 | A session that a deployment fires has no caller behind it, so nobody sends it a header. | VERIFIED | `crates/api/src/deps.rs` |
+| E4 | A deployment makes its sessions itself. A scheduled fire has no caller, and a run by hand does not read the header. | VERIFIED | `crates/api/src/deps.rs`, `crates/resources/deployments/src/routes.rs` |
 | E5 | Migrations end at V38 on `main`. | VERIFIED | `crates/adapters/store-postgres/migrations` |
 | E6 | The scripted test model picks its replies by the name a request gives its end user, which is the agent's name today. #146 makes it pick them by the system prompt. | VERIFIED | `conformance/mock_model.py` |
 | E7 | An organization delete is one `DELETE` of its row, and Postgres refuses it while a row of another table names the organization. | VERIFIED | `crates/adapters/store-postgres/src/entities/organizations/delete.rs` |
