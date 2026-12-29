@@ -94,19 +94,19 @@ requirements that decide the answer, and **Checks** the ones verified beside it.
 
 | ID | Model | Kind | When | Expect |
 |---|---|---|---|---|
-| UP-3 | fields | outcome | name in (empty, 256-chars, null-char) | `400` `invalid_request_error`, nothing stored |
-| UP-3 | fields | outcome | access = other | `400` `invalid_request_error`, nothing stored |
-| UP-3 | fields | outcome | op = create and access = null | `400` `invalid_request_error`, nothing stored |
+| UP-3 | fields | outcome | name in (empty, 256-chars, null-char) | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-3 | fields | outcome | access = other | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-3 | fields | outcome | op = create and access = null | `400` `invalid_request_error` naming the field, nothing stored |
 | UP-4 | fields | outcome | body in (unknown-field, enforcement-status, enforcement-actions, programs, null-details, null-metadata) | `400` `invalid_request_error`, nothing stored |
 | UP-1 | fields | outcome | op = create and name in (absent, null, 1-char, 255-chars) and access in (absent, application, passthrough) and body = known-fields | a new profile with what was sent, `application` when no access type is sent |
 | UP-6 | fields | outcome | op = update and name in (absent, null, 1-char, 255-chars) and access in (absent, null, application, passthrough) and body = known-fields | the profile with only the values sent replaced, `null` changing nothing |
 | UP-2 | fields | check | op = create and name in (absent, null) and access in (absent, application, passthrough) and body = known-fields | |
 | UP-2 | fields | check | op = update and name in (absent, null) and access != other and body = known-fields | |
-| UP-3 | details | outcome | text in (empty, 256-chars, null-char) | `400` `invalid_request_error`, nothing stored |
-| UP-3 | details | outcome | country in (lower-case, three-letters, not-ascii) | `400` `invalid_request_error`, nothing stored |
-| UP-3 | details | outcome | account = other | `400` `invalid_request_error`, nothing stored |
-| UP-3 | details | outcome | entity = other | `400` `invalid_request_error`, nothing stored |
-| UP-3 | details | outcome | onboarded in (61s-ahead, before-year-0, not-a-time) | `400` `invalid_request_error`, nothing stored |
+| UP-3 | details | outcome | text in (empty, 256-chars, null-char) | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-3 | details | outcome | country in (lower-case, three-letters, not-ascii) | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-3 | details | outcome | account = other | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-3 | details | outcome | entity = other | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-3 | details | outcome | onboarded in (61s-ahead, before-year-0, not-a-time) | `400` `invalid_request_error` naming the field, nothing stored |
 | UP-4 | details | outcome | text = null | `400` `invalid_request_error`, nothing stored |
 | UP-4 | details | outcome | country = null | `400` `invalid_request_error`, nothing stored |
 | UP-4 | details | outcome | account = null | `400` `invalid_request_error`, nothing stored |
@@ -123,11 +123,11 @@ requirements that decide the answer, and **Checks** the ones verified beside it.
 | UP-3 | details | check | text = 255-chars and country in (absent, upper-case) and account in (absent, active, blocked) and entity in (absent, business) and onboarded in (absent, past, 60s-ahead) | |
 | UP-3 | details | check | text in (absent, 1-char, 255-chars) and country in (absent, upper-case) and account in (absent, active, blocked) and entity in (absent, business) and onboarded = 60s-ahead | |
 | UP-3 | details | check | text in (absent, 1-char, 255-chars) and country in (absent, upper-case) and account = blocked and entity in (absent, business) and onboarded in (absent, past, 60s-ahead) | |
-| UP-3 | metadata | outcome | new-keys = 17 | `400` `invalid_request_error`, nothing stored |
-| UP-3 | metadata | outcome | key-size in (65-chars, null-char) | `400` `invalid_request_error`, nothing stored |
-| UP-3 | metadata | outcome | value-size in (513-chars, null-char) | `400` `invalid_request_error`, nothing stored |
-| UP-3 | metadata | outcome | stored != 0-keys and new-keys = 16 | `400` `invalid_request_error`, nothing stored |
-| UP-3 | metadata | outcome | stored = 16-keys and new-keys = 1 and same-key != deleted | `400` `invalid_request_error`, nothing stored |
+| UP-3 | metadata | outcome | new-keys = 17 | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-3 | metadata | outcome | key-size in (65-chars, null-char) | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-3 | metadata | outcome | value-size in (513-chars, null-char) | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-3 | metadata | outcome | stored != 0-keys and new-keys = 16 | `400` `invalid_request_error` naming the field, nothing stored |
+| UP-3 | metadata | outcome | stored = 16-keys and new-keys = 1 and same-key != deleted | `400` `invalid_request_error` naming the field, nothing stored |
 | UP-4 | metadata | outcome | value-size = null | `400` `invalid_request_error`, nothing stored |
 | UP-1 | metadata | outcome | op = create and new-keys != 17 and key-size = 64-chars and value-size = 512-chars | the metadata sent, a stored key replaced or removed, the rest kept |
 | UP-6 | metadata | outcome | op = update and stored = 0-keys and new-keys != 17 and key-size = 64-chars and value-size = 512-chars | the metadata sent, a stored key replaced or removed, the rest kept |
