@@ -4,6 +4,7 @@
 
 mod org;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -198,14 +199,40 @@ async fn filled(pg: &PgBackend, names: &[Option<&str>], n: usize) -> Rig {
     rig
 }
 
-/// What a name sorts by: one with none comes last in either direction.
-fn sorted_names(mut names: Vec<Option<String>>, descending: bool) -> Vec<Option<String>> {
-    names.iter_mut().flatten().for_each(|n| *n = n.to_ascii_lowercase());
-    names.sort_by(|a, b| {
-        let named = if descending { b.cmp(a) } else { a.cmp(b) };
-        a.is_none().cmp(&b.is_none()).then(named)
+/// Where each profile of the organization stands when the database sorts them by ID, which breaks ties.
+async fn ranks(rig: &Rig) -> HashMap<String, usize> {
+    #[derive(diesel::QueryableByName)]
+    struct Row {
+        #[diesel(sql_type = Text)]
+        id: String,
+    }
+    let mut conn = rig.pg.diesel.get().await.unwrap();
+    let rows: Vec<Row> = diesel::sql_query(
+        "SELECT user_profile_id AS id FROM user_profiles WHERE org_id = $1 ORDER BY user_profile_id",
+    )
+    .bind::<Text, _>(rig.ctx.org.as_str())
+    .get_results(&mut *conn)
+    .await
+    .unwrap();
+    rows.into_iter().enumerate().map(|(rank, row)| (row.id, rank)).collect()
+}
+
+/// `all` in the order a list gives them: a profile with no name comes last in either direction.
+fn sorted<'a>(
+    all: &'a [UserProfile],
+    ranks: &HashMap<String, usize>,
+    by_name: bool,
+    descending: bool,
+) -> Vec<&'a UserProfile> {
+    let name = |p: &UserProfile| p.name.as_ref().map(|n| n.to_ascii_lowercase());
+    let mut sorted: Vec<&UserProfile> = all.iter().collect();
+    sorted.sort_by(|a, b| {
+        let value = if by_name { name(a).cmp(&name(b)) } else { a.created_at.cmp(&b.created_at) };
+        let order = value.then(ranks[a.id.as_str()].cmp(&ranks[b.id.as_str()]));
+        let unnamed = (by_name && a.name.is_none()).cmp(&(by_name && b.name.is_none()));
+        unnamed.then(if descending { order.reverse() } else { order })
     });
-    names
+    sorted
 }
 
 #[tokio::test]
@@ -222,9 +249,9 @@ async fn list_scenarios() {
         // One more than the largest page, so every page size has a next page.
         let rig = filled(&rig.pg, &names, 101).await;
         let everyone = UserProfileList::parse(&ListQuery::parse("limit=100&order=asc").unwrap()).unwrap();
-        let mut oldest_first = rig.service.list(&rig.ctx, &everyone).await.unwrap();
-        assert_eq!(oldest_first.len(), 101);
-        oldest_first.sort_by_key(|p| p.created_at);
+        let all = rig.service.list(&rig.ctx, &everyone).await.unwrap();
+        assert_eq!(all.len(), 101);
+        let ranks = ranks(&rig).await;
         for row in rows.iter().filter(|r| r["names"] == kind) {
             let id = row["ID"];
             let limit = match row["limit"] {
@@ -274,20 +301,9 @@ async fn list_scenarios() {
             let start = if row["page"] == "next" { limit } else { 0 };
             assert_eq!(page.data.len(), limit.min(101 - start), "{id}");
             assert_eq!(page.next_page.is_some(), start + limit < 101, "{id}");
-            let descending = row["order"] != "asc";
-            if row["order-by"] == "name" {
-                let all = sorted_names(oldest_first.iter().map(|p| p.name.clone()).collect(), descending);
-                let got: Vec<_> =
-                    page.data.iter().map(|p| p.name.as_ref().map(|n| n.to_ascii_lowercase())).collect();
-                assert_eq!(got, all[start..start + got.len()], "{id}");
-                continue;
-            }
-            let mut all: Vec<&UserProfile> = oldest_first.iter().collect();
-            if descending {
-                all.reverse();
-            }
+            let expected = sorted(&all, &ranks, row["order-by"] == "name", row["order"] != "asc");
             let got: Vec<&UserProfile> = page.data.iter().collect();
-            assert_eq!(got, all[start..start + got.len()], "{id}");
+            assert_eq!(got, expected[start..start + got.len()], "{id}");
         }
     }
 }
@@ -307,13 +323,16 @@ async fn a_list_gives_twenty_by_default_and_a_cursor_only_when_more_remain() {
     // UP-10.
     let Some(rig) = Rig::new().await else { return };
     assert_eq!(rig.page("").await, (vec![], None), "an organization with none");
-    let rig = filled(&rig.pg, &[Some("a")], 21).await;
+    let named: Vec<String> = (0..21).map(|i| format!("n{i}")).collect();
+    let named: Vec<Option<&str>> = named.iter().map(|n| Some(n.as_str())).collect();
+    let rig = filled(&rig.pg, &named, 21).await;
     let (first, next) = rig.page("").await;
     assert_eq!(first.len(), 20);
     let (rest, end) = rig.page(&format!("page={}", next.unwrap())).await;
     assert_eq!((rest.len(), end), (1, None));
     let (all, end) = rig.page("limit=21").await;
     assert_eq!((all.len(), end), (21, None), "exactly the limit");
+    assert_eq!([first, rest].concat(), all, "the two pages hold each profile once");
 }
 
 #[tokio::test]
