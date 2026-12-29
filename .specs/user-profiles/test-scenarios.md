@@ -54,7 +54,7 @@ None.
 - **UP-10**: exactly `limit` profiles give `next_page` `null`
 - **UP-10**: an organization with no profile gives an empty `data` and `next_page` `null`
 - **UP-10**: a profile already read is deleted between two pages, and the next page skips one
-- **UP-10**: a cursor sent with another `order` gives the page at that position in the new order
+- **UP-10**: a cursor sent with another `order` or `order_by` gives the page at that position in the new order
 - **UP-10**: a list from any workspace returns the organization's profiles, and none of another organization's
 - **UP-11**: `É` and `é` are not treated as the same letter
 - **UP-13**: the ID is on the create response, the retrieve, the list and an update's response
