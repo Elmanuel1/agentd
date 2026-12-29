@@ -4,6 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+mod locks;
 mod org;
 
 use std::collections::{BTreeMap, HashSet};
@@ -503,18 +504,6 @@ async fn a_checkout_that_waits_over_a_second_trips_the_gate() {
 }
 
 #[derive(diesel::QueryableByName)]
-struct Pid {
-    #[diesel(sql_type = diesel::sql_types::Integer)]
-    pid: i32,
-}
-
-#[derive(diesel::QueryableByName)]
-struct Count {
-    #[diesel(sql_type = diesel::sql_types::BigInt)]
-    n: i64,
-}
-
-#[derive(diesel::QueryableByName)]
 struct Locked {
     #[diesel(sql_type = diesel::sql_types::Text)]
     session_id: String,
@@ -524,7 +513,7 @@ struct Locked {
 async fn an_archive_waits_for_the_session_lock_before_it_locks_the_row() {
     // The lock order a delete takes: the session's lock, then its row. An
     // archive that held the row while it waited would deadlock with a delete.
-    use diesel::sql_types::{Integer, Text};
+    use diesel::sql_types::Text;
     use diesel_async::RunQueryDsl;
     if !enabled() {
         return;
@@ -541,7 +530,7 @@ async fn an_archive_waits_for_the_session_lock_before_it_locks_the_row() {
         .execute(&mut holder)
         .await
         .unwrap();
-    let holder_pid: Pid =
+    let holder_pid: locks::Pid =
         diesel::sql_query("SELECT pg_backend_pid() AS pid").get_result(&mut holder).await.unwrap();
 
     let mut archived = s.clone();
@@ -552,23 +541,8 @@ async fn an_archive_waits_for_the_session_lock_before_it_locks_the_row() {
         tokio::spawn(async move { store.replace(&ws, &read, archived, &[]).await })
     };
 
-    let mut watcher = pg.diesel.get().await.unwrap();
-    let mut blocked = 0;
-    for _ in 0..200 {
-        let waiting: Count = diesel::sql_query(
-            "SELECT count(*) AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
-        )
-        .bind::<Integer, _>(holder_pid.pid)
-        .get_result(&mut watcher)
-        .await
-        .unwrap();
-        blocked = waiting.n;
-        if blocked > 0 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    assert_eq!(blocked, 1, "the archive waits on the session's lock");
+    // The archive waits on the session's lock.
+    locks::until_one_waits_on(&pg, &holder_pid).await;
 
     let row: Result<Locked, diesel::result::Error> = diesel::sql_query(
         "SELECT session_id FROM sessions WHERE workspace_id = $1 AND session_id = $2 FOR UPDATE NOWAIT",

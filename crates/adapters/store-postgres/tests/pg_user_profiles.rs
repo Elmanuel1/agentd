@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+mod locks;
 mod org;
 
 use std::collections::HashMap;
@@ -412,6 +413,8 @@ async fn an_update_that_waits_on_a_delete_finds_no_profile() {
     let Some(rig) = Rig::new().await else { return };
     let id = rig.create(json!({"name": "Ada"})).await.id;
     let mut deleting = rig.pg.diesel.get().await.unwrap();
+    let deleter: locks::Pid =
+        diesel::sql_query("SELECT pg_backend_pid() AS pid").get_result(&mut *deleting).await.unwrap();
     diesel::sql_query("BEGIN").execute(&mut *deleting).await.unwrap();
     diesel::sql_query("DELETE FROM user_profiles WHERE user_profile_id = $1")
         .bind::<Text, _>(id.as_str())
@@ -421,7 +424,7 @@ async fn an_update_that_waits_on_a_delete_finds_no_profile() {
     let body = serde_json::from_value(json!({"name": "Bea"})).unwrap();
     let update = rig.service.update(&rig.ctx, id.as_str(), body);
     let commit = async {
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        locks::until_one_waits_on(&rig.pg, &deleter).await;
         diesel::sql_query("COMMIT").execute(&mut *deleting).await.unwrap();
     };
     let (updated, ()) = tokio::join!(update, commit);
