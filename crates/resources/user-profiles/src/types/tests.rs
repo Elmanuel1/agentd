@@ -127,6 +127,16 @@ fn a_key_an_update_removes_is_held_to_the_same_limits() {
 }
 
 #[test]
+fn a_create_accepts_an_empty_metadata_key() {
+    // UP-3.
+    let profile = created(json!({"metadata": {"": "v"}})).unwrap();
+    assert_eq!(
+        serde_json::to_value(UserProfileResponse::from(profile)).unwrap()["metadata"],
+        json!({"": "v"})
+    );
+}
+
+#[test]
 fn the_sixteen_metadata_keys_are_counted_as_sent_and_after_an_update_is_merged() {
     // UP-3.
     let sixteen: serde_json::Map<String, Value> = (0..16).map(|i| (format!("k{i}"), json!("v"))).collect();

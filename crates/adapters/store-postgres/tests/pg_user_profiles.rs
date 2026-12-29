@@ -352,6 +352,23 @@ async fn a_delete_between_two_pages_skips_one_profile() {
 }
 
 #[tokio::test]
+async fn a_cursor_sent_with_another_order_is_a_position_in_that_order() {
+    // UP-10.
+    let Some(rig) = Rig::new().await else { return };
+    for name in ["bob", "Ada", "cleo"] {
+        rig.create(json!({"name": name})).await;
+    }
+    let (first, next) = rig.page("order=asc&limit=1").await;
+    assert_eq!(first, names(&["bob"]));
+    let next = next.unwrap();
+    assert_eq!(rig.page(&format!("order=desc&page={next}")).await, (names(&["Ada", "bob"]), None));
+    assert_eq!(
+        rig.page(&format!("order_by=name&order=asc&page={next}")).await,
+        (names(&["bob", "cleo"]), None)
+    );
+}
+
+#[tokio::test]
 async fn a_list_holds_its_organization_s_profiles_only() {
     // UP-10.
     let Some(mut rig) = Rig::new().await else { return };
