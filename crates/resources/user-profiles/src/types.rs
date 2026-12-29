@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use shared::metadata::MetadataPolicy;
-use shared::{ApiError, Id, Metadata, Resource, Timestamp};
+use shared::{ApiError, Id, Metadata, Patch, Resource, Timestamp};
 
 mod details;
 mod list;
@@ -81,7 +81,7 @@ impl UserProfile {
         let profile = Self {
             access_type: req.access_type.unwrap_or(self.access_type),
             external_user_details: req.external_user_details.apply(self.external_user_details, now)?,
-            metadata: self.metadata.merged(req.metadata),
+            metadata: self.metadata.merged(Patch::Set(req.metadata)),
             name: req.name.or(self.name),
             updated_at: now,
             ..self
