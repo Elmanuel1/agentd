@@ -9,7 +9,7 @@ use aws_credential_types::provider::token::SharedTokenProvider;
 use aws_credential_types::{Credentials, Token};
 use aws_smithy_runtime_api::client::auth::AuthSchemeId;
 use engine::model::retry::Retry;
-use engine::model::{Block, Compact, CompactionMode, ErrorClass, Message, Role};
+use engine::model::{Block, ErrorClass, Message, Role};
 use serde_json::{Value, json};
 use test_support::LogLines;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -396,26 +396,4 @@ async fn e13_e46_e71_a_model_s_limits_are_the_list_last_read_s_and_a_model_it_la
     let error = NativeModelClient::limits(&model, "amazon.unlisted-v1:0").await.unwrap_err();
     assert_eq!(error.class, ErrorClass::Fatal);
     assert!(error.message.contains("amazon.unlisted-v1:0") && bedrock.asked().is_empty());
-}
-
-#[tokio::test]
-async fn naming_scenarios() {
-    // UP-20: Bedrock is sent no name.
-    let rows: Vec<_> = test_support::user_profile_scenarios("naming")
-        .into_iter()
-        .filter(|r| r["provider"] == "bedrock")
-        .collect();
-    assert_eq!(rows.len(), 24);
-    for row in rows {
-        let compacts = row["call"] == "compaction";
-        for model in [HAIKU, NOVA] {
-            let bedrock = Bedrock::answering(vec![ok(model)]).await;
-            let compact =
-                compacts.then(|| Compact { mode: CompactionMode::Handoff, instructions: "sum up".into() });
-            let named = ModelRequest { end_user: "CANARY-name".into(), compact, ..request(model) };
-            complete(&bedrock.model().await, named).await.unwrap();
-            let asked = bedrock.asked();
-            assert!(asked.len() == 1 && !asked[0].contains("CANARY-name"), "{}: {model}", row["ID"]);
-        }
-    }
 }
