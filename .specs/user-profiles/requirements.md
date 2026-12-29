@@ -47,10 +47,10 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 
 | ID | Requirement |
 |---|---|
-| UP-10 | When `GET /v1/user_profiles` is called, agentd shall return the organization's profiles in `data`, `limit` of them (1 to 100, 20 by default), and in `next_page` the cursor of the next page, or `null` on the last. A page starts at a position in the sorted list, so a profile created or deleted between two pages can repeat one or skip one. |
+| UP-10 | When `GET /v1/user_profiles` is called, agentd shall return the organization's profiles in `data`, `limit` of them (1 to 100, 20 by default), and in `next_page` the cursor of the next page, or `null` on the last. A page starts at a position in the sorted list, so a profile created or deleted between two pages can repeat one or skip one. A cursor sent with another `order` or `order_by` is read as a position in that order. |
 | UP-11 | agentd shall sort the list by `order_by` (`created_at` by default, or `name`) in the direction of `order` (`desc` by default, or `asc`), ignore the case of ASCII letters in a name, put profiles with no name last in either direction, and break ties by ID. |
 | UP-12 | Where `enforcement_status[]` (or `enforcement_status`) is sent, agentd shall return every profile when `unrestricted` is among its values and none when only `pending`, `restricted` or `banned` are. |
-| UP-23 | If a list sends a `limit` outside 1 to 100, another value of `order`, `order_by` or `enforcement_status[]`, an invalid `page`, or an unknown parameter other than `beta`, then agentd shall return `400` `invalid_request_error`. |
+| UP-23 | If a list sends a `limit` outside 1 to 100, another value of `order`, `order_by` or `enforcement_status[]`, a `page` that is no cursor, or an unknown parameter other than `beta`, then agentd shall return `400` `invalid_request_error`. |
 
 ## Starting a session for a person
 

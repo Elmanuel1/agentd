@@ -26,6 +26,7 @@ documentation, or seen in the vendor's answer to a request (a live probe), on th
 | A17 | An update of a profile that does not exist is a `400` when its body is refused, and a `404` otherwise. | VERIFIED | A live probe, 2026-12-29 |
 | A18 | A malformed profile ID in the path is a `400` `invalid_request_error`. | VERIFIED | A live probe, 2026-12-29 |
 | A19 | A `page` cursor sent with another sort order than the one it was issued for is a `400`. | VERIFIED | A live probe, 2026-12-29 |
+| A20 | A profile also holds `policy_attestations`, `{}` on a new one, which the reference does not list. An `onboarded_at` with no fraction comes back as `2025-12-31T23:00:00Z`, with no fraction digits. | VERIFIED | A live probe, and [Create](https://platform.claude.com/docs/en/api/user_profiles/create), 2026-12-29 |
 
 ## Model providers
 

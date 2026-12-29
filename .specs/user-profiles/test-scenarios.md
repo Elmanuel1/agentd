@@ -42,6 +42,7 @@ None.
 - **UP-3**: every value of `access_type`, `account_status` and `entity_type` is accepted, and a refusal names its field
 - **UP-3**: a create with an empty metadata value is a `400`
 - **UP-3**: an update that removes 17 metadata keys is a `400`
+- **UP-3**: an update that removes a key of 65 characters, or one with a null character, is a `400`
 - **UP-6**: an empty metadata value for a key that is not stored changes nothing
 - **UP-6**: an update with an earlier time than the stored `updated_at` keeps the stored one
 - **UP-7**: two overlapping updates of different fields both survive
@@ -53,6 +54,7 @@ None.
 - **UP-10**: exactly `limit` profiles give `next_page` `null`
 - **UP-10**: an organization with no profile gives an empty `data` and `next_page` `null`
 - **UP-10**: a profile already read is deleted between two pages, and the next page skips one
+- **UP-10**: a cursor sent with another `order` gives the page at that position in the new order
 - **UP-10**: a list from any workspace returns the organization's profiles, and none of another organization's
 - **UP-11**: `É` and `é` are not treated as the same letter
 - **UP-13**: the ID is on the create response, the retrieve, the list and an update's response
