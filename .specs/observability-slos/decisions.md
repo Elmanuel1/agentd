@@ -16,6 +16,7 @@ lasts exactly 4 weeks.
 |---|---|---|
 | A span is a unit of work of real duration, or a call to another service, not every function | Tempo best practices; OpenTelemetry traces | Followed (D2) |
 | A failed operation marks its span as an error; a refused request does not | OpenTelemetry, recording errors and HTTP spans | Followed (D5) |
+| A failed span and its duration metric carry `error.type` | OpenTelemetry, recording errors | Departed: `outcome` says refused or failed, which keeps the labels few (D7); the log line under the same trace id says which error |
 | Span text holds no sensitive detail | OpenTelemetry, recording errors | Followed, and stricter: no error text at all (D6) |
 | IDs stay in traces; metric labels stay few | SRE Workbook, monitoring | Followed (D7) |
 | Success targets alert on burn rate over a long and a short window | SRE Workbook, alerting on SLOs | Followed (D11) |
@@ -27,35 +28,41 @@ lasts exactly 4 weeks.
 |---|---|---|
 | D1 | agentd exports over OTLP and picks no backend. The dashboard and alert rules serve the local stack in `docker/observability`; production alarms belong to the infrastructure. | User, 2026-12-05 ("just locally"); runtime-parity D54 |
 | D2 | Only operations get a span of their own. Routes, helpers, command-line tools and store methods get none: the request, SQL statement, storage, secret and model call spans already time them. | User, 2026-12-30 ("exactly", to spans on requests, agent steps, service operations and outside calls) |
-| D3 | The 99% coverage target of 2026-12-05 counts operations as D2 defines them. No CI check counts them. | Decided by Claude: a check over every function would ask for the spans D2 removes |
+| D3 | Every operation has a span (OB-1), which meets the 99% coverage asked for on 2026-12-05. No CI check counts spans. | Decided by Claude: a check over every function would ask for the spans D2 removes |
 | D4 | An agent step is a trace of its own, found by session id. A task that outlives its caller starts under no span. | User, 2026-12-05, on the written design |
-| D5 | An operation ends `ok`, `rejected` (the caller can fix it) or `error` (agentd or a dependency failed). Only `error` marks the span as failed. The error's kind and status decide, never its message. | Decided by Claude |
-| D6 | No span or log line holds what a caller sent or an error message that can quote it. A model's reply may be in a log line and is never on a span. | Decided by Claude (user-profiles UP-22) |
+| D5 | An operation ends `ok`, `rejected` (the caller can fix it) or `error` (agentd or a dependency failed). Only `error` marks the span as failed. The error's kind and status decide, never its message. A call to an outside service that ends in a 4xx or 5xx is `error`: the status is the other service's. An operation that returns no error reports its own outcome. | Decided by Claude; OpenTelemetry (A4) |
+| D6 | A span holds no log line, so no error text reaches one. A log line about a refused operation gives the error's kind and status, never what the caller sent. A model provider's reply or error body may be in a log line. | Decided by Claude (user-profiles UP-22) |
 | D7 | One metric, `agentd.operation.duration`, times operations, labelled by area and outcome only. | User, 2026-12-05 (raised the number of series); decided by Claude |
 | D8 | A function that only waits, sleeps or loops has no span. A model call's span is the exception and covers its tries. | User, 2026-12-05 ("Yes, fix them") |
-| D9 | HTTP calls to model providers, MCP servers, webhooks, OAuth token endpoints and the price and model lists carry `traceparent`, a random trace id and nothing else. AWS SDK, Temporal and Kafka calls do not. | User, 2026-12-05 |
+| D9 | HTTP calls to model providers, MCP servers, webhooks, OAuth token endpoints and the price and model lists carry `traceparent`: a trace id, a span id and the sampled flag. They carry no `tracestate`, which can hold a caller's text. AWS SDK, Temporal and Kafka calls carry neither. | User, 2026-12-05; no `tracestate` decided by Claude (A10) |
 | D10 | Speed targets are reported and alerted as percentiles. | User, 2026-12-05 ("All these are percentiles") |
 | D11 | A success target pages at burn rate 14.4 (1 h and 5 min) or 6 (6 h and 30 min), and opens a ticket at 3 (1 day and 2 h) or 1 (3 days and 6 h). A speed target pages or opens a ticket when its percentile is over the limit in both windows of 1 h and 5 min, or 6 h and 30 min. | User, 2026-12-05, on the written design |
 | D12 | The targets are the table below. A turn that fails because the model provider is down counts as failed. | User, 2026-12-05 |
-| D13 | Step start is p99 at most 5 s. It replaces the 1 s of runtime-parity's SLO table, which is updated to match. | The later of two user agreements: 2026-11-06 (1 s) and 2026-12-05 (5 s) |
-| D14 | A webhook delivery is counted once, after its end is saved, or after its last retry when the save fails. | Decided by Claude |
+| D13 | Step start is p99 at most 5 s, here and in runtime-parity, whose SLO table links to this one. | User, 2026-12-05 |
+| D14 | A webhook delivery is counted once: after its end is saved when the first attempt ends it, or when its last retry ends. | Decided by Claude: the feed hands over again a first attempt it could not save, and never a retry |
 | D15 | The existing seven alert rules stay as they are. | User, 2026-12-05, on the written design |
 | D16 | CI runs every SLO rule's query on made-up data that must fire and data that must not. | User, 2026-12-05, on the written design |
 
 ## Targets
 
-| SLO | Measure | Target |
-|---|---|---|
-| API availability | responses that are not 5xx | 99.9% |
-| API speed | response time, without event streams and work polling, which wait on purpose | p90 at most 100 ms, p99 at most 500 ms |
-| Agent turns | turns that end `end_turn`, `requires_action` or `budget_reached` | 99% |
-| Step start | a due step's wait for a worker | p99 at most 5 s |
-| Stream delivery | an event's commit to its send | p99 at most 1 s |
-| Fire lag | a scheduled fire's start after its due time | p99 at most 60 s |
-| Scheduled fires | fires that ran or were skipped, not dropped | 99% |
-| Webhooks | deliveries answered 2xx within 3 attempts | 99% |
+Each success target is good over all, over 4 rolling weeks. Each speed target is a percentile of the metric's histogram.
+All come from Prometheus on the local stack.
+
+| SLO | Measure | Metric | Target |
+|---|---|---|---|
+| API availability | responses that are not 5xx, over all responses | `http.server.request.duration`, by status | 99.9% |
+| API speed | response time, without event streams and work polling, which wait on purpose | `http.server.request.duration`, by route | p90 at most 100 ms, p99 at most 500 ms |
+| Agent turns | turns that end `end_turn`, `requires_action` or `budget_reached`, over all turns | `agentd.loop.turns`, by stop reason | 99% |
+| Step start | a due step's wait for a worker | `agentd.loop.step_wait` | p99 at most 5 s |
+| Stream delivery | an event's commit to its send | `agentd.stream.delivery_lag` | p99 at most 1 s |
+| Fire lag | a scheduled fire's start after its due time | `agentd.scheduler.fire.lag` | p99 at most 60 s |
+| Scheduled fires | fires that ran or were skipped, over those and the dropped ones | `agentd.scheduler.fires`, by outcome | 99% |
+| Webhooks | deliveries answered 2xx within 3 attempts, over all that ended | `agentd.webhook.deliveries`, by outcome | 99% |
 
 ## Known limits
 
 - With little traffic one failure spends much of a 99% budget. The rules page no one today, so nothing is done about it.
+- Stream delivery measures events read from the live stream. An event a stream fills in from the log records nothing.
+- No alert is sent to anyone: the rules show as firing in the local Grafana.
+- agentd does not export its version, so the dashboard does not show when a new one started.
 - Targets are first guesses. They are reviewed after 4 weeks of real traffic.

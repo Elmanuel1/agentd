@@ -11,7 +11,7 @@ service operation or agent step they belong to, and nothing compares its speed o
 ## Decision
 
 - Agent steps, service operations and outside calls get a span each. Nothing else gains one.
-- A failed operation marks its span as failed. No span holds error text.
+- A failed operation marks its span as failed. No span holds a log line or error text.
 - One metric times operations by area and outcome.
 - Eight SLOs show on the local stack's dashboard. Speed is in percentiles, success in error budgets.
 - Production alarms stay with the infrastructure.
@@ -21,7 +21,8 @@ service operation or agent step they belong to, and nothing compares its speed o
 - **A span on every function.** One step recorded 89 spans, and error text from each reached the logs. Rejected.
 - **Speed as a share of requests under a limit**, as the SRE Workbook has it. The user reads speed in percentiles.
 - **Instrumentation from outside the process (eBPF).** It sees only traffic agentd already records.
-- **Labels by function.** About 20,000 series. Traces hold that detail.
+- **Labels by function.** Up to about 32,000 series: 722 functions, 3 outcomes, 15 series to a histogram. Traces hold
+  that detail.
 
 ## Consequences
 
