@@ -143,7 +143,7 @@ async fn an_environment_key_reaches_its_environment_s_sessions_only() {
     let (mine, theirs) = (rig.session(&env, json!({})).await, rig.session(&other, json!({})).await);
     let (st, _) = rig.call("GET", &format!("/v1/sessions/{mine}"), Auth::Bearer(&key), None).await;
     assert_eq!(st, StatusCode::OK);
-    // W-17, with live's message (AG-1).
+    // W-17, with live's message.
     let not_found = json!({"message": format!("Session not found: {theirs}"), "type": "not_found_error"});
     for path in [
         format!("/v1/sessions/{theirs}"),
