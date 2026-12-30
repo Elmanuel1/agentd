@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use axum::http::{HeaderMap, StatusCode};
@@ -49,10 +50,14 @@ impl NativeWebhookEndpointsStore for One {
     }
 }
 
-struct Ends(UnboundedSender<&'static str>);
+/// Hears each end; the first one of `whe_unsaved` cannot be recorded.
+struct Ends(UnboundedSender<&'static str>, AtomicBool);
 
 impl NativeDeliveryMarks for Ends {
-    async fn delivered(&self, _: &str, _: &str, _: i64) -> Result<(), BackendError> {
+    async fn delivered(&self, id: &str, _: &str, _: i64) -> Result<(), BackendError> {
+        if id == "whe_unsaved" && !self.1.swap(true, Ordering::SeqCst) {
+            return Err(BackendError::new(std::io::Error::other("down")));
+        }
         self.0.send("delivered").map_err(BackendError::new)
     }
     async fn dropped(&self, _: &str, _: &str, _: i64) -> Result<(), BackendError> {
@@ -91,7 +96,7 @@ async fn each_delivery_that_ends_is_counted_once_by_its_outcome() {
         SdkMeterProvider::builder().with_reader(PeriodicReader::builder(out.clone()).build()).build();
     opentelemetry::global::set_meter_provider(meters.clone());
     let answers = post(|h: HeaderMap| async move {
-        if h["webhook-id"] == "whe_ok" { StatusCode::OK } else { StatusCode::UNAUTHORIZED }
+        if h["webhook-id"] == "whe_refused" { StatusCode::UNAUTHORIZED } else { StatusCode::OK }
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -101,7 +106,12 @@ async fn each_delivery_that_ends_is_counted_once_by_its_outcome() {
     let (ends, mut ended) = unbounded_channel();
     let cache = EndpointCache::new(Arc::new(One(format!("http://{addr}/hook"))), Duration::from_secs(300));
     let guard = Guard::allowing(vec![addr]);
-    let sender = WebhookSender::new(cache, Arc::new(Ends(ends)), guard, Duration::from_millis(10));
+    let sender = WebhookSender::new(
+        cache,
+        Arc::new(Ends(ends, AtomicBool::new(false))),
+        guard,
+        Duration::from_millis(10),
+    );
     let counts = || (counted(&meters, &out, "delivered"), counted(&meters, &out, "dropped"));
     assert_eq!(counts(), (Some(0), Some(0)), "both start at 0");
 
@@ -109,11 +119,17 @@ async fn each_delivery_that_ends_is_counted_once_by_its_outcome() {
     assert_eq!(ended.recv().await, Some("delivered"));
     assert_eq!(counts(), (Some(1), Some(0)));
 
+    sender.handle(&change("whe_unsaved", "a")).await.unwrap_err();
+    assert_eq!(counts(), (Some(1), Some(0)), "the feed hands it over again, so it has not ended");
+    sender.handle(&change("whe_unsaved", "a")).await.unwrap();
+    assert_eq!(ended.recv().await, Some("delivered"));
+    assert_eq!(counts(), (Some(2), Some(0)));
+
     sender.handle(&change("whe_refused", "a")).await.unwrap();
     assert_eq!(ended.recv().await, Some("dropped"));
-    assert_eq!(counts(), (Some(1), Some(1)), "three refused attempts are one dropped delivery");
+    assert_eq!(counts(), (Some(2), Some(1)), "three refused attempts are one dropped delivery");
 
     sender.handle(&change("whe_gone", "gone")).await.unwrap();
     assert_eq!(ended.recv().await, Some("dropped"));
-    assert_eq!(counts(), (Some(1), Some(2)));
+    assert_eq!(counts(), (Some(2), Some(2)));
 }

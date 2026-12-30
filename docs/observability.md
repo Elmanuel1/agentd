@@ -24,18 +24,21 @@ set (`docs/configuration.md`). Logs always go to stdout too.
 | Postgres connections | the pool's setup hook | | a failed `CONNECT` in `db.client.operation.duration`; `db.client.connection.count` (idle, used), `.max`, `.pending_requests` | `error` |
 | Blobs, secrets | `telemetry::ports::Observed` around each port | `blobs.put`, `secrets.get` | `agentd.port.operation.duration` (s) by port, operation and outcome | `warn` |
 | Scheduled fires | `Observed` around each module's fire handler | `fires.deployment` (the one fire kind today) | the same, port `fires` | `warn` |
+| Operations | `telemetry::operation`, when an operation's span closes | `<area>.<module>::<fn>` | `agentd.operation.duration` (s) by area and outcome | |
+| Webhooks | `webhooks::sender`, when a delivery ends | | `agentd.webhook.deliveries` by `outcome` (`delivered`, `dropped`) | `warn` on an attempt that cannot be sent |
 | The scheduler | `telemetry::scheduler`, in the tick and the fire workers; the due count every 30 s on every replica | | `agentd.scheduler.fires` by `outcome` (`enqueued`, `ran`, `retried`, `skipped`, `dropped`); `agentd.scheduler.fire.lag` (s), a run's start minus its due time (buckets 0.5 s to 30 minutes); `agentd.scheduler.fires.due`, the due fires not done, the same table on every replica, so take the maximum | `warn` on a retry or a skip, `error` on a drop |
 
 Every boundary operation is covered: 49 route registrations plus the unknown-path fallback, every statement
 through the pool, every operation of the blob and secret ports (put, get, delete, list), and every fire kind. Inside a request, time
 between boundaries is the request span's own time. Not covered: the schedule outbox's relay, the S3 SDK's
 internal retries and the list-price read from `AGENTD_MODEL_PRICES_URL` (`engine::model::price_feed`, at start and
-once a day, `warn` when a read fails); all three log, but emit no metric.
+once a day, `warn` when a read fails); all three log, but emit no boundary metric.
 
 A 5xx response body says only `Internal server error` (or `Overloaded` for a 529), as the live API does. The
 real cause stays on the server, in the `request failed` log line and the span.
 
-Histograms use the OpenTelemetry HTTP buckets in seconds (5 ms to 10 s).
+The boundary histograms use the OpenTelemetry HTTP buckets in seconds (5 ms to 10 s). The others have edges at
+their SLO's threshold.
 
 ## Local stack
 
@@ -82,17 +85,17 @@ model output, secret or token.
 
 - A loop step is a root span, `engine.step`, with `session.id`, `thread.id` and `step.attempt`. Search Tempo by
   `session.id` to see every step of a session.
-- A task that belongs to its caller starts through `shared::task::spawn`, which keeps the caller's span. A task
-  that outlives its caller (a loop, a subscription, a stream's tail) starts through `shared::task::detach`, under no
-  span, and a function that loops for the life of the process carries no span of its own: each operation it runs is
-  a trace of its own.
-- Outbound HTTP (model providers, MCP servers, webhooks, OAuth refresh, the price feed) carries `traceparent`
-  from `shared::trace::headers`.
+- A task that outlives its caller (a loop, a subscription, a stream's tail, a webhook's retries) starts through
+  `shared::task::detach`, under no span: each operation it runs is a trace of its own.
+- Outbound HTTP (Anthropic and OpenAI-compatible providers, MCP servers, webhooks, OAuth refresh, the price and
+  model lists) carries `traceparent` from `shared::trace::headers`. Calls through the AWS SDK do not.
+- A line that can hold a model's reply has a target ending in `::reply`. It goes to the logs, with its trace id,
+  and never onto a span.
 - `agentd.operation.duration` (seconds) records each operation span when it closes, labelled `agentd.area` and
   `outcome`: `ok`, `rejected` when the function refused the caller (a 4xx, a resource that is missing or exists),
   or `error` when agentd or a dependency failed. Function names and ids stay in the traces.
-- A wait is not an operation: the Valkey stream read that blocks for new entries carries no span, so the area's
-  percentiles measure work.
+- A function that only waits, sleeps or loops carries no span, so an area's percentiles measure work. A model call
+  is the exception: `engine.model::retry::call` spans its tries and the waits between them.
 
 ## SLOs
 
@@ -101,7 +104,7 @@ weeks.
 
 | SLO | Measure | Target |
 |---|---|---|
-| API latency | `http.server.request.duration`, event streams excluded | p90 at most 100 ms, p99 at most 500 ms |
+| API latency | `http.server.request.duration`, event streams and `work/poll`, which waits for work, excluded | p90 at most 100 ms, p99 at most 500 ms |
 | Step start | `agentd.loop.step_wait`: time a due step waits before a worker claims it | p99 at most 5 s |
 | Stream delivery | `agentd.stream.delivery_lag`: time from an event's commit to its send | p99 at most 1 s |
 | Scheduled fire lag | `agentd.scheduler.fire.lag`: a fire's start minus its due time | p99 at most 60 s |

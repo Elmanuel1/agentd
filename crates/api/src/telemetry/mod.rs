@@ -155,7 +155,7 @@ pub fn init(config: &TelemetryConfig) -> Result<Telemetry, String> {
         let spans = tracing_opentelemetry::layer()
             .with_tracer(tracer.tracer("agentd"))
             .with_filter(LevelFilter::INFO)
-            .with_filter(filter_fn(|m| !exporter_internal(m)));
+            .with_filter(filter_fn(on_spans));
         let records = OpenTelemetryTracingBridge::new(&logger)
             .with_filter(log_filter())
             .with_filter(filter_fn(|m| !exporter_internal(m) && !aws_wire_detail(m)));
@@ -169,6 +169,12 @@ pub fn init(config: &TelemetryConfig) -> Result<Telemetry, String> {
     };
     tracing_subscriber::registry().with(fmt).with(otel).try_init().map_err(|e| e.to_string())?;
     Ok(telemetry)
+}
+
+/// What a trace holds: not the exporters' own logs, nor a line that can hold a model's reply, which stays in
+/// the logs.
+pub(crate) fn on_spans(m: &tracing::Metadata<'_>) -> bool {
+    !exporter_internal(m) && !m.target().ends_with("::reply")
 }
 
 /// The exporters' own transport logs, which must not feed back into the log

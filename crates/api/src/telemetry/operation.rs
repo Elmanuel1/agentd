@@ -73,9 +73,10 @@ impl Visit for ErrorText {
     }
 }
 
-/// An `#[instrument(err)]` failure is an event with an `error` field.
+/// Spans, and the event of an `#[instrument(err)]` function that returned an error: its one field is `error`.
+/// A log line about an error that was handled has a message too.
 pub(crate) fn wanted(m: &tracing::Metadata<'_>) -> bool {
-    m.is_span() || m.fields().field("error").is_some()
+    m.is_span() || (m.fields().len() == 1 && m.fields().field("error").is_some())
 }
 
 impl<S> Layer<S> for OperationLayer
@@ -92,9 +93,6 @@ where
     }
 
     fn on_event(&self, event: &Event<'_>, ctx: Context<'_, S>) {
-        if event.metadata().fields().field("error").is_none() {
-            return;
-        }
         let mut text = ErrorText::default();
         event.record(&mut text);
         if let Some(span) = ctx.event_span(event)

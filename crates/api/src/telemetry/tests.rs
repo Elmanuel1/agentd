@@ -24,6 +24,7 @@ use failing::Failing;
 
 mod failing;
 mod operation;
+mod replies;
 
 struct Harness {
     metrics: Arc<Metrics>,

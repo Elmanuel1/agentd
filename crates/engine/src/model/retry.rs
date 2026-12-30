@@ -72,7 +72,6 @@ impl Retry {
 
     /// Try until an answer, a fatal error, or the last try; `failed` hears
     /// of each try that failed.
-    #[tracing::instrument(skip_all, name = "engine.model::retry::attempts", err(Debug, level = "debug"))]
     async fn attempts<T, F, Fut>(&self, try_once: F, failed: impl Fn(&ModelError)) -> Result<T, ModelError>
     where
         F: Fn() -> Fut,
@@ -102,7 +101,8 @@ impl Retry {
     }
 }
 
-/// One line for a failed attempt at `what`, whole, unless the provider's client left one.
+/// One line for a failed attempt at `what`, whole, unless the provider's client left one. It can hold the
+/// model's reply, so its target ends in `::reply`, which telemetry keeps off spans.
 pub(crate) fn log_failed(what: &str, model: &str, e: &ModelError) {
     if e.logged {
         return;
@@ -115,7 +115,7 @@ pub(crate) fn log_failed(what: &str, model: &str, e: &ModelError) {
     }
     macro_rules! line {
         ($level:ident) => {
-            tracing::$level!(model, api, code, class, wait_ms, error = e.for_log(), "loop: {what} failed")
+            tracing::$level!(target: "engine::model::reply", model, api, code, class, wait_ms, error = e.for_log(), "loop: {what} failed")
         };
     }
     match (OPERATOR.contains(&code), e.class) {

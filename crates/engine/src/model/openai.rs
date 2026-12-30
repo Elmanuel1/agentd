@@ -119,7 +119,7 @@ fn push_message(out: &mut Vec<Value>, m: &Message) {
 pub fn parse(v: &Value) -> Result<ModelResponse, ModelError> {
     let choice = &crate::json::at(v, "/choices/0");
     if choice.is_null() {
-        return Err(ModelError::retryable("parse_error", format!("no choices in {v}")));
+        return Err(ModelError::retryable("parse_error", "no choices in the reply").about(&v.to_string()));
     }
     let msg = &crate::json::at(choice, "/message");
     let mut content = Vec::new();

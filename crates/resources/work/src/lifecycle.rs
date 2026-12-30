@@ -36,7 +36,6 @@ fn after(at: Timestamp, seconds: i64) -> Timestamp {
 impl WorkService {
     /// `GET …/work/poll`: hand out the oldest queued item of the caller's
     /// queue with its secret, waiting `block` for one when there is none.
-    #[tracing::instrument(skip_all, name = "work.lifecycle::poll", err(Debug, level = "debug"))]
     pub async fn poll(
         &self,
         caller: &WorkCaller,

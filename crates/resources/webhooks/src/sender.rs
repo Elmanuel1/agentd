@@ -25,6 +25,7 @@ use shared::{BackendError, Timestamp};
 
 use super::endpoints::{Endpoint, EndpointCache};
 use super::sign::signatures;
+use retry::End;
 
 /// The attempts a delivery gets.
 const ATTEMPTS: i64 = 3;
@@ -180,18 +181,12 @@ impl NativeChangeHandler for WebhookSender {
         let field = |k: &str| row.get(k).and_then(Value::as_str).unwrap_or_default();
         let (id, key, body) = (field("webhook_id"), field("endpoint_key"), field("body"));
         let Some(endpoint) = self.current(id, key, body).await? else {
-            return self.dropped(id, key, 0).await;
+            return self.ended(id, key, End::Dropped(0)).await;
         };
         if self.attempt(id, &endpoint, body).await {
-            return self.delivered(id, key, 1).await;
+            return self.ended(id, key, End::Delivered(1)).await;
         }
-        let (me, id, key, body) = (self.clone(), id.to_owned(), key.to_owned(), body.to_owned());
-        shared::task::spawn(async move {
-            let Ok(_held) = me.retrying.clone().acquire_owned().await else { return };
-            if let Err(e) = me.retry(&id, &key, &body).await {
-                tracing::warn!(webhook_id = %id, error = %e, "webhooks: a delivery's end could not be recorded");
-            }
-        });
+        self.clone().retry_later(id.to_owned(), key.to_owned(), body.to_owned());
         Ok(())
     }
 }
@@ -221,46 +216,8 @@ impl WebhookSender {
         }
         Ok(Some(endpoint))
     }
-
-    /// The attempts after the first, `spacing` apart, each to the endpoint as
-    /// it is then, then the delivery's end. The feed has already moved past
-    /// the row, so an endpoint that cannot be read counts as a failed attempt
-    /// rather than ending the retries with no mark.
-    #[tracing::instrument(skip_all, name = "webhooks.sender::retry", err(Debug, level = "debug"))]
-    async fn retry(&self, id: &str, key: &str, body: &str) -> Result<(), BackendError> {
-        for attempt in 2..=ATTEMPTS {
-            tokio::time::sleep(self.spacing).await;
-            let endpoint = match self.current(id, key, body).await {
-                Ok(Some(endpoint)) => endpoint,
-                Ok(None) => return self.dropped(id, key, attempt - 1).await,
-                Err(e) => {
-                    tracing::warn!(webhook_id = %id, endpoint = %key, attempt, error = %e,
-                        "webhooks: the endpoint could not be read; the attempt counts as failed");
-                    continue;
-                }
-            };
-            if self.attempt(id, &endpoint, body).await {
-                return self.delivered(id, key, attempt).await;
-            }
-        }
-        tracing::info!(webhook_id = %id, endpoint = %key, "webhooks: a delivery was dropped after its attempts");
-        self.dropped(id, key, ATTEMPTS).await
-    }
-
-    /// Counts the delivery and records its end.
-    #[tracing::instrument(skip_all, name = "webhooks.sender::delivered", err(Debug, level = "debug"))]
-    async fn delivered(&self, id: &str, key: &str, attempt: i64) -> Result<(), BackendError> {
-        crate::metrics::finished("delivered");
-        self.marks.delivered(id, key, attempt).await
-    }
-
-    /// Counts the delivery as dropped and records its end.
-    #[tracing::instrument(skip_all, name = "webhooks.sender::dropped", err(Debug, level = "debug"))]
-    async fn dropped(&self, id: &str, key: &str, attempt: i64) -> Result<(), BackendError> {
-        crate::metrics::finished("dropped");
-        self.marks.dropped(id, key, attempt).await
-    }
 }
 
+mod retry;
 #[cfg(test)]
 mod tests;

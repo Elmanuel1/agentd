@@ -43,7 +43,6 @@ impl Cluster {
         conn.ok_or_else(|| RedisError::from((ErrorKind::Io, "the cluster connection was not made")))
     }
 
-    #[tracing::instrument(skip_all, name = "signals.valkey.valkey::cluster::connect")]
     async fn connect(self: Arc<Self>) {
         loop {
             match self.client.get_async_connection().await {

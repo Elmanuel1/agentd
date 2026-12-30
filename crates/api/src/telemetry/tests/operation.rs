@@ -10,6 +10,23 @@ fn create(error: Option<ApiError>) -> Result<(), ApiError> {
     error.map_or(Ok(()), Err)
 }
 
+/// Meets an error, logs it, and succeeds.
+#[tracing::instrument(skip_all, name = "engine.model::retry::call", err(Debug, level = "debug"))]
+fn recovers() -> Result<(), ApiError> {
+    tracing::warn!(error = "overloaded", "a try failed");
+    Ok(())
+}
+
+#[test]
+fn an_operation_that_recovers_from_an_error_is_ok() {
+    let h = harness();
+    let layer = OperationLayer::new(&h.meters.meter("test")).with_filter(filter_fn(wanted));
+    tracing::subscriber::with_default(tracing_subscriber::registry().with(layer), || recovers().unwrap());
+    let samples = h.histogram("agentd.operation.duration");
+    assert_eq!(samples.len(), 1);
+    assert_eq!(attr(&samples[0].0, "outcome"), Some(&Value::from("ok")));
+}
+
 #[test]
 fn an_operation_is_one_sample_by_area_and_outcome() {
     let h = harness();

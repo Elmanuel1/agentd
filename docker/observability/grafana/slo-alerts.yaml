@@ -22,7 +22,7 @@
               },
               "datasourceUid": "prometheus",
               "model": {
-                "expr": "count((histogram_quantile(0.9, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\"}[1h]))) > 0.1 and histogram_quantile(0.9, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\"}[5m]))) > 0.1)) or vector(0)",
+                "expr": "count((histogram_quantile(0.9, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/(stream|work/poll)\"}[1h]))) > 0.1 and histogram_quantile(0.9, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/(stream|work/poll)\"}[5m]))) > 0.1)) or vector(0)",
                 "instant": true,
                 "refId": "A"
               }
@@ -72,7 +72,7 @@
               },
               "datasourceUid": "prometheus",
               "model": {
-                "expr": "count((histogram_quantile(0.9, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\"}[6h]))) > 0.1 and histogram_quantile(0.9, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\"}[30m]))) > 0.1)) or vector(0)",
+                "expr": "count((histogram_quantile(0.9, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/(stream|work/poll)\"}[6h]))) > 0.1 and histogram_quantile(0.9, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/(stream|work/poll)\"}[30m]))) > 0.1)) or vector(0)",
                 "instant": true,
                 "refId": "A"
               }
@@ -122,7 +122,7 @@
               },
               "datasourceUid": "prometheus",
               "model": {
-                "expr": "count((histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\"}[1h]))) > 0.5 and histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\"}[5m]))) > 0.5)) or vector(0)",
+                "expr": "count((histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/(stream|work/poll)\"}[1h]))) > 0.5 and histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/(stream|work/poll)\"}[5m]))) > 0.5)) or vector(0)",
                 "instant": true,
                 "refId": "A"
               }
@@ -172,7 +172,7 @@
               },
               "datasourceUid": "prometheus",
               "model": {
-                "expr": "count((histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\"}[6h]))) > 0.5 and histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/stream\"}[30m]))) > 0.5)) or vector(0)",
+                "expr": "count((histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/(stream|work/poll)\"}[6h]))) > 0.5 and histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=\"agentd\",http_route!~\".*/(stream|work/poll)\"}[30m]))) > 0.5)) or vector(0)",
                 "instant": true,
                 "refId": "A"
               }

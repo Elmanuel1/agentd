@@ -24,7 +24,7 @@ impl ErrorClass {
 }
 
 /// An error from the model backend.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelError {
     /// Whether another attempt can succeed.
     pub class: ErrorClass,
@@ -40,19 +40,6 @@ pub struct ModelError {
     pub reply: Option<String>,
     /// The provider's client has logged it, with more than the retry layer knows.
     pub logged: bool,
-}
-
-// A span records an error's `Debug`, and spans carry no model output: the reply is left out.
-impl std::fmt::Debug for ModelError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ModelError")
-            .field("class", &self.class)
-            .field("kind", &self.kind)
-            .field("message", &self.message)
-            .field("after", &self.after)
-            .field("logged", &self.logged)
-            .finish_non_exhaustive()
-    }
 }
 
 impl std::fmt::Display for ModelError {
@@ -141,16 +128,4 @@ pub fn causes(error: &(dyn std::error::Error + 'static)) -> String {
 pub fn retry_after(value: &str) -> Option<Duration> {
     let secs = value.trim().parse::<f64>().ok()?;
     Duration::try_from_secs_f64(secs).ok()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn debug_leaves_the_reply_out_and_the_log_keeps_it() {
-        let error = ModelError::retryable("parse_error", "not JSON").about("the model said this");
-        assert!(!format!("{error:?}").contains("the model said this"));
-        assert!(error.for_log().contains("the model said this"));
-    }
 }

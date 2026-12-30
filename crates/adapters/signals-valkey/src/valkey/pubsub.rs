@@ -108,7 +108,6 @@ fn last(channels: &mut Channels, channel: &str) -> bool {
     gone
 }
 
-#[tracing::instrument(skip_all, name = "signals.valkey.valkey::pubsub::standalone")]
 async fn standalone(client: Client, mut commands: Commands, hear: Hear) {
     let mut channels = Channels::new();
     loop {

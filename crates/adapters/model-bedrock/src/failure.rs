@@ -76,12 +76,14 @@ impl<'a> Attempt<'a> {
         ModelError { logged: true, ..error }
     }
 
+    /// The line can hold the model's reply, so its target ends in `::reply`, which telemetry keeps off spans.
     fn log(&self, e: &ModelError, detail: &str, answered: &Answered) {
         let wait_ms = e.after.map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
         let request_id = answered.request_id.as_deref();
         macro_rules! line {
             ($level:ident) => {
                 tracing::$level!(
+                    target: "model_bedrock::reply",
                     model = self.model,
                     api = self.api,
                     code = e.kind.as_str(),
