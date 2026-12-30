@@ -81,7 +81,9 @@ vault), or a call to a model provider, an MCP server, a webhook endpoint, an OAu
 `async fn` carries `#[tracing::instrument(skip_all, name = "<area>.<module>::<fn>")]`. Routes, helpers, store methods
 and adapters carry none: the request, statement, port and model call spans already time them. The dreams service and
 the update of one memory have no span of their own. An area is the crate the function lives in (`sessions`,
-`engine`). Spans record no request body, prompt, model output, secret or token.
+`engine`). Spans record no request body, prompt, model output, secret or token. An operation that
+fails logs its error at `debug`; an API error there gives its status and type, never its message, which can quote the
+request.
 
 - A loop step is a root span, `engine.step`, with `session.id`, `thread.id` and `step.attempt`. Search Tempo by
   `session.id` to see every step of a session.

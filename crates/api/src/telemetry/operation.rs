@@ -131,11 +131,8 @@ mod tests {
 
     #[test]
     fn caller_refusals_are_rejected_not_errors() {
-        assert_eq!(
-            classify("ApiError { status: 404, error_type: NotFoundError, message: \"x\" }"),
-            "rejected"
-        );
-        assert_eq!(classify("ApiError { status: 409, error_type: InvalidRequestError }"), "rejected");
+        assert_eq!(classify("ApiError { status: 404, error_type: NotFound, .. }"), "rejected");
+        assert_eq!(classify("ApiError { status: 409, error_type: InvalidRequest, .. }"), "rejected");
         assert_eq!(classify("NotFound"), "rejected");
         assert_eq!(classify("NotFound(\"org_x\")"), "rejected");
         assert_eq!(classify("ApiError { status: 500, error_type: ApiError }"), "error");
