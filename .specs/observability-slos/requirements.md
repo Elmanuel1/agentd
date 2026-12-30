@@ -38,8 +38,10 @@ EARS requirements for operation spans, their metric, and the SLO dashboard and a
 | OB-21 | When a task outlives its caller, agentd shall start it under no span. |
 | OB-22 | agentd shall record no operation span for a function that only waits, sleeps or loops. |
 | OB-23 | When agentd starts, it shall record 0 for each turn, fire and webhook outcome a success target reads, so that the first failure shows. |
-| OB-24 | If a SQL statement fails, then agentd shall mark its span as failed. |
+| OB-24 | If a SQL statement fails for any reason but a unique violation, which refuses the caller, then agentd shall mark its span as failed. |
 | OB-25 | If an operation's deadline passes before it ends, then agentd shall record its outcome as `error`. |
+| OB-26 | If an operation stops because its caller left or interrupted it, then agentd shall record its outcome as `ok`. |
+| OB-27 | If a model call is interrupted, then agentd shall leave its span's status unset. |
 
 ## What is left to build
 
@@ -49,8 +51,9 @@ EARS requirements for operation spans, their metric, and the SLO dashboard and a
 | Mark a failed operation's span as failed | OB-4, OB-5 |
 | Decide the outcome from the error's kind and status, matched exactly | OB-4, OB-5, OB-10 |
 | The agent step, the webhook send, the MCP probe and the OAuth token request report their own outcome | OB-4, OB-20 |
-| Put the webhook and model call deadlines inside their operations, so that a timeout is not recorded as `ok` | OB-25 |
-| Keep log lines off spans: request, statement, storage and step failures are on them. A failed SQL statement then marks its span itself; today its log line does | OB-6, OB-24 |
+| Put the webhook, model call and scheduled fire deadlines inside their operations, so that a timeout is not recorded as `ok` | OB-25 |
+| Stop marking an interrupted model call's span as failed (`cancelled`) | OB-27 |
+| Keep log lines off spans: request, statement, storage and step failures are on them. A failed SQL statement then marks its span itself; today its `error` log line does | OB-6, OB-24 |
 | Log a refused operation by its error's kind, for every error type (`ApiError` already does) | OB-7 |
 | Send `traceparent` alone | OB-19 |
 | The rule tests in CI: `promtool test rules` runs each query taken from the Grafana rule file | OB-17, OB-18 |
