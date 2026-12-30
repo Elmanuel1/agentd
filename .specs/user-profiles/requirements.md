@@ -16,12 +16,12 @@
 - **User profile:** an application's record of one of its end users, with an ID `uprof_…`.
 - **Provider:** the service a model call goes to, such as OpenRouter or the Messages API.
 
-**Build order:** this spec, then one feature PR (#146, reworked): V39 and the five endpoints (UP-1 to UP-12, UP-23 to
-UP-25), the session header (UP-13 to UP-17), the name sent to the provider (UP-18 to UP-20). The same PR makes the
-scripted test model, `conformance/mock_model.py`, pick its replies by the system prompt. It picks them by the
-end-user name today, which UP-18 and UP-19 change (E6). The agents of `conformance/python/test_runtime.py` that have
-a script of their own get a system prompt that names it. A test suite outside this repo that names its scripts by
-agent, such as `agentd-worker`'s, changes to the system prompt before it takes the new agentd.
+**Build order:** this spec, then one feature PR (#146, reworked): V39 and the five endpoints (UP-1 to UP-12 and UP-23
+to UP-27), the session header (UP-13 to UP-17), the name sent to the provider (UP-18 to UP-20). The same PR makes the
+scripted test model, `conformance/mock_model.py`, pick its replies by the system prompt. It picks them by the end-user
+name today, which UP-18 and UP-19 change (E6). The agents of `conformance/python/test_runtime.py` that have a script of
+their own get a system prompt that names it. A test suite outside this repo that names its scripts by agent, such as
+`agentd-worker`'s, changes to the system prompt before it takes the new agentd.
 
 Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](dependencies.md). The decision record:
 [ADR 0001](adr/0001-user-profiles-name-the-end-user.md).
@@ -30,35 +30,37 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 
 | ID | Requirement |
 |---|---|
-| UP-1 | When `POST /v1/user_profiles` is called, agentd shall create a new profile and return it, with every field optional and `access_type` `application` when none is sent. `null` for `name` is the same as not sending it. |
-| UP-2 | agentd shall return a profile with exactly these fields: `type` (`user_profile`), `id`, `access_type`, `created_at`, `updated_at`, `enforcement_actions` (`[]`), `enforcement_status` (`unrestricted`), `external_user_details`, `metadata`, `name`, and `programs` (`cyber` and `efs`, both `null`). A detail or name never set is `null`. |
-| UP-3 | If a create or update sends a value outside these limits, then agentd shall return `400` `invalid_request_error` naming the field and store nothing: `access_type` is `application` or `passthrough`, and not `null` on a create; `name`, `email_hash`, `name_hash` and `reference_id` have 1 to 255 characters; `country` is two upper-case ASCII letters; `account_status` is `active`, `suspended` or `blocked`; `entity_type` is `individual`, `business`, `non_profit` or `government`; `onboarded_at` is an RFC 3339 time at most 1 minute in the future; `metadata` has at most 16 keys once an update is merged in, each of up to 64 characters, with values up to 512, and a create sends no empty value. No text holds a null character, which Postgres cannot store. |
-| UP-4 | If a create or update sends `null` inside `external_user_details`, or a field agentd does not know or sets itself (`enforcement_status`, `enforcement_actions`, `programs`), then agentd shall return `400` `invalid_request_error` and store nothing. |
+| UP-1 | When `POST /v1/user_profiles` is called, agentd shall create a new profile and return it, with every field optional and `access_type` `application` when none is sent. `null` for `access_type`, `name`, `metadata`, `external_user_details` or a field inside `external_user_details` is the same as not sending it. |
+| UP-2 | agentd shall return a profile with exactly these fields: `type` (`user_profile`), `id`, `access_type`, `created_at`, `updated_at`, `enforcement_actions` (`[]`), `enforcement_status` (`unrestricted`), `external_user_details`, `metadata`, `name`, and `programs` (`cyber` and `efs`, both `null`). A detail or name never set is `null`. Times are in UTC with six fraction digits. |
+| UP-3 | If a create or update sends a value outside these limits, then agentd shall return `400` `invalid_request_error` naming the field and store nothing: `access_type` is `application` or `passthrough`; `name`, `email_hash`, `name_hash` and `reference_id` have 1 to 255 characters; `country` is two upper-case ASCII letters; `account_status` is `active`, `suspended` or `blocked`; `entity_type` is `individual`, `business`, `non_profit` or `government`; `onboarded_at` is an RFC 3339 time at most 1 minute in the future, and not before the year 0 in UTC; `metadata` has at most 16 keys in the request, keys to remove included, and at most 16 once an update is merged in, each of up to 64 characters, with values up to 512, and a create sends no empty value. No text holds a null character, which Postgres cannot store. |
+| UP-4 | If a create or update sends `null` for a `metadata` value, or a field agentd does not know or sets itself (`enforcement_status`, `enforcement_actions`, `programs`), then agentd shall return `400` `invalid_request_error` and store nothing. If an update sends `null` for `external_user_details` or for a field inside it, then agentd shall return `400` `invalid_request_error` naming the field and store nothing. |
 | UP-5 | When `GET /v1/user_profiles/{id}` names a profile of the caller's organization, agentd shall return it, from any workspace of that organization. |
-| UP-6 | When `POST /v1/user_profiles/{id}` is called, agentd shall replace only the fields sent, merge `metadata` by key, delete a key sent as an empty string, and set `updated_at`; `null` for `name` or `access_type` changes nothing. |
+| UP-6 | When `POST /v1/user_profiles/{id}` is called, agentd shall replace only the fields sent, merge `metadata` by key, delete a key sent as an empty string, and set `updated_at` to the time of the update, or keep the stored time when that is later; `null` for `name`, `access_type` or `metadata` changes nothing. |
 | UP-7 | When two updates of one profile overlap, agentd shall keep every field that either changed, and for a field both changed, the value of the update applied last. |
 | UP-8 | When `DELETE /v1/user_profiles/{id}` names a profile of the caller's organization, agentd shall delete it and return `200` with `id`, `user_profile_id` and `type` `user_profile_deleted`. |
-| UP-9 | If a retrieve, update or delete names a profile that does not exist, was deleted, or belongs to another organization, then agentd shall return `404` `not_found_error`. |
-| UP-24 | When a request to a profile endpoint carries a `user-profiles-*` beta header, agentd shall answer in the same shape as without it. |
+| UP-9 | If a retrieve, update or delete names a profile that does not exist, was deleted, or belongs to another organization, then agentd shall return `404` `not_found_error`. An update of such a profile whose body UP-3 or UP-4 refuses is a `400` first. |
+| UP-24 | When a request to a profile endpoint carries the beta header `user-profiles-2026-03-24`, `user-profiles-2026-08-18` or `user-profiles-2026-09-04`, agentd shall answer in the same shape as without it. An unknown beta name is a `400`, as on every endpoint. |
+| UP-26 | If the ID in the path of a retrieve, update or delete is not `uprof_` followed by 20 to 32 ASCII letters or digits, then agentd shall return `400` `invalid_request_error`. |
+| UP-27 | If a session's work token calls a profile endpoint, then agentd shall return `401` `authentication_error`; if an environment key does, `403` `permission_error` when it is sent as a Bearer token, and `401` `authentication_error` when it is sent in `x-api-key`. None of these returns or changes a profile. |
 
 ## The list
 
 | ID | Requirement |
 |---|---|
-| UP-10 | When `GET /v1/user_profiles` is called, agentd shall return the organization's profiles in `data`, `limit` of them (1 to 100, 20 by default), and in `next_page` the cursor of the next page, or `null` on the last. |
+| UP-10 | When `GET /v1/user_profiles` is called, agentd shall return the organization's profiles in `data`, `limit` of them (1 to 100, 20 by default), and in `next_page` the cursor of the next page, or `null` on the last. A page starts at a position in the sorted list, so a profile created or deleted between two pages can repeat one or skip one. A cursor sent with another `order` or `order_by` is read as a position in that order. |
 | UP-11 | agentd shall sort the list by `order_by` (`created_at` by default, or `name`) in the direction of `order` (`desc` by default, or `asc`), ignore the case of ASCII letters in a name, put profiles with no name last in either direction, and break ties by ID. |
-| UP-12 | Where `enforcement_status[]` is sent, agentd shall return every profile when `unrestricted` is among its values and none when only `pending`, `restricted` or `banned` are. |
-| UP-23 | If a list sends a `limit` outside 1 to 100, another value of `order`, `order_by` or `enforcement_status[]`, an invalid `page`, or an unknown parameter, then agentd shall return `400` `invalid_request_error`. |
+| UP-12 | Where `enforcement_status[]` (or `enforcement_status`) is sent, agentd shall return every profile when `unrestricted` is among its values and none when only `pending`, `restricted` or `banned` are. |
+| UP-23 | If a list sends a `limit` outside 1 to 100, another value of `order`, `order_by` or `enforcement_status[]`, a `page` that is no cursor, or an unknown parameter other than `beta`, then agentd shall return `400` `invalid_request_error`. |
 
 ## Starting a session for a person
 
 | ID | Requirement |
 |---|---|
 | UP-13 | When `POST /v1/sessions` carries `anthropic-user-profile-id` naming a profile of the caller's organization, agentd shall keep that ID on the session and return it as `user_profile_id` wherever it returns the session. |
-| UP-14 | If the header is empty, malformed, sent more than once, or names a profile that does not exist, was deleted, or belongs to another organization, then agentd shall return `400` `invalid_request_error` and create no session. |
-| UP-15 | When a session is created without the header, or by a deployment, agentd shall leave `user_profile_id` out of the session. |
+| UP-14 | If the header is empty, malformed, sent more than once, or names a profile that does not exist, was deleted, or belongs to another organization, then agentd shall return `400` `invalid_request_error` and create no session. The profile is checked once, while the create is handled; a later delete leaves the session as UP-17 says. |
+| UP-15 | When a session is created without the header, or by a deployment, scheduled or run by hand, agentd shall leave `user_profile_id` out of the session, whatever header the run request carries. |
 | UP-16 | If a session create or update sends `user_profile_id` in its body, then agentd shall refuse it as it refuses any unknown field. |
-| UP-17 | While a session exists, agentd shall keep its `user_profile_id`, also after the profile is deleted. |
+| UP-17 | While a session exists, agentd shall keep its `user_profile_id`, also after the profile is deleted, and whatever header a session update carries. |
 
 ## Naming the person to the provider
 
