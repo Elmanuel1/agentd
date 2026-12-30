@@ -13,7 +13,6 @@ use crate::turn::history::{Kept, continues_across_compaction};
 impl Loop {
     /// Each thread from its latest checkpoint for the session's own step;
     /// for a thread's step, the thread's events and what it needs of the rest.
-    #[tracing::instrument(skip_all, name = "engine.worker::read::read", err(Debug, level = "debug"))]
     pub(super) async fn read(&self, claim: &Claim) -> Result<EngineEvents, BackendError> {
         let (ws, id) = (&claim.workspace, &claim.session);
         let Some(t) = &claim.thread else {

@@ -30,7 +30,6 @@ impl WebhookSender {
         Ok(())
     }
 
-    #[tracing::instrument(skip_all, name = "webhooks.sender::retry::record", err(Debug, level = "debug"))]
     async fn record(&self, id: &str, key: &str, end: End) -> Result<(), BackendError> {
         match end {
             End::Delivered(attempt) => self.marks.delivered(id, key, attempt).await,

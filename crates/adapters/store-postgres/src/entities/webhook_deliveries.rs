@@ -16,11 +16,6 @@ use crate::PgBackend;
 
 /// One row per event and enabled endpoint of its organization, read in the same statement, so an endpoint made
 /// or disabled before the commit is counted as it is then.
-#[tracing::instrument(
-    skip_all,
-    name = "store.postgres.entities::webhook_deliveries::insert_deliveries",
-    err(Debug, level = "debug")
-)]
 pub(crate) async fn insert_deliveries(
     c: &mut AsyncPgConnection,
     deliveries: &[Delivery],
@@ -52,11 +47,6 @@ struct Org {
 /// The deliveries `build` makes for a session's status change, in its
 /// commit: the organization read from the session's work item, which every
 /// session has.
-#[tracing::instrument(
-    skip_all,
-    name = "store.postgres.entities::webhook_deliveries::status_changed",
-    err(Debug, level = "debug")
-)]
 pub(crate) async fn status_changed(
     c: &mut AsyncPgConnection,
     ws: &WorkspaceId,
@@ -86,11 +76,6 @@ impl PgDeliveryMarks {
         Arc::new(Self { backend })
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::webhook_deliveries::mark",
-        err(Debug, level = "debug")
-    )]
     async fn mark(&self, column: &str, id: &str, key: &str, attempt: i64) -> Result<(), BackendError> {
         let mut conn = self.backend.diesel.write().await.map_err(BackendError::new)?;
         diesel::sql_query(format!(
@@ -107,20 +92,10 @@ impl PgDeliveryMarks {
 }
 
 impl NativeDeliveryMarks for PgDeliveryMarks {
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::webhook_deliveries::delivered",
-        err(Debug, level = "debug")
-    )]
     async fn delivered(&self, id: &str, key: &str, attempt: i64) -> Result<(), BackendError> {
         self.mark("delivered_at", id, key, attempt).await
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::webhook_deliveries::dropped",
-        err(Debug, level = "debug")
-    )]
     async fn dropped(&self, id: &str, key: &str, attempt: i64) -> Result<(), BackendError> {
         self.mark("dropped_at", id, key, attempt).await
     }

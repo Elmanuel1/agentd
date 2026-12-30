@@ -93,7 +93,6 @@ impl EnvironmentKeysService {
 
 #[async_trait]
 impl EnvironmentKeySource for EnvironmentKeysService {
-    #[tracing::instrument(skip_all, name = "api.keys.environment::resolve", err(Debug, level = "debug"))]
     async fn resolve(&self, key: &str) -> Result<Option<EnvironmentGrant>, KeyError> {
         if !material::well_formed(KeyKind::Environment, key) {
             return Ok(None);

@@ -165,7 +165,6 @@ impl VaultsService {
 
     /// Another writer's claim won (MC-23): its token once it is stored and
     /// fresh, else the step waits.
-    #[tracing::instrument(skip_all, name = "vaults.mcp::claimed_elsewhere", err(Debug, level = "debug"))]
     async fn claimed_elsewhere(
         &self,
         ws: &WorkspaceId,

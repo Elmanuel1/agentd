@@ -71,7 +71,6 @@ impl DeploymentsService {
     /// One fire: freeze → create session → record run. Business failures
     /// become error runs; `agent_archived` additionally auto-archives. An
     /// archived deployment keeps its run and is not written.
-    #[tracing::instrument(skip_all, name = "deployments.service::firing::fire", err(Debug, level = "debug"))]
     async fn fire(
         &self,
         ctx: &AuthContext,

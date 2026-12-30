@@ -162,7 +162,6 @@ impl SessionsService {
 
     /// Tell the engine on every replica the session has client events. A
     /// signal that cannot be sent is logged: the engine reads the log anyway.
-    #[tracing::instrument(skip_all, name = "sessions.service::stream::publish")]
     pub(super) async fn publish(&self, ws: &WorkspaceId, id: &SessionId) {
         let signal = Signal { workspace: ws.clone(), session: id.clone() };
         if let Err(e) = self.streams.signals.publish(&signal).await {

@@ -42,7 +42,6 @@ pub fn router() -> Router {
         .route("/internal/fire", post(internal_fire))
 }
 
-#[tracing::instrument(skip_all, name = "deployments.routes::create", err(Debug, level = "debug"))]
 async fn create(
     Extension(svc): Extension<Arc<DeploymentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -51,7 +50,6 @@ async fn create(
     Ok(Json(svc.create(&ctx, body).await?).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "deployments.routes::list", err(Debug, level = "debug"))]
 async fn list(
     Extension(svc): Extension<Arc<DeploymentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -61,7 +59,6 @@ async fn list(
     Ok(Json(Page::from_fetched(svc.list(&ctx, &page).await?, &page)).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "deployments.routes::get_one", err(Debug, level = "debug"))]
 async fn get_one(
     Extension(svc): Extension<Arc<DeploymentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -70,7 +67,6 @@ async fn get_one(
     Ok(Json(svc.get(&ctx, &id).await?).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "deployments.routes::pause", err(Debug, level = "debug"))]
 async fn pause(
     Extension(svc): Extension<Arc<DeploymentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -79,7 +75,6 @@ async fn pause(
     Ok(Json(svc.pause(&ctx, &id).await?).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "deployments.routes::unpause", err(Debug, level = "debug"))]
 async fn unpause(
     Extension(svc): Extension<Arc<DeploymentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -88,7 +83,6 @@ async fn unpause(
     Ok(Json(svc.unpause(&ctx, &id).await?).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "deployments.routes::archive", err(Debug, level = "debug"))]
 async fn archive(
     Extension(svc): Extension<Arc<DeploymentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -97,7 +91,6 @@ async fn archive(
     Ok(Json(svc.archive(&ctx, &id).await?).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "deployments.routes::run_manual", err(Debug, level = "debug"))]
 async fn run_manual(
     Extension(svc): Extension<Arc<DeploymentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -106,7 +99,6 @@ async fn run_manual(
     Ok(Json(svc.run_manual(&ctx, &id).await?).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "deployments.routes::list_runs", err(Debug, level = "debug"))]
 async fn list_runs(
     Extension(svc): Extension<Arc<DeploymentsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -125,7 +117,6 @@ async fn list_runs(
 /// runs, so this returns 200 for them; only transport-level problems (bad
 /// body, unknown id grammar) surface as errors — which the scheduler does
 /// NOT retry (fire contract).
-#[tracing::instrument(skip_all, name = "deployments.routes::internal_fire", err(Debug, level = "debug"))]
 async fn internal_fire(
     Extension(svc): Extension<Arc<DeploymentsService>>,
     Extension(ctx): Extension<AuthContext>,

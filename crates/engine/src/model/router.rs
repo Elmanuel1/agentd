@@ -97,7 +97,6 @@ fn priced(route: &dyn ModelRoute, model: &str, lists: &Lists) -> Result<(), Mode
 }
 
 impl NativeModelClient for ModelRouter {
-    #[tracing::instrument(skip_all, name = "engine.model::router::complete", err(Debug, level = "debug"))]
     async fn complete(&self, mut req: ModelRequest) -> Result<ModelResponse, ModelError> {
         let model = req.model.clone();
         let (route, client) = self.pick(&model)?;
@@ -119,7 +118,6 @@ impl NativeModelClient for ModelRouter {
         Ok(ModelResponse { cost, ..reply })
     }
 
-    #[tracing::instrument(skip_all, name = "engine.model::router::limits", err(Debug, level = "debug"))]
     async fn limits(&self, model: &str) -> Result<Limits, ModelError> {
         let (route, client) = self.pick(model)?;
         client.limits(route.sent(model)).await
@@ -140,12 +138,10 @@ impl<C> Cached<C> {
 }
 
 impl<C: NativeModelClient> NativeModelClient for Cached<C> {
-    #[tracing::instrument(skip_all, name = "engine.model::router::complete", err(Debug, level = "debug"))]
     async fn complete(&self, req: ModelRequest) -> Result<ModelResponse, ModelError> {
         NativeModelClient::complete(&self.client, req).await
     }
 
-    #[tracing::instrument(skip_all, name = "engine.model::router::limits", err(Debug, level = "debug"))]
     async fn limits(&self, model: &str) -> Result<Limits, ModelError> {
         if let Some(limits) = self.limits.read().get(model) {
             return Ok(*limits);

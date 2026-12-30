@@ -161,11 +161,6 @@ impl PgWebhookEndpointsStore {
 }
 
 impl NativeWebhookEndpointsStore for PgWebhookEndpointsStore {
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::webhook_endpoints::create",
-        err(Debug, level = "debug")
-    )]
     async fn create(&self, endpoint: &WebhookEndpoint, secret: &NewSecret) -> Result<(), StoreError> {
         let sealed = seal(&self.keys, &endpoint.id, secret)?;
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
@@ -202,11 +197,6 @@ impl NativeWebhookEndpointsStore for PgWebhookEndpointsStore {
         .map_err(diesel_be)?
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::webhook_endpoints::list",
-        err(Debug, level = "debug")
-    )]
     async fn list(&self, org: &str) -> Result<Vec<WebhookEndpoint>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let rows: Vec<Row> = diesel::sql_query(format!(
@@ -219,11 +209,6 @@ impl NativeWebhookEndpointsStore for PgWebhookEndpointsStore {
         Ok(rows.into_iter().map(Into::into).collect())
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::webhook_endpoints::get",
-        err(Debug, level = "debug")
-    )]
     async fn get(&self, org: &str, id: &str) -> Result<WebhookEndpoint, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let rows: Vec<Row> = diesel::sql_query(format!(
@@ -237,11 +222,6 @@ impl NativeWebhookEndpointsStore for PgWebhookEndpointsStore {
         rows.into_iter().next().map(Into::into).ok_or_else(|| missing(id))
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::webhook_endpoints::set_enabled",
-        err(Debug, level = "debug")
-    )]
     async fn set_enabled(&self, org: &str, id: &str, enabled: bool) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let changed = diesel::sql_query(
@@ -259,11 +239,6 @@ impl NativeWebhookEndpointsStore for PgWebhookEndpointsStore {
         }
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::webhook_endpoints::delete",
-        err(Debug, level = "debug")
-    )]
     async fn delete(&self, org: &str, id: &str) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         conn.transaction::<_, diesel::result::Error, _>(async move |c| {
@@ -292,11 +267,6 @@ impl NativeWebhookEndpointsStore for PgWebhookEndpointsStore {
         .map_err(diesel_be)?
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::webhook_endpoints::sending_one",
-        err(Debug, level = "debug")
-    )]
     async fn sending_one(&self, id: &str) -> Result<Option<Endpoint>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let rows: Vec<Sending> =
@@ -331,11 +301,6 @@ impl PgWebhookEndpointsStore {
     /// Seal every secret not under the first master key again, under the first key with a new salt, so an older
     /// key can leave `AGENTD_SECRET_KEYS`. A secret written between its read and its write wins: the write matches
     /// the key id and salt it read. Secrets that do not open stay, and are named with their key.
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::webhook_endpoints::reseal",
-        err(Debug, level = "debug")
-    )]
     pub async fn reseal(&self) -> Result<crate::Resealed, StoreError> {
         let first = self.keys.first_id().to_owned();
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;

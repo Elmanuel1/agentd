@@ -77,7 +77,6 @@ impl FireWorker {
 
     /// Clear the finished fires out of `running` and start a claimed due fire
     /// in each free slot; how many it started.
-    #[tracing::instrument(skip_all, name = "shared.ports::fire::worker::fill")]
     pub async fn fill(&self, running: &mut JoinSet<()>) -> usize {
         while running.try_join_next().is_some() {}
         let free = CONCURRENT.saturating_sub(running.len());
@@ -100,7 +99,6 @@ impl FireWorker {
     }
 
     /// Run `c` once, unless it can no longer run, and record its ending.
-    #[tracing::instrument(skip_all, name = "shared.ports::fire::worker::settle")]
     async fn settle(&self, c: &Claimed) {
         let (target, at) = (&c.key.target, c.key.scheduled_at);
         let Some(spec) = c.spec.as_ref() else {
@@ -132,7 +130,6 @@ impl FireWorker {
         self.end(c, ending, started).await
     }
 
-    #[tracing::instrument(skip_all, name = "shared.ports::fire::worker::end")]
     async fn end(&self, c: &Claimed, ending: Ending, lag: Option<Duration>) {
         let write = match ending {
             Ending::Done(outcome) => self.registry.claims.finish(c, outcome),

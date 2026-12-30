@@ -21,7 +21,6 @@ tokio::task_local! {
 }
 
 /// Run `fut` as `writer`.
-#[tracing::instrument(skip_all, name = "shared.audit::with_writer")]
 pub async fn with_writer<F: Future>(writer: Writer, fut: F) -> F::Output {
     WRITER.scope(writer, fut).await
 }

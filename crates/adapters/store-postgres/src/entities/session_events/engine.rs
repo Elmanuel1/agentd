@@ -84,11 +84,6 @@ struct Step<'a> {
 }
 
 impl PgSessionEventLog {
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::session_events::engine::step",
-        err(Debug, level = "debug")
-    )]
     async fn step(
         &self,
         ws: &WorkspaceId,
@@ -109,11 +104,6 @@ impl PgSessionEventLog {
 }
 
 impl NativeEngineReads for PgSessionEventLog {
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::session_events::engine::engine_events",
-        err(Debug, level = "debug")
-    )]
     async fn engine_events(&self, ws: &WorkspaceId, id: &SessionId) -> Result<EngineEvents, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let rows: Vec<SeqDoc> = diesel::sql_query(
@@ -127,20 +117,10 @@ impl NativeEngineReads for PgSessionEventLog {
         engine(rows)
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::session_events::engine::step_events",
-        err(Debug, level = "debug")
-    )]
     async fn step_events(&self, ws: &WorkspaceId, id: &SessionId) -> Result<EngineEvents, StoreError> {
         self.step(ws, id, Step { thread: None, how: None }).await
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::session_events::engine::thread_events",
-        err(Debug, level = "debug")
-    )]
     async fn thread_events(
         &self,
         ws: &WorkspaceId,
@@ -151,11 +131,6 @@ impl NativeEngineReads for PgSessionEventLog {
         self.step(ws, id, Step { thread: Some(thread.map_or("", ThreadId::as_str)), how: Some(how) }).await
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::session_events::engine::calls",
-        err(Debug, level = "debug")
-    )]
     async fn calls(&self, ws: &WorkspaceId, id: &SessionId, cost: &str) -> Result<Calls, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let row: CallsRow = diesel::sql_query(CALLS.replace("{OK}", OK))

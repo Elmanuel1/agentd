@@ -37,7 +37,6 @@ impl std::fmt::Debug for RealSessionDeps {
 }
 
 impl NativeSessionDeps for RealSessionDeps {
-    #[tracing::instrument(skip_all, name = "api.deps::resolve_agent", err(Debug, level = "debug"))]
     async fn resolve_agent(
         &self,
         ctx: &AuthContext,
@@ -69,7 +68,6 @@ impl NativeSessionDeps for RealSessionDeps {
         Ok(snapshot)
     }
 
-    #[tracing::instrument(skip_all, name = "api.deps::resolve_environment", err(Debug, level = "debug"))]
     async fn resolve_environment(
         &self,
         ctx: &AuthContext,
@@ -84,7 +82,6 @@ impl NativeSessionDeps for RealSessionDeps {
         serde_json::to_value(&env.config).map_err(|e| ApiError::internal(e.to_string()))
     }
 
-    #[tracing::instrument(skip_all, name = "api.deps::check_vaults", err(Debug, level = "debug"))]
     async fn check_vaults(&self, ctx: &AuthContext, vault_ids: &[String]) -> Result<(), ApiError> {
         if vault_ids.is_empty() {
             return Ok(());
@@ -92,7 +89,6 @@ impl NativeSessionDeps for RealSessionDeps {
         self.vaults.check_usable(ctx, vault_ids).await
     }
 
-    #[tracing::instrument(skip_all, name = "api.deps::check_user_profile", err(Debug, level = "debug"))]
     async fn check_user_profile(&self, ctx: &AuthContext, id: &str) -> Result<(), ApiError> {
         self.user_profiles.check_named(ctx, id).await
     }
@@ -115,7 +111,6 @@ impl std::fmt::Debug for RealDeploymentDeps {
 }
 
 impl NativeDeploymentDeps for RealDeploymentDeps {
-    #[tracing::instrument(skip_all, name = "api.deps::resolve_agent_ref", err(Debug, level = "debug"))]
     async fn resolve_agent_ref(
         &self,
         ctx: &AuthContext,
@@ -135,7 +130,6 @@ impl NativeDeploymentDeps for RealDeploymentDeps {
         Ok(r)
     }
 
-    #[tracing::instrument(skip_all, name = "api.deps::check_environment", err(Debug, level = "debug"))]
     async fn check_environment(&self, ctx: &AuthContext, env_id: &str) -> Result<(), ApiError> {
         let env = self.environments.get(ctx, env_id).await?;
         if env.archived_at.is_some() {
@@ -144,7 +138,6 @@ impl NativeDeploymentDeps for RealDeploymentDeps {
         Ok(())
     }
 
-    #[tracing::instrument(skip_all, name = "api.deps::create_session", err(Debug, level = "debug"))]
     async fn create_session(
         &self,
         ctx: &AuthContext,
@@ -194,7 +187,6 @@ impl std::fmt::Debug for RealWorkspaceKeys {
 
 #[async_trait]
 impl WorkspaceKeys for RealWorkspaceKeys {
-    #[tracing::instrument(skip_all, name = "api.deps::revoke_all", err(Debug, level = "debug"))]
     async fn revoke_all(&self, org: &OrgId, workspace: &str, at: Timestamp) -> Result<(), ApiError> {
         let workspace = WorkspaceId::new(workspace);
         self.keys

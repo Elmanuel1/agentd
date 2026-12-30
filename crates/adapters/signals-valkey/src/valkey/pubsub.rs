@@ -52,7 +52,6 @@ impl Listener {
     }
 
     /// Subscribe to `channel`; done once Valkey confirms it.
-    #[tracing::instrument(skip_all, name = "signals.valkey.valkey::pubsub::listen")]
     pub(crate) async fn listen(&self, channel: &str) -> RedisResult<()> {
         let (done, confirmed) = oneshot::channel();
         self.0.send(Command::Listen(channel.to_owned(), done)).map_err(|_| stopped())?;

@@ -160,7 +160,6 @@ impl ValkeyChanges {
     }
 
     /// Take or renew the stream's lease; `false` when another replica holds it.
-    #[tracing::instrument(skip_all, name = "signals.valkey.changes::lease")]
     async fn lease(&self, conn: &mut Conn, stream: &str) -> RedisResult<bool> {
         let key = format!("agentd:lease:{stream}");
         let held: Option<String> = conn.get(&key).await?;
@@ -175,7 +174,6 @@ impl ValkeyChanges {
         Ok(taken.is_some())
     }
 
-    #[tracing::instrument(skip_all, name = "signals.valkey.changes::claim")]
     async fn claim(&self, conn: &mut Conn, stream: &str, idle_ms: usize) -> RedisResult<Vec<StreamId>> {
         let options = StreamAutoClaimOptions::default().count(BATCH);
         let reply: StreamAutoClaimReply =
@@ -192,7 +190,6 @@ impl ValkeyChanges {
 }
 
 /// Handle each of `entries`, acknowledging those that need no more handling.
-#[tracing::instrument(skip_all, name = "signals.valkey.changes::handle")]
 async fn handle(
     conn: &mut Conn,
     stream: &str,
@@ -215,7 +212,6 @@ impl NativeConsumer for Changes {
         self.0.ordered() || self.0.keyed()
     }
 
-    #[tracing::instrument(skip_all, name = "signals.valkey.changes::consume")]
     async fn consume(&self, entry: &StreamId) -> bool {
         let value: Option<String> = entry.get("value");
         changes::deliver(self.0.as_ref(), value.as_deref(), &entry.id).await

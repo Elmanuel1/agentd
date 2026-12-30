@@ -35,7 +35,6 @@ impl Loop {
     /// that fails or leaves no summary is ended as it came; the next step
     /// takes the turn with the whole prompt. A refused one runs again as a
     /// handoff, unless the client interrupted the session meanwhile.
-    #[tracing::instrument(skip_all, name = "engine.worker::compact::compact", err(Debug, level = "debug"))]
     pub(super) async fn compact(
         &self,
         claim: &Claim,
@@ -110,11 +109,6 @@ impl Loop {
     /// Whether the client interrupted `claim`'s session. The session's own
     /// step takes an interrupt and idles the session in one write, so the log
     /// is read first: an interrupt it no longer queues shows in the status.
-    #[tracing::instrument(
-        skip_all,
-        name = "engine.worker::compact::interrupted",
-        err(Debug, level = "debug")
-    )]
     async fn interrupted(&self, claim: &Claim) -> Result<bool, BackendError> {
         let (ws, id) = (&claim.workspace, &claim.session);
         let queued = interrupts(self.stores.log.as_ref(), ws, id).await.map_err(BackendError::new)?;
@@ -124,7 +118,6 @@ impl Loop {
 
     /// A call that cannot start, because its model has no window or the
     /// thread no longer fits it, ends the turn as a failed model call; a grader's round fails with it.
-    #[tracing::instrument(skip_all, name = "engine.worker::compact::unfit", err(Debug, level = "debug"))]
     pub(super) async fn unfit(
         &self,
         claim: &Claim,

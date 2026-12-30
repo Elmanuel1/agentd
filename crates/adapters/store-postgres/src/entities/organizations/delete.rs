@@ -10,11 +10,6 @@ use shared::OrgId;
 
 use crate::diesel_be;
 
-#[tracing::instrument(
-    skip_all,
-    name = "store.postgres.entities::organizations::delete::organization",
-    err(Debug, level = "debug")
-)]
 pub(super) async fn organization(conn: &mut AsyncPgConnection, org: &OrgId) -> Result<(), StoreError> {
     let deleted = diesel::sql_query("DELETE FROM organizations WHERE org_id = $1")
         .bind::<Text, _>(org.as_str())

@@ -77,7 +77,6 @@ impl std::fmt::Debug for Rpc {
 impl Rpc {
     /// A caller of `url` through `guard`, which refuses an internal address
     /// before any request is sent (MC-11) and signals it, naming `caller`.
-    #[tracing::instrument(skip_all, name = "engine.mcp::client::open", err(Debug, level = "debug"))]
     pub async fn open(
         guard: &Guard,
         url: &str,
@@ -105,7 +104,6 @@ impl Rpc {
         h
     }
 
-    #[tracing::instrument(skip_all, name = "engine.mcp::client::send", err(Debug, level = "debug"))]
     async fn send(&self, body: &Value, bearer: bool) -> Result<reqwest::Response, Failure> {
         let sent = self
             .client
@@ -118,7 +116,6 @@ impl Rpc {
         sent.map_err(|_| Failure::Unreachable)
     }
 
-    #[tracing::instrument(skip_all, name = "engine.mcp::client::post", err(Debug, level = "debug"))]
     async fn post(&mut self, body: &Value) -> Result<(HeaderMap, String), Failure> {
         let mut reply = self.send(body, true).await?;
         // Live sends a request its bearer was refused for once more with no
@@ -179,7 +176,6 @@ impl Rpc {
     }
 
     /// Send the notification `method`, which has no answer.
-    #[tracing::instrument(skip_all, name = "engine.mcp::client::notify", err(Debug, level = "debug"))]
     pub async fn notify(&mut self, method: &str) -> Result<(), Failure> {
         self.post(&json!({"jsonrpc": "2.0", "method": method})).await.map(drop)
     }

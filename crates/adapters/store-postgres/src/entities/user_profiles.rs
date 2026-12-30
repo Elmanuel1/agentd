@@ -40,11 +40,6 @@ struct NewUserProfile {
 }
 
 impl NativeUserProfilesStore for PgUserProfilesStore {
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::user_profiles::insert",
-        err(Debug, level = "debug")
-    )]
     async fn insert(&self, org: &OrgId, profile: UserProfile) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         diesel::insert_into(user_profiles::table)
@@ -61,11 +56,6 @@ impl NativeUserProfilesStore for PgUserProfilesStore {
         Ok(())
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::user_profiles::get",
-        err(Debug, level = "debug")
-    )]
     async fn get(&self, org: &OrgId, id: &UserProfileId) -> Result<UserProfile, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let doc: Option<serde_json::Value> = user_profiles::table
@@ -78,11 +68,6 @@ impl NativeUserProfilesStore for PgUserProfilesStore {
         parse_doc(doc.ok_or(StoreError::NotFound)?)
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::user_profiles::update",
-        err(Debug, level = "debug")
-    )]
     async fn update(
         &self,
         org: &OrgId,
@@ -113,11 +98,6 @@ impl NativeUserProfilesStore for PgUserProfilesStore {
         .map_err(diesel_be)?
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::user_profiles::delete",
-        err(Debug, level = "debug")
-    )]
     async fn delete(&self, org: &OrgId, id: &UserProfileId) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let deleted = diesel::delete(user_profiles::table.find((org.as_str(), id.as_str())))
@@ -130,11 +110,6 @@ impl NativeUserProfilesStore for PgUserProfilesStore {
         Ok(())
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::user_profiles::list",
-        err(Debug, level = "debug")
-    )]
     async fn list(&self, org: &OrgId, list: &UserProfileList) -> Result<Vec<UserProfile>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let query = user_profiles::table

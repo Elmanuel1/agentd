@@ -23,7 +23,6 @@ pub(crate) enum Shared {
 
 impl Shared {
     /// The connection, made in the background from the first use on.
-    #[tracing::instrument(skip_all, name = "signals.valkey.valkey::conn::get")]
     pub(crate) async fn get(&self) -> RedisResult<SharedConn> {
         match self {
             Self::Single(manager) => Ok(SharedConn::Single(manager.clone())),
@@ -32,7 +31,6 @@ impl Shared {
     }
 
     /// Connect now rather than on the first command; while Valkey is down, that command connects.
-    #[tracing::instrument(skip_all, name = "signals.valkey.valkey::conn::open")]
     pub(super) async fn open(self) {
         let pinged = async { redis::cmd("PING").query_async::<()>(&mut self.get().await?).await };
         if let Err(e) = pinged.await {

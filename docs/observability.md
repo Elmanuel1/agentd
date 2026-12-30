@@ -76,12 +76,12 @@ OTLP metrics (`http_server_request_duration_seconds` and so on) under `job="agen
 
 ## Operation spans
 
-An operation is one unit of work worth a span: a service or adapter function, a background task, an outbound
-call. An operation's `async fn` carries `#[tracing::instrument(skip_all, name = "<area>.<module>::<fn>")]`,
-so a request's trace shows each function under it, with the SQL statements and port calls inside. The dreams
-service and the update of one memory carry no span of their own; their store calls do. An area is
-the crate the function lives in (`sessions`, `engine`, `store.postgres`). Spans record no request body, prompt,
-model output, secret or token.
+An operation is one unit of work worth a span: an agent step, a service operation (create a session, archive a
+vault), or a call to a model provider, an MCP server, a webhook endpoint, an OAuth token endpoint or Temporal. Its
+`async fn` carries `#[tracing::instrument(skip_all, name = "<area>.<module>::<fn>")]`. Routes, helpers, store methods
+and adapters carry none: the request, statement, port and model call spans already time them. The dreams service and
+the update of one memory have no span of their own. An area is the crate the function lives in (`sessions`,
+`engine`). Spans record no request body, prompt, model output, secret or token.
 
 - A loop step is a root span, `engine.step`, with `session.id`, `thread.id` and `step.attempt`. Search Tempo by
   `session.id` to see every step of a session.
@@ -94,8 +94,8 @@ model output, secret or token.
 - `agentd.operation.duration` (seconds) records each operation span when it closes, labelled `agentd.area` and
   `outcome`: `ok`, `rejected` when the function refused the caller (a 4xx, a resource that is missing or exists),
   or `error` when agentd or a dependency failed. Function names and ids stay in the traces.
-- A function that only waits, sleeps or loops carries no span, so an area's percentiles measure work. A model call
-  is the exception: `engine.model::retry::call` spans its tries and the waits between them.
+- A function that only waits, sleeps or loops carries no span, so an area's percentiles measure work. A model call's
+  own span is the exception: it covers its tries and the waits between them.
 
 ## SLOs
 

@@ -43,11 +43,6 @@ impl EndpointCache {
 
     /// The enabled endpoint `key`: held, or fetched and then held; `None` when it is gone or disabled. Deliveries
     /// that miss the same key at once share one fetch; a fetch that fails is not held.
-    #[tracing::instrument(
-        skip_all,
-        name = "webhooks.endpoints::cache::endpoint",
-        err(Debug, level = "debug")
-    )]
     pub async fn endpoint(&self, key: &str) -> Result<Option<Arc<Endpoint>>, StoreError> {
         self.held
             .try_get_with_by_ref(key, async {
@@ -66,7 +61,6 @@ impl EndpointCache {
     }
 
     /// Let the endpoint `key` go: it or one of its secrets changed.
-    #[tracing::instrument(skip_all, name = "webhooks.endpoints::cache::forget")]
     pub async fn forget(&self, key: &str) {
         self.forgotten.fetch_add(1, Ordering::AcqRel);
         self.held.invalidate(key).await;

@@ -47,7 +47,6 @@ impl Target {
         Ok(Self { config, tls, password })
     }
 
-    #[tracing::instrument(skip_all, name = "store.postgres.target::establish", err(Debug, level = "debug"))]
     pub(crate) async fn establish(&self) -> Result<AsyncPgConnection, ConnectionError> {
         let config = self.config().await?;
         match &self.tls {
@@ -64,7 +63,6 @@ impl Target {
 
     /// A connection of its own, outside the pool, that has run `LISTEN channel`, and the payloads of the
     /// notifications it receives. The receiver ends when the connection does.
-    #[tracing::instrument(skip_all, name = "store.postgres.target::listen", err(Debug, level = "debug"))]
     pub(crate) async fn listen(
         &self,
         channel: &str,
@@ -85,7 +83,6 @@ impl Target {
     }
 
     /// The connection settings, with a freshly minted password when logins take one.
-    #[tracing::instrument(skip_all, name = "store.postgres.target::config", err(Debug, level = "debug"))]
     async fn config(&self) -> Result<tokio_postgres::Config, ConnectionError> {
         let mut config = self.config.clone();
         if let Some(source) = &self.password {

@@ -43,7 +43,6 @@ impl Default for Retry {
 impl Retry {
     /// Call `client` until it answers, fails for good, or runs out of tries
     /// or time.
-    #[tracing::instrument(skip_all, name = "engine.model::retry::call", err(Debug, level = "debug"))]
     pub async fn call(
         &self,
         client: &dyn ModelClient,
@@ -65,7 +64,6 @@ impl Retry {
 
     /// `model`'s limits, read with the same retries as a call, so a
     /// transient failure of the provider's model list does not fail a turn.
-    #[tracing::instrument(skip_all, name = "engine.model::retry::limits", err(Debug, level = "debug"))]
     pub async fn limits(&self, client: &dyn ModelClient, model: &str) -> Result<Limits, ModelError> {
         self.attempts(|| client.limits(model), |e| log_failed(LIMITS, model, e)).await
     }

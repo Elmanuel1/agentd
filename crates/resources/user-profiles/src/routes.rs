@@ -20,7 +20,6 @@ pub fn router() -> Router {
         .route("/v1/user_profiles/{id}", get(get_one).post(update).delete(delete))
 }
 
-#[tracing::instrument(skip_all, name = "user.profiles.routes::create", err(Debug, level = "debug"))]
 async fn create(
     Extension(svc): Extension<Arc<UserProfilesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -29,7 +28,6 @@ async fn create(
     Ok(Json(svc.create(&ctx, body).await?.into()))
 }
 
-#[tracing::instrument(skip_all, name = "user.profiles.routes::list", err(Debug, level = "debug"))]
 async fn list(
     Extension(svc): Extension<Arc<UserProfilesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -39,7 +37,6 @@ async fn list(
     Ok(Json(Page::from_fetched(svc.list(&ctx, &list).await?, &list.page).into()))
 }
 
-#[tracing::instrument(skip_all, name = "user.profiles.routes::get_one", err(Debug, level = "debug"))]
 async fn get_one(
     Extension(svc): Extension<Arc<UserProfilesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -48,7 +45,6 @@ async fn get_one(
     Ok(Json(svc.get(&ctx, &id).await?.into()))
 }
 
-#[tracing::instrument(skip_all, name = "user.profiles.routes::update", err(Debug, level = "debug"))]
 async fn update(
     Extension(svc): Extension<Arc<UserProfilesService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -58,7 +54,6 @@ async fn update(
     Ok(Json(svc.update(&ctx, &id, body).await?.into()))
 }
 
-#[tracing::instrument(skip_all, name = "user.profiles.routes::delete", err(Debug, level = "debug"))]
 async fn delete(
     Extension(svc): Extension<Arc<UserProfilesService>>,
     Extension(ctx): Extension<AuthContext>,

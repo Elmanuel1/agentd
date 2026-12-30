@@ -27,7 +27,6 @@ impl Cluster {
     }
 
     /// The shared connection, waiting until it is made; bound the wait with a timeout.
-    #[tracing::instrument(skip_all, name = "signals.valkey.valkey::cluster::shared")]
     pub(super) async fn shared(self: &Arc<Self>) -> RedisResult<ClusterConnection> {
         if let Some(conn) = self.shared.get() {
             return Ok(conn.clone());

@@ -27,11 +27,6 @@ impl PgEndpointSecretsStore {
 }
 
 /// The sealed secret `secret` of `endpoint`, on `c`.
-#[tracing::instrument(
-    skip_all,
-    name = "store.postgres.entities::webhook_endpoints::secrets::insert",
-    err(Debug, level = "debug")
-)]
 pub(super) async fn insert(
     c: &mut AsyncPgConnection,
     endpoint: &str,
@@ -64,11 +59,6 @@ struct Listed {
 
 /// The secrets of `org`'s endpoint `endpoint`, or `None` when the endpoint is not `org`'s. `lock` holds the
 /// endpoint's row until the transaction ends.
-#[tracing::instrument(
-    skip_all,
-    name = "store.postgres.entities::webhook_endpoints::secrets::held",
-    err(Debug, level = "debug")
-)]
 async fn held(
     c: &mut AsyncPgConnection,
     org: &str,
@@ -105,11 +95,6 @@ async fn held(
 }
 
 impl NativeEndpointSecretsStore for PgEndpointSecretsStore {
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::webhook_endpoints::secrets::create",
-        err(Debug, level = "debug")
-    )]
     async fn create(
         &self,
         org: &str,
@@ -133,11 +118,6 @@ impl NativeEndpointSecretsStore for PgEndpointSecretsStore {
         .map_err(diesel_be)?
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::webhook_endpoints::secrets::list",
-        err(Debug, level = "debug")
-    )]
     async fn list(&self, org: &str, endpoint: &str) -> Result<Vec<EndpointSecret>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         conn.transaction::<_, diesel::result::Error, _>(async move |c| held(c, org, endpoint, false).await)
@@ -146,11 +126,6 @@ impl NativeEndpointSecretsStore for PgEndpointSecretsStore {
             .ok_or_else(|| missing(endpoint))
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::webhook_endpoints::secrets::delete",
-        err(Debug, level = "debug")
-    )]
     async fn delete(
         &self,
         org: &str,

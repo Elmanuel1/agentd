@@ -15,11 +15,6 @@ use crate::schema::sessions;
 use crate::{diesel_be, enum_str, pool_be, to_doc};
 
 impl NativeSessionReplace for PgSessionsStore {
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::sessions::replace::replace",
-        err(Debug, level = "debug")
-    )]
     async fn replace(
         &self,
         ws: &WorkspaceId,

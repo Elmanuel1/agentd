@@ -121,7 +121,6 @@ impl WebhookSender {
     /// One attempt to `endpoint`, its lookup and its request within one
     /// `TIMEOUT`; false when it was refused, failed, timed out or was not
     /// answered 2xx.
-    #[tracing::instrument(skip_all, name = "webhooks.sender::attempt")]
     async fn attempt(&self, id: &str, endpoint: &Endpoint, body: &str) -> bool {
         let sent = tokio::time::timeout(TIMEOUT, self.send(id, endpoint, body)).await;
         sent.unwrap_or_else(|_| {
@@ -173,7 +172,6 @@ impl NativeChangeHandler for WebhookSender {
 
     /// A new row is sent; its own marks (updates) are not changes to send.
     /// A store that does not answer leaves the row to the feed's retry.
-    #[tracing::instrument(skip_all, name = "webhooks.sender::handle", err(Debug, level = "debug"))]
     async fn handle(&self, change: &Change) -> Result<(), BackendError> {
         let Some(row) = change.after.as_ref().filter(|_| change.op == ChangeOp::Insert) else {
             return Ok(());
@@ -203,7 +201,6 @@ impl WebhookSender {
     /// another organization means its id was deleted and made again for
     /// another organization while this delivery waited: it is never sent
     /// there, and a person should look.
-    #[tracing::instrument(skip_all, name = "webhooks.sender::current", err(Debug, level = "debug"))]
     async fn current(&self, id: &str, key: &str, body: &str) -> Result<Option<Arc<Endpoint>>, BackendError> {
         let Some(endpoint) = self.endpoints.endpoint(key).await.map_err(BackendError::new)? else {
             tracing::info!(webhook_id = %id, endpoint = %key, "webhooks: the endpoint is gone or disabled; dropped");

@@ -117,7 +117,6 @@ impl SessionsService {
         }
     }
 
-    #[tracing::instrument(skip_all, name = "sessions.service::lifecycle::made", err(Debug, level = "debug"))]
     async fn made(&self, ctx: &AuthContext, id: Option<&SessionId>) -> Result<Option<Session>, ApiError> {
         let Some(id) = id else { return Ok(None) };
         match self.store.get(&ctx.workspace, id).await {

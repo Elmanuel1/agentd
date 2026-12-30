@@ -43,7 +43,6 @@ pub(super) struct Log<'a> {
 impl Loop {
     /// Cap `history`'s tool results; the compaction to run first when the prompt needs one (CP-4, CP-12) and
     /// the last call was not a compaction (CP-10), or when the last reply filled the window.
-    #[tracing::instrument(skip_all, name = "engine.worker::fit::fit", err(Debug, level = "debug"))]
     pub(super) async fn fit(
         &self,
         thread: &Thread,

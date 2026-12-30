@@ -47,7 +47,6 @@ impl Loop {
         }
     }
 
-    #[tracing::instrument(skip_all, name = "engine.worker::step::run", err(Debug, level = "debug"))]
     async fn run(&self, claim: &Claim) -> Result<(), BackendError> {
         let (ws, id) = (&claim.workspace, &claim.session);
         let session = match self.stores.sessions.get(ws, id).await {

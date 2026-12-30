@@ -84,7 +84,6 @@ impl Valkey {
     }
 
     /// A connection of its own, for blocking reads.
-    #[tracing::instrument(skip_all, name = "signals.valkey.valkey::connection")]
     pub(crate) async fn connection(&self) -> RedisResult<Conn> {
         match &self.node {
             Node::Single(client) => {
@@ -104,7 +103,6 @@ impl Valkey {
     }
 
     /// The payloads published on `channel`, until the subscription drops.
-    #[tracing::instrument(skip_all, name = "signals.valkey.valkey::subscribe")]
     pub(crate) async fn subscribe(&self, channel: &str) -> RedisResult<BoxStream<'static, String>> {
         match &self.node {
             Node::Single(client) => {

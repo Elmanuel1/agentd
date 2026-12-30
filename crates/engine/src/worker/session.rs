@@ -18,11 +18,6 @@ use super::turn::{batch, opening, thread_idle};
 use super::usage::tally;
 
 impl Loop {
-    #[tracing::instrument(
-        skip_all,
-        name = "engine.worker::session::session_step",
-        err(Debug, level = "debug")
-    )]
     pub(super) async fn session_step(
         &self,
         claim: &Claim,

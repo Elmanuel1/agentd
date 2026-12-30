@@ -12,11 +12,6 @@ use crate::{diesel_be, parse_doc, pool_be, to_doc};
 
 #[async_trait]
 impl MemoryStorePersistence for PgMemoryStore {
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::memory::stores::insert_store",
-        err(Debug, level = "debug")
-    )]
     async fn insert_store(&self, ws: &WorkspaceId, s: MemoryStoreEntity) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         diesel::insert_into(memory_stores::table)
@@ -33,11 +28,6 @@ impl MemoryStorePersistence for PgMemoryStore {
         Ok(())
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::memory::stores::get_store",
-        err(Debug, level = "debug")
-    )]
     async fn get_store(&self, ws: &WorkspaceId, id: &MemoryStoreId) -> Result<MemoryStoreEntity, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let doc: Option<serde_json::Value> = memory_stores::table
@@ -51,11 +41,6 @@ impl MemoryStorePersistence for PgMemoryStore {
         parse_doc(doc.ok_or(StoreError::StoreNotFound)?)
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::memory::stores::replace_store",
-        err(Debug, level = "debug")
-    )]
     async fn replace_store(&self, ws: &WorkspaceId, s: MemoryStoreEntity) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         let affected = diesel::update(
@@ -73,11 +58,6 @@ impl MemoryStorePersistence for PgMemoryStore {
         Ok(())
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::memory::stores::delete_store",
-        err(Debug, level = "debug")
-    )]
     async fn delete_store(
         &self,
         ws: &WorkspaceId,
@@ -135,11 +115,6 @@ impl MemoryStorePersistence for PgMemoryStore {
         Ok(store)
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::memory::stores::list_stores",
-        err(Debug, level = "debug")
-    )]
     async fn list_stores(
         &self,
         ws: &WorkspaceId,

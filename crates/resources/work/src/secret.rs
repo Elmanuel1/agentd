@@ -76,7 +76,6 @@ impl CloudVariables {
     /// to the proxy of its workspace and `environment`, over a credential of
     /// that name. A session with no credential has no placeholder to swap, so
     /// it gets no `HTTPS_PROXY` either.
-    #[tracing::instrument(skip_all, name = "work.secret::of", err(Debug, level = "debug"))]
     pub async fn of(
         &self,
         ctx: &AuthContext,

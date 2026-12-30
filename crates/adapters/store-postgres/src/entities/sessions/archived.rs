@@ -21,11 +21,6 @@ struct Row {
 }
 
 impl NativeArchivedSessions for PgSessionsStore {
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::sessions::archived::archived_between",
-        err(Debug, level = "debug")
-    )]
     async fn archived_between(
         &self,
         after: &ArchivedCursor,

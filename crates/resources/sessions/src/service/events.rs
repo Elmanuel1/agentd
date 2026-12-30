@@ -34,7 +34,6 @@ impl SessionsService {
         Ok(out)
     }
 
-    #[tracing::instrument(skip_all, name = "sessions.service::events::sendable", err(Debug, level = "debug"))]
     pub(super) async fn sendable(
         &self,
         ctx: &AuthContext,

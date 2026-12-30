@@ -52,7 +52,6 @@ pub(crate) fn mint(
 
 /// The unrevoked key `key` is, under any pepper of `peppers`. A key found
 /// under an older pepper is stored under the current one from then on.
-#[tracing::instrument(skip_all, name = "api.keys.service::find", err(Debug, level = "debug"))]
 pub(crate) async fn find<K: Keyed + Send, S: KeyDigests<K> + ?Sized>(
     store: &S,
     peppers: &PepperRing,
@@ -113,7 +112,6 @@ impl ApiKeysService {
 
 #[async_trait]
 impl KeySource for ApiKeysService {
-    #[tracing::instrument(skip_all, name = "api.keys.service::resolve", err(Debug, level = "debug"))]
     async fn resolve(&self, key: &str) -> Result<Option<AuthContext>, KeyError> {
         if !material::well_formed(KeyKind::Workspace, key) {
             return Ok(None);

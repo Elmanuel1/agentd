@@ -18,7 +18,6 @@ impl Loop {
     /// its result before the next call goes out. A session idle when the
     /// step starts (a confirmation allowed the call) runs again, and its
     /// servers connect again as at any turn's start.
-    #[tracing::instrument(skip_all, name = "engine.worker::mcp::call_mcp", err(Debug, level = "debug"))]
     pub(super) async fn call_mcp(
         &self,
         claim: &Claim,
@@ -82,7 +81,6 @@ impl Loop {
 
     /// Release the step unrun, due again in a second, while another worker
     /// refreshes a credential's token (MC-20, MC-23).
-    #[tracing::instrument(skip_all, name = "engine.worker::mcp::defer_refresh", err(Debug, level = "debug"))]
     pub(super) async fn defer_refresh(&self, claim: &Claim) -> Result<(), BackendError> {
         self.stores.steps.defer(claim, 1).await.map_err(BackendError::new)
     }

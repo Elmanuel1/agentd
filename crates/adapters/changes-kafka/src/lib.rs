@@ -61,7 +61,6 @@ struct FireRecord {
 }
 
 impl Reader {
-    #[tracing::instrument(skip_all, name = "changes.kafka.consume")]
     pub(crate) async fn consume(&self, value: Option<&str>, id: &str) -> bool {
         match self {
             Self::Changes(handler) => changes::deliver(handler.as_ref(), value, id).await,

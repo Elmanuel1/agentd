@@ -65,7 +65,6 @@ impl AdminKeysService {
 
 #[async_trait]
 impl AdminKeySource for AdminKeysService {
-    #[tracing::instrument(skip_all, name = "api.keys.admin::resolve", err(Debug, level = "debug"))]
     async fn resolve(&self, key: &str) -> Result<Option<AdminContext>, KeyError> {
         if !material::well_formed(KeyKind::Admin, key) {
             return Ok(None);

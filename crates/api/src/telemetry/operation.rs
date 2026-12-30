@@ -146,7 +146,7 @@ mod tests {
     #[test]
     fn area_is_the_name_up_to_the_last_dot() {
         assert_eq!(area("sessions.service::create"), "sessions");
-        assert_eq!(area("store.postgres.load::run"), "store.postgres");
+        assert_eq!(area("user.profiles.service::get"), "user.profiles");
         assert_eq!(area("engine.step"), "engine");
     }
 }

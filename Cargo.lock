@@ -189,7 +189,6 @@ dependencies = [
  "shared",
  "thiserror",
  "tokio",
- "tracing",
  "url",
 ]
 
@@ -869,7 +868,6 @@ dependencies = [
  "shared",
  "thiserror",
  "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -1460,7 +1458,6 @@ dependencies = [
  "shared",
  "thiserror",
  "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -3766,7 +3763,6 @@ dependencies = [
  "shared",
  "test-support",
  "tokio",
- "tracing",
  "uuid",
 ]
 

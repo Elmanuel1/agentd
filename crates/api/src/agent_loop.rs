@@ -25,7 +25,6 @@ mod mcp;
 pub use mcp::mcp;
 
 /// Start the loop workers `config` sets, over `stores`, their budget on `valkey`.
-#[tracing::instrument(skip_all, name = "api.agent_loop::spawn", err(Debug, level = "debug"))]
 pub async fn spawn(
     config: &Config,
     stores: &Stores,

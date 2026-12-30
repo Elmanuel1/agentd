@@ -45,11 +45,6 @@ impl PgMemoryStore {
     /// `expected`. The overlap check runs only when the path is new to the
     /// row, under a per-store advisory lock: only the exact path has a unique
     /// index, so two writers of `/x` and `/x/y.md` would otherwise both pass.
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::memory::heads::write_head",
-        err(Debug, level = "debug")
-    )]
     pub(super) async fn write_head(
         &self,
         ws: &WorkspaceId,
@@ -75,11 +70,6 @@ impl PgMemoryStore {
         }
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::memory::heads::transact",
-        err(Debug, level = "debug")
-    )]
     async fn transact(
         &self,
         ws: &WorkspaceId,
@@ -113,7 +103,6 @@ impl PgMemoryStore {
         .map_err(diesel_be)
     }
 
-    #[tracing::instrument(skip_all, name = "store.postgres.entities::memory::heads::drop_blobs")]
     async fn drop_blobs(&self, ws: &WorkspaceId, store: &MemoryStoreId, versions: &[VersionRecord]) {
         for v in versions.iter().filter(|v| v.blob.is_some()) {
             let key = Self::blob_key(ws, store, &v.version.id);
@@ -127,11 +116,6 @@ impl PgMemoryStore {
 /// The memory's stored path, locking its row, while it is live and its head
 /// is `expected`: a write that read the head before a delete finds nothing,
 /// so it cannot bring the memory back.
-#[tracing::instrument(
-    skip_all,
-    name = "store.postgres.entities::memory::heads::locked_path",
-    err(Debug, level = "debug")
-)]
 async fn locked_path(
     c: &mut AsyncPgConnection,
     ws: &WorkspaceId,
@@ -152,11 +136,6 @@ async fn locked_path(
         .optional()
 }
 
-#[tracing::instrument(
-    skip_all,
-    name = "store.postgres.entities::memory::heads::overlap",
-    err(Debug, level = "debug")
-)]
 async fn overlap(
     c: &mut AsyncPgConnection,
     ws: &WorkspaceId,
@@ -185,11 +164,6 @@ async fn overlap(
 }
 
 /// Insert the head row, or update the row `locked_path` locked.
-#[tracing::instrument(
-    skip_all,
-    name = "store.postgres.entities::memory::heads::head_row",
-    err(Debug, level = "debug")
-)]
 async fn head_row(
     c: &mut AsyncPgConnection,
     ws: &WorkspaceId,

@@ -15,7 +15,6 @@ pub struct WorkQueue {
 }
 
 impl NativeSessionWork for WorkQueue {
-    #[tracing::instrument(skip_all, name = "api.session_work::queue", err(Debug, level = "debug"))]
     async fn queue(
         &self,
         ctx: &AuthContext,
@@ -26,7 +25,6 @@ impl NativeSessionWork for WorkQueue {
         self.work.queue_for_loop(ctx, &session.environment_id, session.id.as_str(), self_hosted).await
     }
 
-    #[tracing::instrument(skip_all, name = "api.session_work::end")]
     async fn end(&self, ws: &WorkspaceId, session: &SessionId) {
         if let Err(e) = self.work.end_session(ws, session.as_str()).await {
             tracing::warn!(session = %session, error = %e.message, "work: could not stop the session's work item");

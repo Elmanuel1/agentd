@@ -22,11 +22,6 @@ impl PgVaultsStore {
     }
 
     /// Seal `auth` as the credential's secret, or delete the secret when `None`.
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::vaults::secret::put_secret",
-        err(Debug, level = "debug")
-    )]
     pub(in crate::entities) async fn put_secret(
         &self,
         ws: &WorkspaceId,
@@ -44,11 +39,6 @@ impl PgVaultsStore {
         }
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::vaults::secret::read_secret",
-        err(Debug, level = "debug")
-    )]
     pub(in crate::entities) async fn read_secret(
         &self,
         ws: &WorkspaceId,
@@ -61,11 +51,6 @@ impl PgVaultsStore {
 
     /// Where each `environment_variable` credential's secret lives, across
     /// every workspace: what `agentd vault-secrets tag` tags.
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::vaults::secret::environment_variable_secrets",
-        err(Debug, level = "debug")
-    )]
     pub async fn environment_variable_secrets(&self) -> Result<Vec<SecretKey>, StoreError> {
         let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
         let rows: Vec<(String, String, String)> = credentials::table

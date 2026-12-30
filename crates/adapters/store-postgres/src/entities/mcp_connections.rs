@@ -37,11 +37,6 @@ struct Row {
 }
 
 /// The session's connections go with the session, in its delete's transaction.
-#[tracing::instrument(
-    skip_all,
-    name = "store.postgres.entities::mcp_connections::forget",
-    err(Debug, level = "debug")
-)]
 pub(crate) async fn forget(
     c: &mut AsyncPgConnection,
     ws: &WorkspaceId,
@@ -56,11 +51,6 @@ pub(crate) async fn forget(
 }
 
 impl NativeMcpConnections for PgMcpConnections {
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::mcp_connections::connections",
-        err(Debug, level = "debug")
-    )]
     async fn connections(
         &self,
         ws: &WorkspaceId,
@@ -87,11 +77,6 @@ impl NativeMcpConnections for PgMcpConnections {
             .collect())
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::mcp_connections::save",
-        err(Debug, level = "debug")
-    )]
     async fn save(&self, ws: &WorkspaceId, session: &SessionId, c: &McpConnection) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
         diesel::sql_query(

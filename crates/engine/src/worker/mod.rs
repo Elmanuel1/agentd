@@ -178,7 +178,6 @@ impl Loop {
     }
 
     /// Tell every replica's streams the session changed.
-    #[tracing::instrument(skip_all, name = "engine.worker::publish")]
     async fn publish(&self, signal: &Signal) {
         if let Err(e) = self.signals.publish(signal).await {
             tracing::warn!(session = %signal.session, error = %e, "loop: could not signal the session's streams");

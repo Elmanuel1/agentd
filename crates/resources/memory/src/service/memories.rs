@@ -11,11 +11,6 @@ use crate::types::{
 
 impl MemoriesService {
     /// An archived store is read-only.
-    #[tracing::instrument(
-        skip_all,
-        name = "memory.service::memories::require_writable",
-        err(Debug, level = "debug")
-    )]
     async fn require_writable(&self, ctx: &AuthContext, id: &MemoryStoreId) -> Result<(), ApiError> {
         let store = self.store.get_store(&ctx.workspace, id).await.map_err(map_store)?;
         if store.archived_at.is_some() {
@@ -103,11 +98,6 @@ impl MemoriesService {
     /// One read-and-append; `None` when another writer moved the head first,
     /// so the caller re-reads and applies the update to the new head (a
     /// precondition is then checked against that head).
-    #[tracing::instrument(
-        skip_all,
-        name = "memory.service::memories::try_update",
-        err(Debug, level = "debug")
-    )]
     async fn try_update(
         &self,
         ctx: &AuthContext,

@@ -45,7 +45,6 @@ impl BedrockModel {
     /// Build the client `config` describes, and log how it calls Bedrock once
     /// its credentials' source is known. Missing credentials fail the calls,
     /// not this.
-    #[tracing::instrument(skip_all, name = "model.bedrock.connect::connect", err(Debug, level = "debug"))]
     pub async fn connect(config: &BedrockConfig) -> Result<Self, String> {
         let regional = regional_config(&config.region, config.role_arn.as_deref()).await;
         let model = Self::over(config, &regional)?;

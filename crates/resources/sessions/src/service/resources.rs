@@ -108,11 +108,6 @@ impl SessionsService {
     }
 
     /// Load a writable session, apply `f`, and save it.
-    #[tracing::instrument(
-        skip_all,
-        name = "sessions.service::resources::change",
-        err(Debug, level = "debug")
-    )]
     async fn change<T>(
         &self,
         ctx: &AuthContext,

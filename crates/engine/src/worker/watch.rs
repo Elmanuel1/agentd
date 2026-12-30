@@ -20,7 +20,6 @@ pub(super) struct Watch {
 }
 
 /// The interrupts the client sent `id` that no step has taken yet.
-#[tracing::instrument(skip_all, name = "engine.worker::watch::interrupts", err(Debug, level = "debug"))]
 pub(super) async fn interrupts(
     log: &dyn SessionEventLog,
     ws: &WorkspaceId,

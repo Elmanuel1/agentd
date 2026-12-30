@@ -39,7 +39,6 @@ impl PgLoad {
     }
 
     /// Count the database's client connections once.
-    #[tracing::instrument(skip_all, name = "store.postgres.load::measure", err(Debug, level = "debug"))]
     pub async fn measure(&self) -> Result<(), StoreError> {
         let mut conn = self.pool.get().await.map_err(pool_be)?;
         let c: Connections = diesel::sql_query(

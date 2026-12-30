@@ -17,11 +17,6 @@ use crate::{diesel_be, parse_doc, pool_be};
 
 #[async_trait]
 impl CredentialReads for PgVaultsStore {
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::vault_credentials::reads::mcp_credentials",
-        err(Debug, level = "debug")
-    )]
     async fn mcp_credentials(
         &self,
         ws: &WorkspaceId,
@@ -44,11 +39,6 @@ impl CredentialReads for PgVaultsStore {
         docs.into_iter().map(parse_doc).collect()
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::vault_credentials::reads::environment_credentials",
-        err(Debug, level = "debug")
-    )]
     async fn environment_credentials(
         &self,
         ws: &WorkspaceId,
@@ -69,11 +59,6 @@ impl CredentialReads for PgVaultsStore {
         docs.into_iter().map(parse_doc).collect()
     }
 
-    #[tracing::instrument(
-        skip_all,
-        name = "store.postgres.entities::vault_credentials::reads::credential_secret",
-        err(Debug, level = "debug")
-    )]
     async fn credential_secret(
         &self,
         ws: &WorkspaceId,

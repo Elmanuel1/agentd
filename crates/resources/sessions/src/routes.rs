@@ -50,7 +50,6 @@ pub fn router() -> Router {
 /// requests; agentd reads it on the session that makes them.
 const USER_PROFILE: &str = "anthropic-user-profile-id";
 
-#[tracing::instrument(skip_all, name = "sessions.routes::create", err(Debug, level = "debug"))]
 async fn create(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -70,7 +69,6 @@ async fn create(
     Ok(Json(svc.create(&ctx, body).await?).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "sessions.routes::list", err(Debug, level = "debug"))]
 async fn list(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -114,7 +112,6 @@ fn environment(worker: &Worker) -> Option<&str> {
     worker.as_ref().map(|Extension(c)| c.queue.as_str())
 }
 
-#[tracing::instrument(skip_all, name = "sessions.routes::get_one", err(Debug, level = "debug"))]
 async fn get_one(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -124,7 +121,6 @@ async fn get_one(
     Ok(Json(svc.get(&ctx, &id).await?.seen_from(environment(&worker))?).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "sessions.routes::update", err(Debug, level = "debug"))]
 async fn update(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -134,7 +130,6 @@ async fn update(
     Ok(Json(svc.update(&ctx, &id, body).await?).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "sessions.routes::archive", err(Debug, level = "debug"))]
 async fn archive(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -143,7 +138,6 @@ async fn archive(
     Ok(Json(svc.archive(&ctx, &id).await?).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "sessions.routes::delete", err(Debug, level = "debug"))]
 async fn delete(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,

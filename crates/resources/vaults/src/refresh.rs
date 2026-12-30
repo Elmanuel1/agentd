@@ -31,7 +31,6 @@ pub struct HttpResponse {
 
 impl HttpResponse {
     /// Quote `reply`, reading its body.
-    #[tracing::instrument(skip_all, name = "vaults.refresh::read")]
     pub async fn read(reply: reqwest::Response) -> Self {
         let status_code = reply.status().as_u16();
         let content_type = reply

@@ -37,7 +37,7 @@ async fn a_model_s_reply_is_in_the_log_and_on_no_span() {
     provider.force_flush().unwrap();
     let spans = out.get_finished_spans().unwrap();
     assert!(logs.text().contains(REPLY));
-    assert!(spans.iter().any(|s| s.name == "engine.model::retry::call"), "{spans:?}");
+    assert_eq!(spans.len(), 2, "the model call's and the other: {spans:?}");
     assert!(spans.iter().any(|s| !s.events.is_empty()), "other lines stay on their span");
     assert!(!format!("{spans:?}").contains(REPLY));
 }

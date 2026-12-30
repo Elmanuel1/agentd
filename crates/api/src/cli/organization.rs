@@ -44,7 +44,6 @@ impl OrganizationCommand {
 }
 
 /// Run `args` (the words after `agentd organization`) against `config`'s backends.
-#[tracing::instrument(skip_all, name = "api.cli::organization::organization")]
 pub async fn organization(config: &Config, args: &[String]) -> ExitCode {
     let command = match OrganizationCommand::parse(args) {
         Ok(c) => c,
@@ -62,7 +61,6 @@ pub async fn organization(config: &Config, args: &[String]) -> ExitCode {
     code
 }
 
-#[tracing::instrument(skip_all, name = "api.cli::organization::run", err(Debug, level = "debug"))]
 async fn run(config: &Config, command: OrganizationCommand) -> Result<(Vec<String>, ExitCode), String> {
     let pg = primary(&config.store).await.map_err(|e| e.to_string())?;
     let store = PgOrganizationsStore::new(pg);

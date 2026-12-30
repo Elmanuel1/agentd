@@ -31,14 +31,12 @@ impl LoadServiceConfig for NoServiceConfig {
 
 /// The default chain's configuration in `region`, whatever region or endpoint
 /// the environment or the profile names, calling as `role_arn` when given.
-#[tracing::instrument(skip_all, name = "aws.common.regional::regional_config")]
 pub async fn regional_config(region: &str, role_arn: Option<&str>) -> RegionalConfig {
     let region = Region::new(region.to_owned());
     let loaded = aws_config::defaults(BehaviorVersion::latest()).region(region).load().await;
     over(loaded, role_arn).await
 }
 
-#[tracing::instrument(skip_all, name = "aws.common.regional::over")]
 async fn over(loaded: SdkConfig, role_arn: Option<&str>) -> RegionalConfig {
     let shared = without_inherited(loaded);
     let base = shared.credentials_provider();

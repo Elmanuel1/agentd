@@ -42,7 +42,6 @@ pub(super) fn router() -> Router {
         .route("/v1/sessions/{id}/threads/{tid}/stream", get(stream_events))
 }
 
-#[tracing::instrument(skip_all, name = "sessions.routes::threads::list", err(Debug, level = "debug"))]
 async fn list(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -53,7 +52,6 @@ async fn list(
     Ok(Json(Page::paginate(svc.threads(&ctx, &id).await?, &page)).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "sessions.routes::threads::get_one", err(Debug, level = "debug"))]
 async fn get_one(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -62,7 +60,6 @@ async fn get_one(
     Ok(Json(svc.thread(&ctx, &id, &tid).await?).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "sessions.routes::threads::archive", err(Debug, level = "debug"))]
 async fn archive(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -71,7 +68,6 @@ async fn archive(
     Ok(Json(svc.archive_thread(&ctx, &id, &tid).await?).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "sessions.routes::threads::events", err(Debug, level = "debug"))]
 async fn events(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -92,11 +88,6 @@ async fn events(
 }
 
 /// The thread's events as they happen, framed like the session stream.
-#[tracing::instrument(
-    skip_all,
-    name = "sessions.routes::threads::stream_events",
-    err(Debug, level = "debug")
-)]
 async fn stream_events(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,

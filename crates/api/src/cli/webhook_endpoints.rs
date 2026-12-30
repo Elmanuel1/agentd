@@ -70,7 +70,6 @@ impl WebhookCommand {
 }
 
 /// Run `args` (the words after `agentd webhook-endpoints`) against `config`'s backends.
-#[tracing::instrument(skip_all, name = "api.cli::webhook_endpoints::webhook_endpoints")]
 pub async fn webhook_endpoints(config: &Config, args: &[String]) -> ExitCode {
     let command = match WebhookCommand::parse(args) {
         Ok(c) => c,
@@ -88,7 +87,6 @@ pub async fn webhook_endpoints(config: &Config, args: &[String]) -> ExitCode {
     code
 }
 
-#[tracing::instrument(skip_all, name = "api.cli::webhook_endpoints::run", err(Debug, level = "debug"))]
 async fn run(config: &Config, command: WebhookCommand) -> Result<(Vec<String>, ExitCode), String> {
     let keys = config
         .webhooks

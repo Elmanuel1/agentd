@@ -31,7 +31,6 @@ pub(super) fn router() -> Router {
         .route("/v1/sessions/{id}/resources/{rid}", get(get_one).post(update).delete(delete))
 }
 
-#[tracing::instrument(skip_all, name = "sessions.routes::resources::list", err(Debug, level = "debug"))]
 async fn list(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -42,7 +41,6 @@ async fn list(
     Ok(Json(Page::paginate(svc.resources(&ctx, &id).await?, &page)).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "sessions.routes::resources::add", err(Debug, level = "debug"))]
 async fn add(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -52,7 +50,6 @@ async fn add(
     Ok(Json(svc.add_resource(&ctx, &id, body).await?).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "sessions.routes::resources::get_one", err(Debug, level = "debug"))]
 async fn get_one(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -61,7 +58,6 @@ async fn get_one(
     Ok(Json(svc.resource(&ctx, &id, &rid).await?).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "sessions.routes::resources::update", err(Debug, level = "debug"))]
 async fn update(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,
@@ -71,7 +67,6 @@ async fn update(
     Ok(Json(svc.update_resource(&ctx, &id, &rid).await?).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "sessions.routes::resources::delete", err(Debug, level = "debug"))]
 async fn delete(
     Extension(svc): Extension<Arc<SessionsService>>,
     Extension(ctx): Extension<AuthContext>,

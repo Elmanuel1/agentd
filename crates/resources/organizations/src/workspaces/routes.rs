@@ -30,11 +30,6 @@ pub fn router() -> Router {
         .route("/v1/organizations/workspaces/{id}/archive", post(archive))
 }
 
-#[tracing::instrument(
-    skip_all,
-    name = "organizations.workspaces::routes::create",
-    err(Debug, level = "debug")
-)]
 async fn create(
     Extension(svc): Extension<Arc<WorkspacesService>>,
     Extension(ctx): Extension<AdminContext>,
@@ -43,7 +38,6 @@ async fn create(
     Ok(Json(svc.create(&ctx, body).await?).into_response())
 }
 
-#[tracing::instrument(skip_all, name = "organizations.workspaces::routes::list", err(Debug, level = "debug"))]
 async fn list(
     Extension(svc): Extension<Arc<WorkspacesService>>,
     Extension(ctx): Extension<AdminContext>,
@@ -63,11 +57,6 @@ async fn list(
     Ok(Json(page).into_response())
 }
 
-#[tracing::instrument(
-    skip_all,
-    name = "organizations.workspaces::routes::get_one",
-    err(Debug, level = "debug")
-)]
 async fn get_one(
     Extension(svc): Extension<Arc<WorkspacesService>>,
     Extension(ctx): Extension<AdminContext>,
@@ -76,11 +65,6 @@ async fn get_one(
     Ok(Json(svc.get(&ctx, &id).await?).into_response())
 }
 
-#[tracing::instrument(
-    skip_all,
-    name = "organizations.workspaces::routes::update",
-    err(Debug, level = "debug")
-)]
 async fn update(
     Extension(svc): Extension<Arc<WorkspacesService>>,
     Extension(ctx): Extension<AdminContext>,
@@ -90,11 +74,6 @@ async fn update(
     Ok(Json(svc.update(&ctx, &id, body).await?).into_response())
 }
 
-#[tracing::instrument(
-    skip_all,
-    name = "organizations.workspaces::routes::archive",
-    err(Debug, level = "debug")
-)]
 async fn archive(
     Extension(svc): Extension<Arc<WorkspacesService>>,
     Extension(ctx): Extension<AdminContext>,

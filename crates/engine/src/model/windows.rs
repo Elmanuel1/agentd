@@ -21,7 +21,6 @@ fn tokens(v: &Value, pointer: &str) -> Option<u32> {
 
 impl AnthropicModel {
     /// `max_input_tokens` and `max_tokens` of `model`.
-    #[tracing::instrument(skip_all, name = "engine.model::windows::read_limits", err(Debug, level = "debug"))]
     pub(super) async fn read_limits(&self, model: &str) -> Result<Limits, ModelError> {
         let v = json(self.get(&format!("/v1/models/{model}"))).await?;
         let window = v.get("max_input_tokens").and_then(Value::as_u64).ok_or_else(|| missing(model))?;
@@ -32,7 +31,6 @@ impl AnthropicModel {
 impl OpenAiCompatModel {
     /// `context_length` and `top_provider.max_completion_tokens` of `model`
     /// in the provider's list.
-    #[tracing::instrument(skip_all, name = "engine.model::windows::read_limits", err(Debug, level = "debug"))]
     pub(super) async fn read_limits(&self, model: &str) -> Result<Limits, ModelError> {
         let v = json(self.get("/models")).await?;
         let mut listed = v.get("data").and_then(Value::as_array).into_iter().flatten();

@@ -21,7 +21,6 @@ pub(crate) struct Source {
     pub(crate) role: String,
 }
 
-#[tracing::instrument(skip_all, name = "model.bedrock.start::announce")]
 pub(crate) async fn announce(config: BedrockConfig, regional: RegionalConfig) {
     if config.bearer_token_set {
         tracing::warn!("bedrock: AWS_BEARER_TOKEN_BEDROCK is ignored; requests are signed with SigV4");
@@ -36,7 +35,6 @@ pub(crate) async fn announce(config: BedrockConfig, regional: RegionalConfig) {
     );
 }
 
-#[tracing::instrument(skip_all, name = "model.bedrock.start::source")]
 pub(crate) async fn source(config: &BedrockConfig, regional: &RegionalConfig) -> Source {
     let deadline = tokio::time::Instant::now() + LOOKUP;
     let look_up = async |provider: &SharedCredentialsProvider| {

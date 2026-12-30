@@ -11,7 +11,7 @@ fn create(error: Option<ApiError>) -> Result<(), ApiError> {
 }
 
 /// Meets an error, logs it, and succeeds.
-#[tracing::instrument(skip_all, name = "engine.model::retry::call", err(Debug, level = "debug"))]
+#[tracing::instrument(skip_all, name = "engine.mcp::client::request", err(Debug, level = "debug"))]
 fn recovers() -> Result<(), ApiError> {
     tracing::warn!(error = "overloaded", "a try failed");
     Ok(())

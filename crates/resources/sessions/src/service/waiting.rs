@@ -14,11 +14,6 @@ use crate::types::{Session, SessionStatus};
 impl SessionsService {
     /// Live: while `session` is idle with `requires_action`, any event but
     /// an answer or an interrupt is refused, naming the waiting events.
-    #[tracing::instrument(
-        skip_all,
-        name = "sessions.service::waiting::guard_waiting",
-        err(Debug, level = "debug")
-    )]
     pub(super) async fn guard_waiting(
         &self,
         ws: &WorkspaceId,

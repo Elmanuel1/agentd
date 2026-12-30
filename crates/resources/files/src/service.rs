@@ -79,7 +79,6 @@ impl FilesService {
         self.insert(ctx, StoredFile { meta, bytes, scope_id, path: None }).await
     }
 
-    #[tracing::instrument(skip_all, name = "files.service::insert", err(Debug, level = "debug"))]
     async fn insert(&self, ctx: &AuthContext, file: StoredFile) -> Result<FileMetadata, ApiError> {
         let meta = file.meta.clone();
         self.store.insert(&ctx.workspace, file).await.map_err(|e| map_store(e, meta.id.as_str()))?;
@@ -147,7 +146,6 @@ impl FilesService {
         Ok((file.meta, self.bytes(ctx, raw_id).await?))
     }
 
-    #[tracing::instrument(skip_all, name = "files.service::bytes", err(Debug, level = "debug"))]
     pub(crate) async fn bytes(&self, ctx: &AuthContext, raw_id: &str) -> Result<Bytes, ApiError> {
         let id = parse_id(raw_id)?;
         self.store.content(&ctx.workspace, &id).await.map_err(|e| map_store(e, raw_id))
@@ -181,7 +179,6 @@ impl FilesService {
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
-    #[tracing::instrument(skip_all, name = "files.service::live", err(Debug, level = "debug"))]
     async fn live(&self, ws: &WorkspaceId, raw_id: &str) -> Result<StoredFile, ApiError> {
         let id = parse_id(raw_id)?;
         let file = self.store.get(ws, &id).await.map_err(|e| map_store(e, raw_id))?;
