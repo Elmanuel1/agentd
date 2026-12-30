@@ -6,7 +6,7 @@ against eight targets on a local Grafana ([ADR 0001](adr/0001-spans-and-slos.md)
 
 **Terms.** *Span*: the timed record of one piece of work in a trace. *Operation*: an agent step, a service operation
 (create a session, archive a vault), or a call to a model provider, an MCP server, a webhook endpoint, an OAuth token
-endpoint or Temporal. *Area*: the part of agentd an operation belongs to (`sessions`, `engine`). *SLO*: a target
+endpoint, a price or model list, or Temporal. *Area*: the part of agentd an operation belongs to (`sessions`, `engine`). *SLO*: a target
 over 4 rolling weeks. *Error budget*: the failures an SLO allows. *Burn rate*: how fast the budget goes; at 1 it
 lasts exactly 4 weeks.
 
@@ -30,7 +30,7 @@ lasts exactly 4 weeks.
 | D2 | Only operations get a span of their own. Routes, helpers, command-line tools and store methods get none: the request, SQL statement, storage, secret and model call spans already time them. | User, 2026-12-30 ("exactly", to spans on requests, agent steps, service operations and outside calls) |
 | D3 | Every operation has a span (OB-1), which meets the 99% coverage asked for on 2026-12-05. No CI check counts spans. | Decided by Claude: a check over every function would ask for the spans D2 removes |
 | D4 | An agent step is a trace of its own, found by session id. A task that outlives its caller starts under no span. | User, 2026-12-05, on the written design |
-| D5 | An operation ends `ok`, `rejected` (the caller can fix it) or `error` (agentd or a dependency failed). Only `error` marks the span as failed. The error's kind and status decide, never its message. A call to an outside service that ends in a 4xx or 5xx is `error`: the status is the other service's. An operation that returns no error reports its own outcome. | Decided by Claude; OpenTelemetry (A4) |
+| D5 | An operation ends `ok`, `rejected` (the caller can fix it) or `error` (agentd or a dependency failed). Only `error` marks the span as failed. The error's kind and status decide, never its message. A call to an outside service that ends in a 4xx or 5xx is `error`: the status is the other service's. An operation that returns no error reports its own outcome. One cut off by its deadline is `error`. One stopped because its caller left or interrupted it is `ok`: agentd did as asked. | Decided by Claude; OpenTelemetry (A4) |
 | D6 | A span holds no log line, so no error text reaches one. A log line about a refused operation gives the error's kind and status, never what the caller sent. A model provider's reply or error body may be in a log line. | Decided by Claude (user-profiles UP-22) |
 | D7 | One metric, `agentd.operation.duration`, times operations, labelled by area and outcome only. | User, 2026-12-05 (raised the number of series); decided by Claude |
 | D8 | A function that only waits, sleeps or loops has no span. A model call's span is the exception and covers its tries. | User, 2026-12-05 ("Yes, fix them") |

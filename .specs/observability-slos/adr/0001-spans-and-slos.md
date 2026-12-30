@@ -21,7 +21,7 @@ service operation or agent step they belong to, and nothing compares its speed o
 - **A span on every function.** One step recorded 89 spans, and error text from each reached the logs. Rejected.
 - **Speed as a share of requests under a limit**, as the SRE Workbook has it. The user reads speed in percentiles.
 - **Instrumentation from outside the process (eBPF).** It sees only traffic agentd already records.
-- **Labels by function.** Up to about 32,000 series: 722 functions, 3 outcomes, 15 series to a histogram. Traces hold
+- **Labels by function.** Up to about 32,000 series: 720 functions, 3 outcomes, 15 series to a histogram. Traces hold
   that detail.
 
 ## Consequences

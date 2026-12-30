@@ -37,17 +37,20 @@ EARS requirements for operation spans, their metric, and the SLO dashboard and a
 | OB-20 | If a call to an outside service ends in a 4xx or 5xx, then agentd shall record that operation's outcome as `error`. |
 | OB-21 | When a task outlives its caller, agentd shall start it under no span. |
 | OB-22 | agentd shall record no operation span for a function that only waits, sleeps or loops. |
-| OB-23 | When agentd starts, it shall record 0 on each outcome of the turn, fire and webhook counters, so that the first failure shows. |
+| OB-23 | When agentd starts, it shall record 0 for each turn, fire and webhook outcome a success target reads, so that the first failure shows. |
+| OB-24 | If a SQL statement fails, then agentd shall mark its span as failed. |
+| OB-25 | If an operation's deadline passes before it ends, then agentd shall record its outcome as `error`. |
 
 ## What is left to build
 
 | Part | Requirements |
 |---|---|
-| Spans on the dreams service's operations and on the update of one memory | OB-1 |
+| Spans on the dreams service's operations, the update of one memory and the notification sent to an MCP server | OB-1 |
 | Mark a failed operation's span as failed | OB-4, OB-5 |
 | Decide the outcome from the error's kind and status, matched exactly | OB-4, OB-5, OB-10 |
 | The agent step, the webhook send, the MCP probe and the OAuth token request report their own outcome | OB-4, OB-20 |
-| Keep log lines off spans: request, statement, storage and step failures are on them | OB-6 |
+| Put the webhook and model call deadlines inside their operations, so that a timeout is not recorded as `ok` | OB-25 |
+| Keep log lines off spans: request, statement, storage and step failures are on them. A failed SQL statement then marks its span itself; today its log line does | OB-6, OB-24 |
 | Log a refused operation by its error's kind, for every error type (`ApiError` already does) | OB-7 |
 | Send `traceparent` alone | OB-19 |
 | The rule tests in CI: `promtool test rules` runs each query taken from the Grafana rule file | OB-17, OB-18 |
