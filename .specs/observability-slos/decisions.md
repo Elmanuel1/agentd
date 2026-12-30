@@ -54,7 +54,7 @@ All come from Prometheus on the local stack.
 | API speed | response time, without event streams and work polling, which wait on purpose | `http.server.request.duration`, by route | p90 at most 100 ms, p99 at most 500 ms |
 | Agent turns | turns that end `end_turn`, `requires_action` or `budget_reached`, over all turns, each thread's counted on its own | `agentd.loop.turns`, by stop reason | 99% |
 | Step start | a due step's wait for a worker | `agentd.loop.step_wait` | p99 at most 5 s |
-| Stream delivery | an event's commit to its send to the session's open streams | `agentd.stream.delivery_lag` | p99 at most 1 s |
+| Stream delivery | an event's commit to its broadcast to the session's open streams on a replica | `agentd.stream.delivery_lag` | p99 at most 1 s |
 | Fire lag | a scheduled fire's start after its due time | `agentd.scheduler.fire.lag` | p99 at most 60 s |
 | Scheduled fires | fires that ran or were skipped, over those and the dropped ones | `agentd.scheduler.fires`, by outcome | 99% |
 | Webhooks | deliveries answered 2xx within 3 attempts, over all that ended | `agentd.webhook.deliveries`, by outcome | 99% |
@@ -62,9 +62,9 @@ All come from Prometheus on the local stack.
 ## Known limits
 
 - With little traffic one failure spends much of a 99% budget. The rules page no one today, so nothing is done about it.
-- Stream delivery measures events read from the live stream, when a replica hands them to its open streams. The
-  way to each client is not measured, nor is a client cut off because it reads too slowly. An event a stream fills in
-  from the log records nothing.
+- Stream delivery takes one sample for each event on each replica that follows the session, just before the broadcast its
+  open streams share. It takes none per stream: the way from the broadcast to each client is not measured, nor is a
+  client cut off because it reads too slowly. An event a stream fills in from the log records nothing.
 - A webhook delivery whose end cannot be saved is not counted, nor is a turn or delivery saved just before its process
   stops.
 - A grader that fails does not show in the turns target.
