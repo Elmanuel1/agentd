@@ -13,7 +13,7 @@ def name(prefix: str) -> str:
 def test_an_agent_serves_every_required_field(client: anthropic.Anthropic) -> None:
     agent = client.beta.agents.create(
         name=name("sdk-agent"),
-        model="claude-sonnet-4-6",
+        model="claude-sonnet-5-5",
         mcp_servers=[{"type": "url", "name": "gh", "url": "https://mcp.example.com"}],
         tools=[
             {"type": "agent_toolset_20260401", "configs": [{"name": "web_fetch"}],
@@ -34,7 +34,7 @@ def test_an_agent_serves_every_required_field(client: anthropic.Anthropic) -> No
 
 
 def test_an_update_needs_no_version_and_merges_metadata(client: anthropic.Anthropic) -> None:
-    agent = client.beta.agents.create(name=name("sdk-upd"), model="claude-sonnet-4-6", metadata={"a": "1", "b": "2"})
+    agent = client.beta.agents.create(name=name("sdk-upd"), model="claude-sonnet-5-5", metadata={"a": "1", "b": "2"})
     updated = client.beta.agents.update(agent.id, description="d", metadata={"a": None, "c": "3"})
     assert updated.version == agent.version + 1
     assert updated.metadata == {"b": "2", "c": "3"}
@@ -44,21 +44,21 @@ def test_an_update_needs_no_version_and_merges_metadata(client: anthropic.Anthro
 
 def test_up_to_256_tools_are_accepted(client: anthropic.Anthropic) -> None:
     tools = [{"type": "custom", "name": f"t{i}", "description": "d", "input_schema": {"type": "object"}} for i in range(200)]
-    agent = client.beta.agents.create(name=name("sdk-tools"), model="claude-sonnet-4-6", tools=tools)
+    agent = client.beta.agents.create(name=name("sdk-tools"), model="claude-sonnet-5-5", tools=tools)
     assert len(agent.tools) == 200
 
 
 def test_archived_agents_are_listed_only_on_request(client: anthropic.Anthropic) -> None:
-    agent = client.beta.agents.create(name=name("sdk-arch"), model="claude-sonnet-4-6")
+    agent = client.beta.agents.create(name=name("sdk-arch"), model="claude-sonnet-5-5")
     client.beta.agents.archive(agent.id)
     assert agent.id not in {a.id for a in client.beta.agents.list()}
     assert agent.id in {a.id for a in client.beta.agents.list(include_archived=True)}
 
 
 def test_a_coordinator_roster_resolves_to_versions(client: anthropic.Anthropic) -> None:
-    worker = client.beta.agents.create(name=name("sdk-worker"), model="claude-sonnet-4-6")
+    worker = client.beta.agents.create(name=name("sdk-worker"), model="claude-sonnet-5-5")
     lead = client.beta.agents.create(
-        name=name("sdk-lead"), model="claude-sonnet-4-6",
+        name=name("sdk-lead"), model="claude-sonnet-5-5",
         multiagent={"type": "coordinator", "agents": [worker.id, {"type": "self"}]},
     )
     members = lead.multiagent.agents

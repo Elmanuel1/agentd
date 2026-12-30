@@ -3,15 +3,17 @@
 
 use shared::page::filters::CreatedRange;
 use shared::ports::BoxFuture;
-use shared::{ApiError, Pagination, Timestamp, WorkspaceId};
+use shared::{ApiError, Order, Pagination, Timestamp, WorkspaceId};
 use std::future::Future;
 
 use crate::events::{Event, EventId};
 use crate::types::{Session, SessionId, SessionStatus, ThreadId};
 
+mod engine;
 mod reads;
 
-pub use reads::{Head, NativeSessionEventReads, SessionEventReads, Tail};
+pub use engine::{Calls, EngineEvents, EngineReads, NativeEngineReads, ThreadRead};
+pub use reads::{NativeSessionEventReads, SessionEventReads};
 
 mod native;
 pub use native::{NativeSessionEventLog, NativeSessionReplace, NativeSessionsStore};
@@ -28,16 +30,6 @@ pub enum StoreError {
     /// The backing store failed (infrastructure error).
     #[error("store backend: {0}")]
     Backend(#[source] shared::BackendError),
-}
-
-/// List order.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Order {
-    /// Oldest first.
-    Asc,
-    /// Newest first.
-    #[default]
-    Desc,
 }
 
 /// The sessions list's filters.
@@ -95,8 +87,14 @@ pub trait SessionReplace: Send + Sync {
 
 /// Persistence port.
 pub trait SessionsStore: SessionReplace {
-    /// Insert a session.
-    fn insert<'a>(&'a self, ws: &'a WorkspaceId, s: Session) -> BoxFuture<'a, Result<(), StoreError>>;
+    /// Insert a session with `initial` as its first events, in one commit
+    /// that also wakes its step when there are any.
+    fn insert<'a>(
+        &'a self,
+        ws: &'a WorkspaceId,
+        s: Session,
+        initial: &'a [Event],
+    ) -> BoxFuture<'a, Result<(), StoreError>>;
     /// Fetch a session.
     fn get<'a>(
         &'a self,
@@ -128,15 +126,6 @@ pub enum Wake {
     Step,
 }
 
-/// Which log an append writes to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Append {
-    /// Any: the events follow those already logged.
-    Always,
-    /// Only an empty one: a log that has events is left as it is.
-    IfEmpty,
-}
-
 /// Refuses results, given the calls they answer and the results already saved;
 /// accepted, it answers each result's thread, its call's.
 pub type AnswerCheck<'a> = dyn Fn(&[Event]) -> Result<Vec<Option<ThreadId>>, ApiError> + Send + Sync + 'a;
@@ -144,17 +133,16 @@ pub type AnswerCheck<'a> = dyn Fn(&[Event]) -> Result<Vec<Option<ThreadId>>, Api
 /// A session's append-only event log. It has its own lifecycle: the engine
 /// appends to it while the session row is unchanged, and the events list and
 /// stream read it on its own.
-pub trait SessionEventLog: SessionEventReads {
+pub trait SessionEventLog: SessionEventReads + EngineReads {
     /// Append `events`, in order, to the log of an existing session, under
-    /// the session's append lock, as `append` allows; whether it appended.
+    /// the session's append lock.
     fn append_events<'a>(
         &'a self,
         ws: &'a WorkspaceId,
         id: &'a SessionId,
         events: &'a [Event],
         wake: Wake,
-        append: Append,
-    ) -> BoxFuture<'a, Result<bool, StoreError>>;
+    ) -> BoxFuture<'a, Result<(), StoreError>>;
     /// Stamp `at` on those of `ids` not processed yet; the events it stamped,
     /// in log order.
     fn update_processed_at<'a>(

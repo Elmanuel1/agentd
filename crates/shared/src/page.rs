@@ -17,10 +17,12 @@ use crate::error::ApiError;
 
 pub mod filters;
 mod id_cursor;
+mod order;
 mod query;
 mod spec;
 
 pub use id_cursor::{IdCursor, IdPage};
+pub use order::Order;
 pub use query::ListQuery;
 pub use spec::{ListSpec, Messages, UnknownParams};
 

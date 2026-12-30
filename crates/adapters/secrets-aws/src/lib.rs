@@ -3,7 +3,9 @@
 //!
 //! Each credential is one secret, `<prefix>/<workspace>/<vault>/<credential>`,
 //! encrypted under one customer-managed KMS key and tagged with its workspace,
-//! its vault and `managed-by=agentd`. Credentials and region come from
+//! its workspace's proxy namespace (`workspace_ns`), its vault,
+//! `managed-by=agentd` and, for an `environment_variable` credential,
+//! `credential_type`. Credentials and region come from
 //! [`aws_common::sdk_config`]. Secret values cross this crate only as
 //! [`SecretString`], and no error it returns carries a value or an AWS error
 //! message: only the secret name and the AWS error code. Nothing is cached:

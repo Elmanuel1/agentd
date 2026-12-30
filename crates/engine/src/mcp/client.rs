@@ -7,7 +7,7 @@ use std::time::Duration;
 use reqwest::StatusCode;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap};
 use serde_json::{Value, json};
-use shared::net::{Guard, NetError};
+use shared::net::{Caller, Guard, NetError};
 
 /// The protocol version agentd speaks, as live's client falls back to it.
 pub const PROTOCOL: &str = "2025-11-25";
@@ -76,16 +76,17 @@ impl std::fmt::Debug for Rpc {
 
 impl Rpc {
     /// A caller of `url` through `guard`, which refuses an internal address
-    /// before any request is sent (MC-11).
+    /// before any request is sent (MC-11) and signals it, naming `caller`.
     pub async fn open(
         guard: &Guard,
         url: &str,
+        caller: &Caller,
         bearer: Option<String>,
         session: Option<String>,
         timeout: Duration,
     ) -> Result<Self, Failure> {
         let url: reqwest::Url = url.parse().map_err(|_| Failure::Unreachable)?;
-        let client = guard.client(&url, timeout).await?;
+        let client = guard.client(&url, timeout, caller).await?;
         Ok(Self { client, url, bearer, session, next: 1 })
     }
 

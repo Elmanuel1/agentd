@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use shared::ContentBlock;
 
 use crate::model::{Block, ModelResponse};
+use crate::turn::history::{Kept, cut_marker};
 use crate::turn::policy::{Disposition, Toolbox};
 
 /// What the reply leads to.
@@ -30,6 +31,15 @@ pub(super) struct Led {
     pub(super) engine: Vec<(EventId, Value)>,
 }
 
+/// What the thread's log says about the reply this call may continue.
+pub(super) struct Prior<'a> {
+    /// The text so far of the reply this call continues; empty when it
+    /// continues none.
+    pub(super) earlier: String,
+    /// What the loop kept beside the log's events.
+    pub(super) kept: &'a Kept,
+}
+
 /// One model call, as the reply's events need it.
 pub(super) struct Call<'a> {
     pub(super) turn: &'a Turn,
@@ -38,25 +48,46 @@ pub(super) struct Call<'a> {
     pub(super) tools: &'a Toolbox,
     /// Keep the session running while its worker runs built-in calls.
     pub(super) cloud: bool,
-    /// The client sent events during the call, which the next call takes.
+    /// Events for this thread arrived during the call, which its next call takes.
     pub(super) more: bool,
     pub(super) session: &'a Session,
     pub(super) log: &'a [Event],
     /// The outcome round the call grades, for the grader's thread.
     pub(super) grading: Option<&'a Outcome>,
+    /// Serve the reply's thinking summary on `agent.thinking`
+    /// (`AGENTD_THINKING_DISPLAY=summarized`); live serves none.
+    pub(super) show_thinking: bool,
+    /// A reply cut off at the output cap is continued by the next call;
+    /// `false` once the turn has made all the continuations it may.
+    pub(super) continues: bool,
+    /// The text so far of the reply this call continues, which a grade
+    /// continued across calls starts with.
+    pub(super) earlier: &'a str,
 }
 
 /// The reply's events, and how the step ends.
 pub(super) fn led(c: &Call<'_>, r: &ModelResponse) -> Led {
     let (turn, start, tools, cloud, more) = (c.turn, c.start, c.tools, c.cloud, c.more);
+    // A reply cut off, by the output cap or a full window, keeps what it finished: its signed
+    // thinking and its text. A call it cut off did not run, and its model
+    // makes it again in the call that continues it.
+    let cut = r.cut_off();
     let (mut events, mut engine) = (Vec::new(), Vec::new());
     if r.thought {
-        let thinking = turn.event(AgentEvent::Thinking { content: None });
         let blocks: Vec<&Block> = r
             .content
             .iter()
-            .filter(|b| matches!(b, Block::Thinking { .. } | Block::RedactedThinking { .. }))
+            .filter(|b| match b {
+                Block::Thinking { signature, .. } => !cut || !signature.is_empty(),
+                Block::RedactedThinking { .. } => true,
+                _ => false,
+            })
             .collect();
+        let content = c
+            .show_thinking
+            .then(|| Some(summary(&blocks)).filter(|s| !s.is_empty()).or_else(|| r.reasoning.clone()))
+            .flatten();
+        let thinking = turn.event(AgentEvent::Thinking { content });
         engine.extend((!blocks.is_empty()).then(|| (thinking.id.clone(), json!({ "thinking": blocks }))));
         events.push(thinking);
     }
@@ -75,7 +106,7 @@ pub(super) fn led(c: &Call<'_>, r: &ModelResponse) -> Led {
     let (mut calls, mut after) = (Vec::new(), Vec::new());
     let (mut waiting, mut parked, mut unknown) = (Vec::new(), false, false);
     let mut evaluation = None;
-    for (_, name, input) in r.tool_uses() {
+    for (_, name, input) in r.tool_uses().filter(|_| !cut) {
         let call = match tools.disposition(name) {
             Some(Disposition::Custom) => {
                 turn.event(AgentEvent::CustomToolUse { name: name.to_owned(), input: input.clone() })
@@ -121,6 +152,15 @@ pub(super) fn led(c: &Call<'_>, r: &ModelResponse) -> Led {
                         .into_iter()
                         .partition(|e| matches!(e.payload, EventPayload::Agent(AgentEvent::ToolUse { .. })));
                 calls.extend(call);
+                // Kept beside each send: whether it opened its thread, so a
+                // replay after compaction still tells a start from a follow-up.
+                for (k, sent) in led.iter().enumerate().filter(|(_, e)| super::status::is_send(e)) {
+                    let opened = k
+                        .checked_sub(1)
+                        .and_then(|p| led.get(p))
+                        .is_some_and(|c| super::status::opens(c, sent));
+                    engine.push((sent.id.clone(), json!({ "opened": opened })));
+                }
                 after.extend(led);
                 continue;
             }
@@ -153,8 +193,11 @@ pub(super) fn led(c: &Call<'_>, r: &ModelResponse) -> Led {
         Block::Text { text } => Some(text.as_str()),
         _ => None,
     });
-    let grade =
-        c.grading.filter(|_| calls.is_empty()).zip(grade::graded(&said.collect::<Vec<_>>().join("\n")));
+    let grade = c.grading.filter(|_| calls.is_empty() && !cut).zip(grade::graded(&format!(
+        "{}{}",
+        c.earlier,
+        said.collect::<Vec<_>>().join("\n")
+    )));
     if let Some((outcome, grade)) = grade {
         let primary = Thread::primary(c.session).turn();
         let (end, eval) = grade::verdict(&primary, outcome, &grade, r.usage.clone());
@@ -169,9 +212,21 @@ pub(super) fn led(c: &Call<'_>, r: &ModelResponse) -> Led {
         // agentd asks every call at standard speed.
         model_usage: SpanModelUsage { tokens: r.usage.clone(), speed: Some(ModelSpeed::Standard) },
     });
-    engine.extend(usage::nanos(r).map(|c| (end.id.clone(), usage::kept(c))));
+    // Marks the call the next one continues: the conversation asks its model
+    // to go on after it, and the turn counts it against its continuations.
+    let kept = cut_marker(usage::nanos(r).map(usage::kept), r, c.continues);
+    engine.extend(kept.map(|k| (end.id.clone(), k)));
     events.push(end);
     events.extend(after);
+    // The turn goes on with the call that continues the reply; at its last
+    // continuation the step stops it (`step.rs`).
+    if cut {
+        let end = match c.continues {
+            true => StepEnd::Again,
+            false => StepEnd::Done,
+        };
+        return Led { events, end, idle: None, evaluation, engine };
+    }
     let end = match (parked, unknown || more) {
         (true, _) => StepEnd::Requeue,
         (false, true) => StepEnd::Again,
@@ -183,4 +238,17 @@ pub(super) fn led(c: &Call<'_>, r: &ModelResponse) -> Led {
         (true, true) => None,
     };
     Led { events, end, idle, evaluation, engine }
+}
+
+/// The readable text of a reply's thinking blocks, a paragraph each; a
+/// redacted block has none.
+fn summary(blocks: &[&Block]) -> String {
+    let texts: Vec<&str> = blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Thinking { thinking, .. } if !thinking.trim().is_empty() => Some(thinking.trim()),
+            _ => None,
+        })
+        .collect();
+    texts.join("\n\n")
 }

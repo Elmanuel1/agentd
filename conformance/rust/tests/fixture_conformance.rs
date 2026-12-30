@@ -17,10 +17,11 @@ use axum::http::{Request, StatusCode};
 use blobs_s3::{BlobStore, S3BlobStore, S3Config};
 use conformance::diff;
 use http_body_util::BodyExt;
+use organizations::registry::OrganizationsStore;
 use shared::ports::fire::FireRegistry;
 
 use shared::Timestamp;
-use store_postgres::{PgBackend, PgFireClaims};
+use store_postgres::{PgBackend, PgFireClaims, PgOrganizationsStore};
 use tower::ServiceExt;
 
 const KEY: &str = "conformance-key";
@@ -49,8 +50,10 @@ async fn app() -> Option<Router> {
         .await
         .unwrap(),
     );
+    let org = format!("org_c{stamp}");
+    PgOrganizationsStore::new(backend.clone()).create(&shared::OrgId::new(&org)).await.unwrap();
     let mut keys = StaticKeySource::default();
-    keys.register(KEY, &format!("org_c{stamp}"), &format!("wrkspc_c{stamp}"), "apikey_01conf");
+    keys.register(KEY, &org, &format!("wrkspc_c{stamp}"), "apikey_01conf");
     let load = Arc::new(store_postgres::PgLoad::new(backend.diesel.clone()));
     let backends = Backends {
         fires: Arc::new(FireRegistry::new(Arc::new(PgFireClaims::new(backend.clone())))),
@@ -61,16 +64,15 @@ async fn app() -> Option<Router> {
         environment_keys: Arc::new(test_support::NoEnvironmentKeys),
         system: api::SystemKeys {
             work_tokens: shared::hash::KeyRing::single(vec![1; 32]),
-            placeholders: shared::hash::KeyRing::single(vec![2; 32]),
+            proxy_url: work::ProxyUrl::default(),
             api_base_url: "http://agentd.test".into(),
         },
-        extra_models: Vec::new(),
         metrics: Arc::new(api::telemetry::Metrics::global()),
         signals: Arc::new(sessions::signals::LocalSignals::default()),
+        live: Arc::new(sessions::live::LocalLive::default()),
         load,
         role: api::config::Role::All,
         guard: shared::net::Guard::default(),
-        webhooks: std::sync::Arc::default(),
     };
     Some(build_router(AppState::build(backends).unwrap()))
 }

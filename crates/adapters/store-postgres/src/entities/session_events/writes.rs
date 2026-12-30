@@ -56,8 +56,9 @@ pub(crate) async fn insert(
     ws: &WorkspaceId,
     id: &SessionId,
     events: &[&str],
-    docs: Vec<serde_json::Value>,
+    mut docs: Vec<serde_json::Value>,
 ) -> Result<usize, diesel::result::Error> {
+    docs.iter_mut().for_each(crate::replace_nul);
     // One statement: the events land only while their session row exists, so
     // a delete that removed the session first leaves no orphan behind.
     diesel::sql_query(

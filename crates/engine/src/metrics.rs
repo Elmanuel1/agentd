@@ -45,7 +45,7 @@ fn instruments() -> &'static Instruments {
                 .build(),
             compactions: m
                 .u64_counter("agentd.loop.compactions")
-                .with_description("Compaction calls, by outcome")
+                .with_description("Compactions, by outcome, mode and reason")
                 .build(),
             mcp_calls: m
                 .u64_counter("agentd.loop.mcp_calls")
@@ -88,9 +88,12 @@ pub(crate) fn appended(events: &[Event]) {
     }
 }
 
-/// A compaction call that ended `outcome` (`compacted`, `no_summary`, `failed`).
-pub(crate) fn compaction(outcome: &'static str) {
-    instruments().compactions.add(1, &[KeyValue::new("outcome", outcome)]);
+/// A compaction that ended `outcome` (`compacted`, `no_summary`, `failed`),
+/// written by `mode` for `reason` (`estimate`, `context_full`).
+pub(crate) fn compaction(outcome: &'static str, mode: &'static str, reason: &'static str) {
+    let attributes =
+        [KeyValue::new("outcome", outcome), KeyValue::new("mode", mode), KeyValue::new("reason", reason)];
+    instruments().compactions.add(1, &attributes);
 }
 
 /// An MCP tool call that ended `outcome` (`ok`, `tool_error`, `unreachable`).

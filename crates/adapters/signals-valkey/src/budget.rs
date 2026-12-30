@@ -5,7 +5,6 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use engine::model::budget::{Admit, NativeModelBudget};
-use redis::RedisError;
 use shared::BackendError;
 
 use crate::valkey::{Shared, Valkey};
@@ -35,8 +34,8 @@ impl std::fmt::Debug for ValkeyBudget {
 impl ValkeyBudget {
     /// A budget of `requests` and `tokens` per provider and minute, either
     /// unlimited when `None`, on `valkey`.
-    pub fn connect(valkey: &Valkey, requests: Option<u64>, tokens: Option<u64>) -> Result<Self, RedisError> {
-        Ok(Self { conn: valkey.shared()?, requests, tokens })
+    pub fn connect(valkey: &Valkey, requests: Option<u64>, tokens: Option<u64>) -> Self {
+        Self { conn: valkey.shared(), requests, tokens }
     }
 }
 
@@ -96,11 +95,11 @@ mod tests {
 
     async fn over_budget_waits(valkey: &Valkey) {
         let provider = format!("test-{}-{}", std::process::id(), uuid::Uuid::new_v4());
-        let budget = ValkeyBudget::connect(valkey, Some(2), None).unwrap();
+        let budget = ValkeyBudget::connect(valkey, Some(2), None);
         assert_eq!(budget.admit(&provider).await.unwrap(), Admit::Yes);
         assert_eq!(budget.admit(&provider).await.unwrap(), Admit::Yes);
         assert!(matches!(budget.admit(&provider).await.unwrap(), Admit::Later(s) if (1..=60).contains(&s)));
-        let tokens = ValkeyBudget::connect(valkey, None, Some(100)).unwrap();
+        let tokens = ValkeyBudget::connect(valkey, None, Some(100));
         let other = format!("{provider}-tokens");
         assert_eq!(tokens.admit(&other).await.unwrap(), Admit::Yes);
         tokens.spend(&other, 100).await.unwrap();
@@ -113,7 +112,7 @@ mod tests {
     #[tokio::test]
     async fn with_valkey_down_the_budget_answers_an_error_so_the_step_waits() {
         let down = Valkey::open("redis://127.0.0.1:1", false).unwrap();
-        let budget = ValkeyBudget::connect(&down, Some(2), None).unwrap();
+        let budget = ValkeyBudget::connect(&down, Some(2), None);
         assert!(budget.admit("anthropic").await.is_err());
     }
 }

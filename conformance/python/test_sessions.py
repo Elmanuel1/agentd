@@ -1,6 +1,7 @@
 """Sessions, events, the stream and resources through the SDK."""
 
 import io
+import os
 import threading
 import time
 import uuid
@@ -13,9 +14,15 @@ def name(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:8]}"
 
 
+def user_events(page) -> list[str]:
+    # A user.message starts a turn whose status and span events interleave
+    # with the client's by processed_at, as soon as the loop takes it.
+    return [e.type for e in page.data if e.type.startswith("user.")]
+
+
 @pytest.fixture
 def setup(client: anthropic.Anthropic):
-    agent = client.beta.agents.create(name=name("sdk-sess-agent"), model="claude-sonnet-4-6")
+    agent = client.beta.agents.create(name=name("sdk-sess-agent"), model="claude-sonnet-5-5")
     env = client.beta.environments.create(name=name("sdk-sess-env"))
     return agent, env
 
@@ -29,7 +36,7 @@ def test_the_stream_names_every_event_and_ends_with_session_deleted(client, setu
         for event in client.beta.sessions.events.stream(session.id):
             seen.append(event.type)
 
-    reader = threading.Thread(target=read)
+    reader = threading.Thread(target=read, daemon=True)
     reader.start()
     time.sleep(0.5)
     client.beta.sessions.events.send(session.id, events=[{"type": "user.message", "content": [{"type": "text", "text": "hi"}]}])
@@ -53,10 +60,41 @@ def test_create_takes_budget_initial_events_and_overrides(client, setup) -> None
         budget={"type": "limit", "max_list_cost": {"amount": "500", "currency": "USD"}},
         initial_events=[{"type": "user.message", "content": [{"type": "text", "text": "start"}]}],
     )
+    assert session.status == "running"
     assert session.agent.system == "override"
     assert session.budget.max_list_cost.amount == "500"
-    events = client.beta.sessions.events.list(session.id)
-    assert [e.type for e in events.data] == ["user.message"]
+    assert user_events(client.beta.sessions.events.list(session.id)) == ["user.message"]
+
+
+def test_a_create_with_initial_events_streams_its_turn_to_idle(client) -> None:
+    agent = client.beta.agents.create(name=name("sdk-sess-run"), model=os.environ.get("AGENTD_TEST_MODEL", "claude-sonnet-5-5"))
+    env = client.beta.environments.create(name=name("sdk-sess-env"))
+    session = client.beta.sessions.create(
+        agent=agent.id, environment_id=env.id,
+        initial_events=[{"type": "user.message", "content": [{"type": "text", "text": "Reply with the single word pong."}]}],
+    )
+    assert session.status == "running"
+    # The stream carries only events after it opens; the turn may have started,
+    # so the history is listed once the stream is open and the stream adds the rest.
+    stream = client.beta.sessions.events.stream(session.id)
+    seen = {e.id: e for e in client.beta.sessions.events.list(session.id, limit=1000)}
+
+    def tail() -> None:
+        for event in stream:
+            seen.setdefault(event.id, event)
+            if event.type == "session.status_idle":
+                return
+
+    if not any(e.type == "session.status_idle" for e in seen.values()):
+        reader = threading.Thread(target=tail, daemon=True)
+        reader.start()
+        reader.join(timeout=120)
+    stream.close()
+    events = list(seen.values())
+    types = [e.type for e in events]
+    assert "session.status_idle" in types, f"the turn did not end within 120 s: {types}"
+    assert types.count("user.message") == 1 and "session.status_running" in types and "agent.message" in types
+    assert [e for e in events if e.type == "session.status_idle"][-1].stop_reason.type == "end_turn"
 
 
 def test_update_merges_metadata_and_clears_on_null(client, setup) -> None:
@@ -114,7 +152,7 @@ def test_events_take_the_runner_limit_and_filters(client, setup) -> None:
     page = client.beta.sessions.events.list(session.id, limit=1000, types=["user.interrupt"])
     assert [e.type for e in page.data] == ["user.interrupt"]
     newest = client.beta.sessions.events.list(session.id, order="desc")
-    assert [e.type for e in newest.data] == ["user.interrupt", "user.message"]
+    assert user_events(newest) == ["user.interrupt", "user.message"]
 
 
 def test_tool_results_and_rich_content_are_accepted(client, setup) -> None:

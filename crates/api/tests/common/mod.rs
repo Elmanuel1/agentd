@@ -16,6 +16,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use blobs_s3::{BlobStore, S3BlobStore, S3Config};
 use http_body_util::BodyExt;
+use sessions::live::{LiveStreams, LocalLive};
 use sessions::signals::{LocalSignals, Signals};
 use sessions::store::DatabaseLoad;
 use shared::ports::fire::FireRegistry;
@@ -23,17 +24,17 @@ use shared::ports::keys::material::{self, KeyKind};
 use shared::ports::keys::{KeyPepper, PepperRing};
 use shared::ports::secrets::{ExposeSecret, SecretString};
 
+use organizations::registry::OrganizationsStore;
 use shared::{AuthContext, OrgId, Timestamp, WorkspaceId};
-use store_postgres::{PgBackend, PgFireClaims};
+use store_postgres::{PgBackend, PgFireClaims, PgOrganizationsStore};
 use test_support::{MemorySecretStore, StaticAdminKeys, StaticKeySource};
 use tower::ServiceExt;
 use vaults::variables::VaultCredentials;
-use work::{CloudVariables, Placeholders, WorkService, WorkTokens};
+use work::{CloudVariables, ProxyUrl, WorkService, WorkTokens};
 
 pub const KEY: &str = "test-key-work-a";
 pub const KEY_B: &str = "test-key-work-b";
 pub const WORK_KEY: [u8; 32] = [1; 32];
-pub const EGRESS_KEY: [u8; 32] = [2; 32];
 /// Live's 403 for an environment key off its routes.
 pub const SCOPE: &str = "OAuth token does not meet scope requirement any_of(org:sessions:claude_code, \
                          user:developer, user:sessions:claude_code, workspace:developer)";
@@ -57,26 +58,25 @@ impl DatabaseLoad for Unloaded {
     }
 }
 
-/// How one app replica streams: its signals and the load it reads.
+/// How one app replica streams: its live streams, its signals and the load it reads.
 pub struct Streaming {
+    pub live: Arc<dyn LiveStreams>,
     pub signals: Arc<dyn Signals>,
     pub load: Arc<dyn DatabaseLoad>,
     pub role: Role,
     /// Where it may connect for a tenant.
     pub guard: shared::net::Guard,
-    /// The webhook endpoints its writes send to.
-    pub webhooks: Arc<webhooks::Webhooks>,
 }
 
 impl Default for Streaming {
-    /// Signals in this app alone, never overloaded, reaching no internal address.
+    /// Live streams and signals in this app alone, never overloaded, reaching no internal address.
     fn default() -> Self {
         Self {
+            live: Arc::new(LocalLive::default()),
             signals: Arc::new(LocalSignals::default()),
             load: Arc::new(Unloaded),
             role: Role::All,
             guard: shared::net::Guard::default(),
-            webhooks: Arc::default(),
         }
     }
 }
@@ -95,18 +95,17 @@ fn app(
         environment_keys: Arc::new(env_keys.clone()),
         system: SystemKeys {
             work_tokens: shared::hash::KeyRing::single(WORK_KEY.to_vec()),
-            placeholders: shared::hash::KeyRing::single(EGRESS_KEY.to_vec()),
+            proxy_url: ProxyUrl::default(),
             api_base_url: "http://agentd.test".into(),
         },
         fires: Arc::new(FireRegistry::new(Arc::new(PgFireClaims::new(pg.clone())))),
         fire_sources: None,
-        extra_models: Vec::new(),
         metrics: Arc::new(api::telemetry::Metrics::global()),
         signals: streaming.signals,
+        live: streaming.live,
         load: streaming.load,
         role: streaming.role,
         guard: streaming.guard,
-        webhooks: streaming.webhooks,
     };
     build_router(AppState::build(backends).unwrap())
 }
@@ -140,6 +139,7 @@ impl Rig {
         if !enabled() {
             return None;
         }
+        test_support::install_prices();
         let url = std::env::var("DATABASE_URL")
             .unwrap_or_else(|_| "postgres://agentd:agentd@localhost:5432/agentd".into());
         let backend = PgBackend::connect(&url).await.unwrap();
@@ -155,6 +155,7 @@ impl Rig {
             .unwrap(),
         );
         let (org, ws, ws_b) = (format!("org_w{s}"), format!("wrkspc_a{s}"), format!("wrkspc_b{s}"));
+        PgOrganizationsStore::new(backend.clone()).create(&OrgId::new(&org)).await.unwrap();
         let mut keys = StaticKeySource::default();
         keys.register(KEY, &org, &ws, "apikey_01a");
         keys.register(KEY_B, &org, &ws_b, "apikey_01b");
@@ -172,10 +173,7 @@ impl Rig {
             sessions: stores.sessions.clone(),
             vaults: VaultCredentials::new(stores.vault_credentials.clone()),
         });
-        let cloud = CloudVariables {
-            source: reach,
-            placeholders: Placeholders::new(&shared::hash::KeyRing::single(EGRESS_KEY.to_vec())),
-        };
+        let cloud = CloudVariables { source: reach, proxy: ProxyUrl::default() };
         let work = Arc::new(
             WorkService::new(
                 stores.work.clone(),
@@ -271,13 +269,25 @@ impl Rig {
         bytes: &str,
         scope_id: Option<&str>,
     ) -> (StatusCode, serde_json::Value) {
+        let fields: Vec<_> = scope_id.map(|s| ("scope_id", s)).into_iter().collect();
+        self.upload_with(auth, name, bytes, &fields).await
+    }
+
+    /// `POST /v1/files` with `fields` beside the file.
+    pub async fn upload_with(
+        &self,
+        auth: Auth<'_>,
+        name: &str,
+        bytes: &str,
+        fields: &[(&str, &str)],
+    ) -> (StatusCode, serde_json::Value) {
         let boundary = "agentdboundary";
         let mut body = format!(
             "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: text/plain\r\n\r\n{bytes}\r\n"
         );
-        if let Some(scope) = scope_id {
+        for (field, value) in fields {
             body += &format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"scope_id\"\r\n\r\n{scope}\r\n"
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n{value}\r\n"
             );
         }
         body += &format!("--{boundary}--\r\n");

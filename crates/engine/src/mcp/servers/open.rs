@@ -5,6 +5,7 @@ use agents::AgentSnapshot;
 use agents::types::McpServer;
 use sessions::events::{Event, EventPayload, SessionEvent};
 use sessions::types::Session;
+use shared::net::{Caller, Path};
 use shared::{BackendError, WorkspaceId};
 
 use super::super::Mcp;
@@ -49,6 +50,19 @@ impl Mcp {
                 .map_or(log, |i| log.get(i..).unwrap_or_default());
             turn.iter().filter_map(is_mcp_error).collect()
         };
+        let organization = servers.org.as_ref().map(|o| o.as_str().to_owned()).unwrap_or_default();
+        let caller = |name: &str| Caller {
+            path: Path::McpCall,
+            organization: organization.clone(),
+            workspace: ws.as_str().to_owned(),
+            resource: format!(
+                "session {} agent {} v{} server {name}",
+                session.id.as_str(),
+                agent.id.as_str(),
+                agent.version
+            ),
+            api_key: None,
+        };
         servers.list = agent
             .config
             .mcp_servers
@@ -56,6 +70,7 @@ impl Mcp {
             .map(|McpServer::Url { name, url }| Server {
                 name: name.clone(),
                 url: url.clone(),
+                caller: caller(name),
                 allowed: reqwest::Url::parse(url)
                     .ok()
                     .and_then(|u| u.host_str().map(|h| env.mcp_allowed(h)))

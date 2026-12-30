@@ -4,11 +4,11 @@
 
 use std::collections::HashSet;
 
-use shared::{ApiError, AuthContext, Pagination, WorkspaceId};
+use shared::{ApiError, AuthContext, Order, Pagination, WorkspaceId};
 
 use super::{SessionsService, map_store};
 use crate::events::{Event, EventId, EventPayload, SessionEvent, StopReason};
-use crate::store::{EventFilter, Order, Wake};
+use crate::store::{EventFilter, Wake};
 use crate::types::{Session, SessionStatus};
 
 impl SessionsService {

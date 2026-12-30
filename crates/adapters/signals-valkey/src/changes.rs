@@ -15,7 +15,7 @@ use redis::streams::{
     StreamAutoClaimOptions, StreamAutoClaimReply, StreamId, StreamReadOptions, StreamReadReply,
 };
 use redis::{AsyncCommands, RedisResult, SetExpiry, SetOptions};
-use shared::ports::changes::{self, ChangeHandler};
+use shared::ports::changes::{self, ChangeHandler, Source};
 use shared::ports::fire::FireRegistry;
 
 use crate::fires::Fires;
@@ -81,6 +81,16 @@ impl ValkeyChanges {
             .collect()
     }
 
+    /// Trim the streams of `tables`, which no handler reads (a reader trims its own), and the delete
+    /// messages: each keeps what its readers' groups need, or its last week while no group reads it.
+    pub fn trim_unread(&self, tables: &[String]) {
+        let sources = tables.iter().map(|t| Source::Table(t.clone())).chain([Source::Messages]);
+        for source in sources {
+            let stream = source.topic(&self.prefix);
+            drop(tokio::spawn(trim::every(self.valkey.clone(), stream, Keep::NeededOrNewer(trim::UNREAD))));
+        }
+    }
+
     /// Run the fires an external scheduler writes to `<prefix>.fires`.
     pub fn spawn_fires(&self, fires: Arc<FireRegistry>) -> tokio::task::JoinHandle<()> {
         let stream = format!("{}.fires", self.prefix);
@@ -131,6 +141,9 @@ impl ValkeyChanges {
         let mut entries = self.claim(conn, stream, 0).await?;
         if entries.is_empty() {
             entries = self.read(conn, stream).await?;
+        }
+        if !entries.is_empty() {
+            tracing::debug!(%stream, entries = entries.len(), "changes: an ordered pass took entries");
         }
         for entry in entries {
             if !handler.consume(&entry).await {
@@ -191,7 +204,7 @@ struct Changes(Arc<dyn ChangeHandler>);
 
 impl NativeConsumer for Changes {
     fn ordered(&self) -> bool {
-        self.0.ordered()
+        self.0.ordered() || self.0.keyed()
     }
 
     async fn consume(&self, entry: &StreamId) -> bool {

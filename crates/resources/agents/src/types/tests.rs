@@ -164,7 +164,7 @@ fn update_clears_on_null_and_merges_metadata() {
         r#"{"description":null,"tools":null,"metadata":{"k":"v"},"execution_identity":null}"#,
     )
     .unwrap();
-    let draft = req.apply_to(&agent, &ModelCatalog::default_catalog()).unwrap();
+    let draft = req.apply_to(&agent, &ModelCatalog::default()).unwrap();
     assert_eq!(draft.config.description, None);
     assert!(draft.config.tools.is_empty());
     assert_eq!(draft.metadata, shared::Metadata::from([("k", "v")]));
@@ -192,4 +192,31 @@ fn docs_stored_before_configs_were_resolved_still_read() {
     )
     .unwrap();
     assert!(matches!(t, Tool::AgentToolset { ref configs, .. } if configs[0].enabled));
+}
+
+#[test]
+fn an_advisor_model_the_catalog_refuses_gets_lives_error() {
+    let refused = |body: &str| {
+        let r: CreateAgentRequest = serde_json::from_str(body).unwrap();
+        r.into_draft(&ModelCatalog::default()).err().map(|e| e.message)
+    };
+    assert_eq!(
+        refused(
+            r#"{"name":"a","model":"claude-haiku-4-5","multiagent":
+            {"type":"multiagent_20261001","advisor":{"type":"enabled","model":"openai/gpt-x"}}}"#
+        )
+        .as_deref(),
+        Some("multiagent.advisor: model \"openai/gpt-x\": model is not supported")
+    );
+    assert_eq!(
+        refused(
+            r#"{"name":"a","model":"claude-haiku-4-5","multiagent":
+            {"type":"coordinator","agents":[{"type":"advisor","model":"not-a-model"}]}}"#
+        )
+        .as_deref(),
+        Some("multiagent.agents: \"advisor\" entry: model \"not-a-model\": model is not supported")
+    );
+    let ok = r#"{"name":"a","model":"claude-haiku-4-5","multiagent":
+        {"type":"multiagent_20261001","advisor":{"type":"enabled","model":"claude-opus-4-6"}}}"#;
+    assert_eq!(refused(ok), None);
 }

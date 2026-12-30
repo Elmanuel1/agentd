@@ -29,7 +29,7 @@ customer; a `cloud` environment's workers belong to Anthropic.
    session, events, skills and memory store endpoints the official worker calls, with live's behaviour. A session's
    work token also reads its session's mounted files and saves its outputs through the files endpoints, for
    `agentd-worker`'s sidecar; live refuses this (decision D24). This is the one departure from live. A `cloud` session's `environment_variable`
-   credentials reach the worker as signed placeholders in the work secret's `environment_variables` (D28); our `cloud`
+   credentials reach the worker as placeholders in the work secret's `environment_variables` (D63); our `cloud`
    deployment attaches the values at egress, outside the sandbox, as live's `cloud` does (D25, D38).
 4. Workers run outside agentd, in a separate container project, `agentd-worker`, that speaks only the public API. A customer runs it
    for `self_hosted` environments; we run it for `cloud` environments, polling agentd's runtime queue with our own
@@ -59,7 +59,7 @@ customer; a `cloud` environment's workers belong to Anthropic.
 - Every built-in tool call round-trips through the event log: the loop parks it as `agent.tool_use`, a worker answers
   with `user.tool_result`, and the result queues the session's next step.
 - agentd runs two roles from one binary, the API and loop workers, each scaled on its own.
-- The loop owns each thread's context: it clears old tool results and writes summary checkpoints into the event log
+- The loop owns each thread's context: it caps each tool result and writes summary checkpoints into the event log
   (D31), and never deletes an event.
 - At launch agentd runs as one container on tosspaper's existing host and Postgres (D34); the separate services,
   RDS Proxy and envelope encryption are settings and later plans, each with its trigger.

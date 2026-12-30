@@ -5,7 +5,7 @@ use shared::{ApiError, AuthContext, Timestamp, Usage};
 
 use super::{SessionsService, map_store};
 use crate::events::{Event, EventPayload, SessionEvent, SpanEvent};
-use crate::store::{Append, Wake};
+use crate::store::Wake;
 use crate::types::{
     Session, SessionThread, ThreadId, ThreadStats, ThreadStatus, ThreadTag, primary_thread_id,
 };
@@ -59,10 +59,9 @@ impl SessionsService {
             };
             let (ws, session) = (&ctx.workspace, &thread.session_id);
             self.events
-                .append_events(ws, session, std::slice::from_ref(&ev), Wake::No, Append::Always)
+                .append_events(ws, session, std::slice::from_ref(&ev), Wake::No)
                 .await
                 .map_err(map_store(session))?;
-            self.publish(ws, session).await;
         }
         self.thread(ctx, raw_id, tid).await
     }

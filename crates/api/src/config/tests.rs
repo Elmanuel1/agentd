@@ -16,7 +16,6 @@ fn config(vars: &[(&str, &str)]) -> Result<Config, ConfigError> {
         ("AGENTD_API_BASE_URL".into(), "http://agentd:8080".into()),
         ("AGENTD_VALKEY_URL".into(), "redis://valkey:6379".into()),
         ("AGENTD_WORK_TOKEN_KEYS".into(), "k1:000102030405060708090a0b0c0d0e0f".into()),
-        ("AGENTD_PLACEHOLDER_KEYS".into(), "k1:101112131415161718191a1b1c1d1e1f".into()),
         ("AGENTD_API_KEY_PEPPERS".into(), "p1:202122232425262728292a2b2c2d2e2f".into()),
     ]);
     all.extend(vars.iter().map(|(k, v)| ((*k).into(), (*v).into())));
@@ -35,14 +34,13 @@ fn defaults_select_postgres_s3_and_aws_secrets() {
 }
 
 #[test]
-fn list_prices_come_from_openrouter_s_model_list_unless_the_url_is_empty() {
-    let prices = |vars: &[(&str, &str)]| config(vars).unwrap().model_prices_url;
-    assert_eq!(prices(&[]).as_deref(), Some("https://openrouter.ai/api/v1/models"));
-    assert_eq!(
-        prices(&[("AGENTD_MODEL_PRICES_URL", "http://mirror/models")]).as_deref(),
-        Some("http://mirror/models")
-    );
-    assert_eq!(prices(&[("AGENTD_MODEL_PRICES_URL", "")]), None);
+fn e3_e6_e119_the_model_list_is_litellm_s_unless_the_url_names_another() {
+    let url = |vars: &[(&str, &str)]| config(vars).unwrap().model_prices_url;
+    let litellm =
+        "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
+    assert_eq!(url(&[]), litellm);
+    assert_eq!(url(&[("AGENTD_MODEL_PRICES_URL", "")]), litellm);
+    assert_eq!(url(&[("AGENTD_MODEL_PRICES_URL", "http://mirror/models")]), "http://mirror/models");
 }
 
 #[test]
@@ -190,8 +188,10 @@ fn aws_secret_options_come_from_config() {
     }
 }
 
+mod bedrock;
 mod connections;
 mod keys;
+mod output;
 mod scheduler;
 mod secrets;
 mod streams;

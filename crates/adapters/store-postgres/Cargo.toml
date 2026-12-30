@@ -13,6 +13,7 @@ api-keys = { workspace = true }
 deployments = { workspace = true }
 files = { workspace = true }
 environments = { workspace = true }
+user-profiles = { workspace = true }
 vaults = { workspace = true }
 webhooks = { workspace = true }
 skills = { workspace = true }
@@ -43,7 +44,8 @@ aws-lc-rs = { workspace = true }
 zeroize = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true }
+tracing-subscriber = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 api-keys = { workspace = true }
 chrono = { workspace = true }
 blobs-s3 = { workspace = true }

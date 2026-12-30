@@ -9,15 +9,23 @@ use std::future::Future;
 pub mod anthropic;
 mod block;
 pub mod budget;
+mod error;
+mod http;
+mod limits;
 mod list_cost;
+pub mod list_reads;
 pub mod openai;
+pub mod openrouter_list;
 pub mod price_feed;
 pub mod retry;
 pub mod router;
 mod windows;
 
-pub use block::Block;
-pub use router::{ModelRouter, Provider as ModelProvider, ProviderConfig};
+pub use block::{Block, compactions_as_text};
+pub use error::{ErrorClass, ModelError, causes, retry_after};
+pub use limits::{Limits, UNSTREAMED_MAX_TOKENS};
+pub use router::{ModelRouter, ProviderConfig};
+pub use shared::route::CompactionMode;
 
 /// Who said a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,14 +57,37 @@ pub struct ModelTool {
     pub input_schema: serde_json::Value,
 }
 
+/// A request to summarise the conversation instead of answering (CP-7, CP-8).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Compact {
+    /// Who writes the summary.
+    pub mode: CompactionMode,
+    /// What it must carry.
+    pub instructions: String,
+}
+
+/// The thread's last model call, when it went to the model of the next one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PreviousCall {
+    /// Every input token it reported, cached ones included.
+    pub prompt_tokens: u64,
+    /// How many of the thread's last two calls, newest first, were turns on
+    /// that model: each one's last message is in the request. 0 after a
+    /// compaction.
+    pub turns: usize,
+}
+
 /// A completion request.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ModelRequest {
-    /// Model id, as the agent names it.
+    /// Model id: as the agent names it to the router, and as the provider
+    /// names it to the provider's client.
     pub model: String,
-    /// The agent's name, sent as the request's user; the scripted model
-    /// plays each agent its own script.
+    /// The agent's name, which no provider is sent; the in-process scripted
+    /// model plays each agent its own script.
     pub agent: String,
+    /// The person the call is for, as the provider is told: an opaque id.
+    pub end_user: String,
     /// System prompt.
     pub system: String,
     /// Conversation.
@@ -67,37 +98,57 @@ pub struct ModelRequest {
     pub max_tokens: u32,
     /// Reasoning effort (`low` … `max`), when the agent sets one.
     pub effort: Option<String>,
-    /// Summarise the conversation instead of answering, with these
-    /// instructions (CP-7, CP-8).
-    pub compact: Option<String>,
+    /// Summarise the conversation instead of answering.
+    pub compact: Option<Compact>,
+    /// Send a signed compaction block as it came; otherwise its summary goes
+    /// as the user's text.
+    pub compaction_blocks: bool,
+    /// The session has a budget, so a call no list prices is not made.
+    pub budgeted: bool,
+    /// The thread's last model call, for the cache points of a model that
+    /// takes them.
+    pub previous: Option<PreviousCall>,
+    /// Ask for a readable summary of the model's thinking
+    /// (`AGENTD_THINKING_DISPLAY=summarized`); otherwise the API's default.
+    pub summarized_thinking: bool,
 }
 
 /// Why the model stopped.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StopKind {
     /// It finished its turn.
+    #[default]
     EndTurn,
     /// It wants its tool calls run.
     ToolUse,
     /// It hit the output cap.
     MaxTokens,
+    /// The conversation filled its context window.
+    ContextFull,
     /// It summarised the conversation into a compaction block.
     Compaction,
 }
 
 /// A completion response.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ModelResponse {
     /// Text and tool calls, in order.
     pub content: Vec<Block>,
     /// Why it stopped.
     pub stop: StopKind,
+    /// The provider's own word for why it stopped.
+    #[serde(default)]
+    pub finish: Option<String>,
     /// Token usage.
     pub usage: ModelUsage,
     /// The model reasoned before answering (reported as `agent.thinking`).
     #[serde(default)]
     pub thought: bool,
+    /// Readable reasoning the provider returned beside its content, as an
+    /// OpenAI-compatible `message.reasoning`; never sent back to a model.
+    #[serde(default)]
+    pub reasoning: Option<String>,
     /// The request's list cost in USD; `None` when its model has no list price.
     #[serde(default)]
     pub cost: Option<f64>,
@@ -106,13 +157,7 @@ pub struct ModelResponse {
 impl ModelResponse {
     /// A response that only says `text`.
     pub fn text(text: impl Into<String>) -> Self {
-        Self {
-            content: vec![Block::text(text)],
-            stop: StopKind::EndTurn,
-            usage: ModelUsage::default(),
-            thought: false,
-            cost: None,
-        }
+        Self { content: vec![Block::text(text)], ..Self::default() }
     }
 
     /// The tool calls it asks for.
@@ -122,39 +167,10 @@ impl ModelResponse {
             _ => None,
         })
     }
-}
 
-/// Errors from the model backend.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum ModelError {
-    /// Worth retrying: rate limits, overload, 5xx, transport.
-    #[error("model call failed (retryable): {0}")]
-    Retryable(String),
-    /// Worth retrying, no sooner than the provider's `retry-after`.
-    #[error("model call failed (retry after {1:?}): {0}")]
-    RetryAfter(String, std::time::Duration),
-    /// Not worth retrying: bad request, auth, unknown model.
-    #[error("model call failed: {0}")]
-    Fatal(String),
-}
-
-impl ModelError {
-    /// Classify an HTTP status from a provider, with its `retry-after`
-    /// seconds when it sent them.
-    pub fn from_status(status: u16, body: String, retry_after: Option<std::time::Duration>) -> Self {
-        let reason = format!("{status}: {body}");
-        let retryable = status == 408 || status == 409 || status == 429 || status >= 500;
-        match (retryable, retry_after) {
-            (false, _) => Self::Fatal(reason),
-            (true, Some(after)) => Self::RetryAfter(reason, after),
-            (true, None) => Self::Retryable(reason),
-        }
-    }
-
-    /// Read `retry-after` as seconds.
-    pub fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<std::time::Duration> {
-        let secs = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?.trim().parse::<f64>().ok()?;
-        (secs.is_finite() && secs >= 0.0).then(|| std::time::Duration::from_secs_f64(secs))
+    /// The reply was cut off: at the output cap, or by a full context window.
+    pub fn cut_off(&self) -> bool {
+        matches!(self.stop, StopKind::MaxTokens | StopKind::ContextFull)
     }
 }
 
@@ -162,21 +178,21 @@ impl ModelError {
 pub trait ModelClient: Send + Sync {
     /// One completion.
     fn complete(&self, req: ModelRequest) -> BoxFuture<'_, Result<ModelResponse, ModelError>>;
-    /// The model's context window in tokens, from its provider's model list.
-    fn window<'a>(&'a self, model: &'a str) -> BoxFuture<'a, Result<u64, ModelError>>;
+    /// The model's limits, from its provider's model list.
+    fn limits<'a>(&'a self, model: &'a str) -> BoxFuture<'a, Result<Limits, ModelError>>;
 }
 
 /// What an adapter implements to provide [`ModelClient`]; the methods are documented there.
 pub trait NativeModelClient: Send + Sync {
     fn complete(&self, req: ModelRequest) -> impl Future<Output = Result<ModelResponse, ModelError>> + Send;
-    fn window(&self, model: &str) -> impl Future<Output = Result<u64, ModelError>> + Send;
+    fn limits(&self, model: &str) -> impl Future<Output = Result<Limits, ModelError>> + Send;
 }
 
 impl<T: NativeModelClient> ModelClient for T {
     fn complete(&self, req: ModelRequest) -> BoxFuture<'_, Result<ModelResponse, ModelError>> {
         Box::pin(NativeModelClient::complete(self, req))
     }
-    fn window<'a>(&'a self, model: &'a str) -> BoxFuture<'a, Result<u64, ModelError>> {
-        Box::pin(NativeModelClient::window(self, model))
+    fn limits<'a>(&'a self, model: &'a str) -> BoxFuture<'a, Result<Limits, ModelError>> {
+        Box::pin(NativeModelClient::limits(self, model))
     }
 }

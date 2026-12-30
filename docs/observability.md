@@ -14,11 +14,12 @@ set (`docs/configuration.md`). Logs always go to stdout too.
 |---|---|---|---|---|
 | Inbound HTTP, every route and unknown paths | `telemetry::http::observe`, a layer on every route | `GET /v1/agents/{id}` with method, route, status code and request id; W3C `traceparent` is honoured | `http.server.request.duration` (s) by method, route template, status code; `http.server.active_requests` | `error` on 5xx, with the cause |
 | Event streams | the same layer, on `text/event-stream` responses | inside the request span | `agentd.sse.active_streams`, held until the client disconnects | |
+| Live streams | `sessions::service::stream`, in each session's tail | | `agentd.stream.fills` by `source` (`history`, read from the Valkey stream; `postgres`, read from the log); `agentd.stream.delivery_lag` (s), an event's send on a stream minus its commit, for events read from the live stream (a fill from the log records none) | `warn` on a failed read of the live stream or the log |
 | The step queue | `telemetry::steps`, a count every 10 s on every replica | | `agentd.loop.steps_due` and `agentd.loop.steps_leased`, the queue's due and leased steps; every replica reads the same table, so take the maximum, not the sum | `warn` |
 | The loop | `engine::metrics`, in every step | | `agentd.loop.step_wait` (s), a due step's wait for a worker; `agentd.loop.model_call_duration` (s) by provider and outcome, retries included; `agentd.loop.turns` by stop reason; `agentd.loop.events_read` per step and `agentd.loop.events_appended`; `agentd.loop.compactions` and `agentd.loop.mcp_calls` by outcome | `warn` on a failed step |
 | The change feed's slot | `telemetry::feed`, a read of the slot every 10 s on every replica | | `agentd.feed.slot.retained_wal` and `agentd.feed.slot.safe_wal` (bytes), `agentd.feed.slot.lost` (0 or 1), `agentd.feed.wal_written` (bytes, a counter); take the maximum across replicas; absent while the slot cannot be read | `warn` |
-| Resource history | `history`, in every recorded change | | `agentd.history.apply_delay` (s), how long after its commit a change reached history (buckets 0.1 s to 1 h) | `warn` on a store failure, retried; `error` on a change it cannot record |
 | Event retention | `sessions::retention`, every 5 minutes on the replica that holds its lock | | `agentd.retention.last_success` (s), when this replica last completed a run, while `AGENTD_EVENT_RETENTION_DAYS` is set | `warn` |
+| The cleanup sweep | `store_postgres::sweep`, every hour on the replica that holds its lock, the first an hour after the start | | | `info` after each run with the secrets and blobs removed and the removals that failed; `warn` on a failed removal or run |
 | Postgres statements | `telemetry::db`, diesel `Instrumentation` on every pooled connection | `SELECT postgres` and so on, under the request | `db.client.operation.duration` (s) by operation and outcome | `error`; a unique violation is `debug` (it is a 409) |
 | Postgres connections | the pool's setup hook | | a failed `CONNECT` in `db.client.operation.duration`; `db.client.connection.count` (idle, used), `.max`, `.pending_requests` | `error` |
 | Blobs, secrets | `telemetry::ports::Observed` around each port | `blobs.put`, `secrets.get` | `agentd.port.operation.duration` (s) by port, operation and outcome | `warn` |
@@ -26,9 +27,10 @@ set (`docs/configuration.md`). Logs always go to stdout too.
 | The scheduler | `telemetry::scheduler`, in the tick and the fire workers; the due count every 30 s on every replica | | `agentd.scheduler.fires` by `outcome` (`enqueued`, `ran`, `retried`, `skipped`, `dropped`); `agentd.scheduler.fire.lag` (s), a run's start minus its due time (buckets 0.5 s to 30 minutes); `agentd.scheduler.fires.due`, the due fires not done, the same table on every replica, so take the maximum | `warn` on a retry or a skip, `error` on a drop |
 
 Every boundary operation is covered: 49 route registrations plus the unknown-path fallback, every statement
-through the pool, all 3 operations of each of the 3 outbound ports, and every fire kind. Inside a request, time
-between boundaries is the request span's own time. Not covered: the schedule outbox's relay and the S3 SDK's
-internal retries (both log, but emit no metric).
+through the pool, every operation of the blob and secret ports (put, get, delete, list), and every fire kind. Inside a request, time
+between boundaries is the request span's own time. Not covered: the schedule outbox's relay, the S3 SDK's
+internal retries and the list-price read from `AGENTD_MODEL_PRICES_URL` (`engine::model::price_feed`, at start and
+once a day, `warn` when a read fails); all three log, but emit no metric.
 
 A 5xx response body says only `Internal server error` (or `Overloaded` for a 529), as the live API does. The
 real cause stays on the server, in the `request failed` log line and the span.

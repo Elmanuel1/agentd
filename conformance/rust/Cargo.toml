@@ -17,10 +17,12 @@ tokio = { workspace = true }
 
 [dev-dependencies]
 api = { workspace = true }
+organizations = { workspace = true }
 test-support = { workspace = true }
 store-postgres = { workspace = true }
 blobs-s3 = { workspace = true }
 sessions = { workspace = true }
+work = { workspace = true }
 
 [lints]
 workspace = true

@@ -4,7 +4,8 @@ mod archived;
 mod replace;
 mod terminate;
 
-use ::sessions::store::{NativeSessionsStore, Order, SessionFilter, StoreError};
+use ::sessions::events::Event;
+use ::sessions::store::{NativeSessionsStore, SessionFilter, StoreError, Wake};
 use ::sessions::types::{Session, SessionId, SessionStatus};
 use ::work::store::Reach;
 use chrono::{DateTime, Utc};
@@ -12,10 +13,10 @@ use diesel::result::{DatabaseErrorKind, Error::DatabaseError};
 use diesel::sql_types::{Array, BigInt, Bool, Jsonb, Nullable, Text, Timestamptz};
 use diesel::{BoolExpressionMethods, ExpressionMethods, OptionalExtension, QueryDsl};
 use diesel_async::{AsyncConnection, RunQueryDsl};
-use shared::{Pagination, Timestamp, WorkspaceId};
+use shared::{Order, Pagination, Timestamp, WorkspaceId};
 
-use super::loop_steps::forget;
-use super::session_events::lock;
+use super::loop_steps::{enqueue, forget};
+use super::session_events::{insert as append, lock};
 use super::work_items::stop::stop;
 use crate::schema::sessions;
 use crate::{DocRow, PgBackend, diesel_be, enum_str, parse_doc, pool_be, to_doc};
@@ -44,8 +45,11 @@ struct NewSession {
 }
 
 impl NativeSessionsStore for PgSessionsStore {
-    async fn insert(&self, ws: &WorkspaceId, s: Session) -> Result<(), StoreError> {
+    async fn insert(&self, ws: &WorkspaceId, s: Session, initial: &[Event]) -> Result<(), StoreError> {
         let mut conn = self.backend.diesel.write().await.map_err(pool_be)?;
+        let ids: Vec<&str> = initial.iter().map(|e| e.id.as_str()).collect();
+        let docs = initial.iter().map(to_doc).collect::<Result<Vec<_>, StoreError>>()?;
+        let id = s.id.clone();
         let row = NewSession {
             workspace_id: ws.as_str().to_owned(),
             session_id: s.id.as_str().to_owned(),
@@ -53,9 +57,21 @@ impl NativeSessionsStore for PgSessionsStore {
             created_at: s.created_at.as_datetime(),
             doc: to_doc(&s)?,
         };
-        match diesel::insert_into(sessions::table).values(row).execute(&mut conn).await {
+        // No other writer sees the row before this commit, so the events need
+        // no append lock.
+        let inserted = conn
+            .transaction::<_, diesel::result::Error, _>(async move |c| {
+                diesel::insert_into(sessions::table).values(row).execute(c).await?;
+                if ids.is_empty() {
+                    return Ok(());
+                }
+                append(c, ws, &id, &ids, docs).await?;
+                enqueue(c, ws, &id, Wake::Step).await
+            })
+            .await;
+        match inserted {
             Err(DatabaseError(DatabaseErrorKind::UniqueViolation, _)) => Err(StoreError::Conflict),
-            inserted => inserted.map(drop).map_err(diesel_be),
+            inserted => inserted.map_err(diesel_be),
         }
     }
 
@@ -80,24 +96,34 @@ impl NativeSessionsStore for PgSessionsStore {
                 // An append in flight commits first; a later one finds no session.
                 lock(c, id).await?;
                 let key = sessions::workspace_id.eq(ws.as_str()).and(sessions::session_id.eq(id.as_str()));
+                // The steps before the row, as a step's commit locks them.
+                forget(c, ws, id).await?;
                 let doc: Option<serde_json::Value> =
                     diesel::delete(sessions::table.filter(key).filter(sessions::status.ne(running)))
                         .returning(sessions::doc)
                         .get_result(c)
                         .await
                         .optional()?;
+                // Nothing deleted: no such session, or it is running. Either
+                // way the steps' delete rolls back.
                 let Some(doc) = doc else {
                     let status: Option<String> =
                         sessions::table.filter(key).select(sessions::status).first(c).await.optional()?;
-                    return Ok(Err(status.map_or(StoreError::NotFound, |_| StoreError::Conflict)));
+                    return Err(match status {
+                        None => diesel::result::Error::NotFound,
+                        Some(_) => diesel::result::Error::RollbackTransaction,
+                    });
                 };
                 stop(c, ws, id.as_str(), &Reach::default(), false, Timestamp::now()).await?;
-                forget(c, ws, id).await?;
                 super::mcp_connections::forget(c, ws, id).await?;
-                Ok(Ok(doc))
+                Ok(doc)
             })
             .await
-            .map_err(diesel_be)??;
+            .map_err(|e| match e {
+                diesel::result::Error::NotFound => StoreError::NotFound,
+                diesel::result::Error::RollbackTransaction => StoreError::Conflict,
+                e => diesel_be(e),
+            })?;
         parse_doc(doc)
     }
 

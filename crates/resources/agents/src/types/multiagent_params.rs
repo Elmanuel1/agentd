@@ -3,7 +3,8 @@
 //! service resolves them before storing.
 
 use serde::Deserialize;
-use shared::Patch;
+use shared::limits::ModelCatalog;
+use shared::{ApiError, Patch};
 
 use super::multiagent::{Advisor, Toggle};
 
@@ -80,4 +81,26 @@ pub enum MultiagentParams {
         #[serde(default)]
         workflows: Patch<MembersParams>,
     },
+}
+
+impl MultiagentParams {
+    /// Refuses an advisor model `catalog` does not accept, in live's words.
+    pub fn check_models(&self, catalog: &ModelCatalog) -> Result<(), ApiError> {
+        let refused = |model: &str| !catalog.supports(model);
+        let why = match self {
+            Self::Coordinator { agents } => agents.iter().find_map(|a| match a {
+                AgentRefParams::Tagged(TaggedRefParams::Advisor { model }) if refused(model) => {
+                    Some(format!(
+                        "multiagent.agents: \"advisor\" entry: model \"{model}\": model is not supported"
+                    ))
+                }
+                _ => None,
+            }),
+            Self::V20261001 { advisor: Patch::Set(Advisor::Enabled { model }), .. } if refused(model) => {
+                Some(format!("multiagent.advisor: model \"{model}\": model is not supported"))
+            }
+            Self::V20261001 { .. } => None,
+        };
+        why.map_or(Ok(()), |m| Err(ApiError::invalid_request(m)))
+    }
 }

@@ -1,57 +1,43 @@
-//! Keeps this replica's list prices current from a model list
-//! (`AGENTD_MODEL_PRICES_URL`): read at start and once a day. A read
-//! that fails keeps the prices last read, or the built-in table before any.
+//! Keeps this replica's copy of LiteLLM's model list current
+//! (`AGENTD_MODEL_PRICES_URL`): the Anthropic API's and Bedrock's models,
+//! with their prices and Bedrock's limits.
 
-use std::time::Duration;
+use shared::prices::{Feed, install, reads};
 
-use shared::prices::{Feed, install};
+use super::list_reads::{self, Failure, Read};
 
-/// How often the list is read again.
-const EVERY: Duration = Duration::from_secs(24 * 60 * 60);
-/// How long one read may take.
-const TIMEOUT: Duration = Duration::from_secs(30);
-/// The largest list read; the public list is about 1 MB.
-const MAX_BYTES: usize = 16 << 20;
-
-/// Read the list at `url` now and once a day, for as long as the
-/// process runs.
-pub fn spawn(url: String) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let http = match reqwest::Client::builder().timeout(TIMEOUT).build() {
-            Ok(http) => http,
-            Err(e) => {
-                tracing::warn!(error = %e, "prices: no HTTP client; the built-in list prices stay");
-                return;
-            }
-        };
-        loop {
-            match read(&http, &url).await {
-                Ok(feed) if !feed.is_empty() => {
-                    tracing::debug!(url = %url, "prices: list prices read");
-                    install(feed);
-                }
-                Ok(_) => {
-                    tracing::warn!(url = %url, "prices: the list prices no Anthropic model; prices stay")
-                }
-                Err(e) => {
-                    tracing::warn!(url = %url, error = %e, "prices: the list cannot be read; prices stay")
-                }
-            }
-            tokio::time::sleep(EVERY).await;
-        }
-    })
+/// Read the list at `url` at start and once a day, for a deployment whose
+/// Bedrock region is `region`. The loop claims no step, and the API holds a
+/// budgeted create, until the first read ends.
+pub fn spawn(url: String, region: Option<String>) -> tokio::task::JoinHandle<()> {
+    reads::started();
+    list_reads::spawn("litellm", url, move |read| hold(&read, region.as_deref()), reads::ended)
 }
 
-async fn read(http: &reqwest::Client, url: &str) -> Result<Feed, String> {
-    let resp = http.get(url).send().await.map_err(|e| e.to_string())?;
-    let status = resp.status();
-    if !status.is_success() {
-        return Err(format!("HTTP {}", status.as_u16()));
+fn hold(read: &Read, region: Option<&str>) -> Result<(), Failure> {
+    let feed = Feed::parse(&read.list, region);
+    if feed.is_empty() {
+        return Err(Failure::new("no_priced_model", "it prices no Anthropic and no Bedrock model"));
     }
-    let body = resp.bytes().await.map_err(|e| e.to_string())?;
-    if body.len() > MAX_BYTES {
-        return Err(format!("the list is over {MAX_BYTES} bytes"));
+    let (anthropic, bedrock) = feed.counts();
+    install(feed);
+    tracing::info!(
+        list = "litellm", host = %read.host, bytes = read.bytes, anthropic, bedrock, "models: the model list is read"
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn e9_a_list_with_no_priced_model_keeps_the_one_last_read() {
+        test_support::install_prices();
+        let read = Read { list: json!({"data": []}), host: "h".into(), bytes: 1 };
+        assert!(hold(&read, None).is_err());
+        assert!(shared::prices::lists().models.unwrap().bedrock("amazon.nova-pro-v1:0").is_some());
     }
-    let list: serde_json::Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
-    Ok(Feed::parse(&list))
 }

@@ -3,7 +3,7 @@ use shared::metadata::MetadataPolicy;
 use shared::{ApiError, AuthContext, Pagination, Timestamp, Usage};
 
 use super::egress::{FireRefusal, check_mcp_egress};
-use super::events::validate_sendable;
+use super::events::{queued, validate_sendable};
 use super::{SessionsService, map_store, not_found, parse_id};
 use crate::events::{EventPayload, UserEvent};
 use crate::store::{SessionFilter, StoreError};
@@ -13,7 +13,8 @@ use crate::types::{
 };
 
 impl SessionsService {
-    /// `POST /v1/sessions`. `initial_events` are queued as the first input.
+    /// `POST /v1/sessions`. `initial_events` are queued as the first input,
+    /// in the session's insert, and the session starts `running` on them.
     pub async fn create(&self, ctx: &AuthContext, req: CreateSessionRequest) -> Result<Session, ApiError> {
         self.create_fired(ctx, req).await.map_err(FireRefusal::into_api)
     }
@@ -46,7 +47,7 @@ impl SessionsService {
         let initial: Vec<EventPayload> = req.initial_events.into_iter().map(EventPayload::User).collect();
         validate_sendable("initial_events", &initial)?;
         let requested = req.id.is_some();
-        if let Some(made) = self.made(ctx, req.id.as_ref(), &initial).await? {
+        if let Some(made) = self.made(ctx, req.id.as_ref()).await? {
             return Ok(made);
         }
         let mut agent = self.deps.resolve_agent(ctx, agent_ref.id(), agent_ref.version()).await?;
@@ -54,6 +55,7 @@ impl SessionsService {
             agent = overrides.apply(agent, &self.catalog)?;
         }
         if req.budget.is_some() {
+            shared::prices::reads::first().await;
             check_budgetable(&agent)?;
         }
         let environment = self.deps.resolve_environment(ctx, &environment_id).await?;
@@ -61,6 +63,10 @@ impl SessionsService {
             check_mcp_egress(&agent, &environment)?;
         }
         self.deps.check_vaults(ctx, &req.vault_ids).await?;
+        if let Some(id) = &req.user_profile_id {
+            self.deps.check_user_profile(ctx, id).await?;
+        }
+        let initial = queued(initial);
         let now = Timestamp::now();
         let session = Session {
             agent,
@@ -73,46 +79,41 @@ impl SessionsService {
             outcome_evaluations: vec![],
             resources: req.resources.into_iter().map(|r| r.into_resource(now)).collect(),
             stats: Stats::default(),
-            status: SessionStatus::Idle,
+            status: match initial.is_empty() {
+                true => SessionStatus::Idle,
+                false => SessionStatus::Running,
+            },
             title: req.title,
             tag: SessionTag::Session,
             updated_at: now,
             usage: Usage::default(),
             vault_ids: req.vault_ids,
             deployment_id: req.deployment_id,
+            user_profile_id: req.user_profile_id,
         };
         self.queue_work(ctx, &session, &environment).await?;
-        match self.store.insert(&ctx.workspace, session.clone()).await {
-            // An overlapping create of the same requested id inserted first:
-            // the work item is that session's, so it stays queued (DS-20).
+        match self.store.insert(&ctx.workspace, session.clone(), &initial).await {
+            Ok(()) => Ok(session),
+            // An overlapping create of the same requested id inserted first,
+            // with its initial events: the work item is that session's, so it
+            // stays queued (DS-20).
             Err(StoreError::Conflict) if requested => {
-                let made = self.made(ctx, Some(&session.id), &initial).await?;
-                return made.ok_or_else(|| not_found(session.id.as_str()).into());
+                self.made(ctx, Some(&session.id)).await?.ok_or_else(|| not_found(session.id.as_str()).into())
             }
             Err(e) => {
                 self.end_work(&ctx.workspace, &session.id).await;
-                return Err(map_store(&session.id)(e).into());
+                Err(map_store(&session.id)(e).into())
             }
-            Ok(()) => {}
         }
-        self.send_initial(ctx, &session, &initial).await?;
-        Ok(session)
     }
 
-    async fn made(
-        &self,
-        ctx: &AuthContext,
-        id: Option<&SessionId>,
-        initial: &[EventPayload],
-    ) -> Result<Option<Session>, ApiError> {
+    async fn made(&self, ctx: &AuthContext, id: Option<&SessionId>) -> Result<Option<Session>, ApiError> {
         let Some(id) = id else { return Ok(None) };
-        let session = match self.store.get(&ctx.workspace, id).await {
-            Ok(session) => session,
-            Err(StoreError::NotFound) => return Ok(None),
-            Err(e) => return Err(map_store(id)(e)),
-        };
-        self.send_initial(ctx, &session, initial).await?;
-        Ok(Some(session))
+        match self.store.get(&ctx.workspace, id).await {
+            Ok(session) => Ok(Some(session)),
+            Err(StoreError::NotFound) => Ok(None),
+            Err(e) => Err(map_store(id)(e)),
+        }
     }
 
     /// `GET /v1/sessions/{id}`.
@@ -176,14 +177,11 @@ impl SessionsService {
             s.status = SessionStatus::Terminated;
             s.updated_at = Timestamp::now();
             let kind = webhooks::EventKind::SessionTerminated;
-            let deliveries =
-                self.webhooks.deliveries(ctx.org.as_str(), ctx.workspace.as_str(), kind, s.id.as_str());
+            let deliveries = [webhooks::event(ctx.org.as_str(), ctx.workspace.as_str(), kind, s.id.as_str())];
             self.store
                 .replace(&ctx.workspace, &read, s.clone(), &deliveries)
                 .await
                 .map_err(map_store(&read.id))?;
-            // Every replica's streams of the session end.
-            self.publish(&ctx.workspace, &read.id).await;
         }
         Ok(s)
     }
@@ -197,7 +195,6 @@ impl SessionsService {
             StoreError::Conflict => ApiError::conflict_invalid_request("cannot delete a running session"),
             e => map_store(&id)(e),
         })?;
-        self.publish(&ctx.workspace, &id).await;
         // The session is gone, so no API reaches events left behind: they
         // are logged, not raised.
         if let Err(e) = self.events.delete_events_of(&[(ctx.workspace.clone(), id.clone())]).await {

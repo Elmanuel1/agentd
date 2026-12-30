@@ -5,6 +5,7 @@
 
 use async_trait::async_trait;
 use serde::Serialize;
+use shared::net::{Caller, Path};
 use shared::{ApiError, AuthContext, Timestamp};
 
 use crate::mcp::Refresh;
@@ -27,8 +28,8 @@ pub enum Probed {
 /// Sends `initialize` to an MCP server: the loop's MCP client.
 #[async_trait]
 pub trait McpProbe: Send + Sync {
-    /// `initialize` to `url` with `bearer`.
-    async fn initialize(&self, url: &str, bearer: &str) -> Probed;
+    /// `initialize` to `url` with `bearer`, for `caller`.
+    async fn initialize(&self, url: &str, bearer: &str, caller: &Caller) -> Probed;
 }
 
 /// The `mcp_probe` of an answer.
@@ -98,7 +99,14 @@ impl VaultsService {
             vault_id: vid.as_str().to_owned(),
         };
         let report = |http_response| Some(ProbeReport { http_response, method: "initialize" });
-        match probe.probe.initialize(&mcp_server_url, access_token.expose()).await {
+        let caller = Caller {
+            path: Path::McpValidate,
+            organization: ctx.org.as_str().to_owned(),
+            workspace: ctx.workspace.as_str().to_owned(),
+            resource: format!("credential {} in vault {}", cid.as_str(), vid.as_str()),
+            api_key: Some(ctx.api_key_id.clone()),
+        };
+        match probe.probe.initialize(&mcp_server_url, access_token.expose(), &caller).await {
             Probed::Answered => {}
             Probed::Failed(http_response) => {
                 v.status = "unknown";

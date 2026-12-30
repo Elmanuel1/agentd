@@ -6,9 +6,10 @@ use base64::engine::general_purpose::STANDARD;
 use hmac::{KeyInit, Mac};
 use sha2::Sha256;
 
-/// An endpoint's signing key, decoded from its `whsec_` secret.
+/// An endpoint's signing key, decoded from its `whsec_` secret. Its bytes are wiped when it is dropped, so a
+/// secret the endpoint cache let go of does not linger in memory.
 #[derive(Clone, PartialEq, Eq)]
-pub struct SigningSecret(Vec<u8>);
+pub struct SigningSecret(zeroize::Zeroizing<Vec<u8>>);
 
 impl std::fmt::Debug for SigningSecret {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -20,7 +21,7 @@ impl SigningSecret {
     /// `whsec_<base64>`, or the base64 alone.
     pub fn parse(secret: &str) -> Option<Self> {
         let key = secret.strip_prefix("whsec_").unwrap_or(secret);
-        STANDARD.decode(key).ok().filter(|k| !k.is_empty()).map(Self)
+        STANDARD.decode(key).ok().filter(|k| !k.is_empty()).map(|k| Self(zeroize::Zeroizing::new(k)))
     }
 }
 
@@ -31,6 +32,12 @@ pub fn sign(secret: &SigningSecret, id: &str, timestamp: i64, body: &str) -> Str
     };
     mac.update(format!("{id}.{timestamp}.{body}").as_bytes());
     format!("v1,{}", STANDARD.encode(mac.finalize().into_bytes()))
+}
+
+/// The `webhook-signature` header of `body` signed with each of `secrets`, separated by spaces: a receiver
+/// accepts it when any one matches a secret it holds.
+pub fn signatures(secrets: &[SigningSecret], id: &str, timestamp: i64, body: &str) -> String {
+    secrets.iter().map(|s| sign(s, id, timestamp, body)).collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]
@@ -46,5 +53,19 @@ mod tests {
             sign(&secret, "msg_p5jXN8AQM9LWM0D4loKWxJek", 1_614_265_330, body),
             "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
         );
+    }
+
+    #[test]
+    fn each_secret_adds_one_signature() {
+        let a = SigningSecret::parse("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw").unwrap();
+        let b = SigningSecret::parse("whsec_c2VjcmV0").unwrap();
+        let both = signatures(&[a.clone(), b.clone()], "msg_1", 1, "{}");
+        assert_eq!(both, format!("{} {}", sign(&a, "msg_1", 1, "{}"), sign(&b, "msg_1", 1, "{}")));
+    }
+
+    #[test]
+    fn a_secret_never_prints() {
+        let secret = SigningSecret::parse("whsec_c2VjcmV0").unwrap();
+        assert_eq!(format!("{secret:?}"), "SigningSecret(***)");
     }
 }

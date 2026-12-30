@@ -132,6 +132,9 @@ impl Fields {
         self.metadata.validate(MetadataPolicy::capped())?;
         let model = required("model", self.model)?.canonicalize();
         validate_model_supported(&model.id, catalog)?;
+        if let Patch::Set(m) = &multiagent {
+            m.check_models(catalog)?;
+        }
         let tools = self.tools.into_iter().map(ToolParams::resolve).collect::<Result<_, _>>()?;
         Ok(ConfigDraft {
             config: AgentConfig {

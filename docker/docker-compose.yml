@@ -8,12 +8,9 @@
 # port is bound to 127.0.0.1. Tools run on a worker that polls the session's
 # environment (`ant beta:worker poll`), outside this stack.
 #
-#   export POSTGRES_PASSWORD=$(openssl rand -hex 16)
-#   for v in AGENTD_API_KEY_PEPPERS AGENTD_WORK_TOKEN_KEYS AGENTD_PLACEHOLDER_KEYS AGENTD_SECRET_KEYS; do
-#     export "$v=k1:$(openssl rand -hex 32)"; done
-#   export AGENTD_OPENROUTER_API_KEY=...   # or AGENTD_ANTHROPIC_API_KEY, for the loop
-#   docker compose -f docker/docker-compose.yml up
-#   docker compose -f docker/docker-compose.yml logs keys   # the dev API key, printed once
+#   cp docker/.env.example docker/.env   # then set a model key in it
+#   docker compose -f docker/docker-compose.yml up -d
+#   docker compose -f docker/docker-compose.yml logs keys   # the dev API key, new on each start
 
 x-agentd: &agentd
   build:
@@ -38,7 +35,6 @@ x-agentd: &agentd
     # Key rings `<id>:<hex>,…`; the first signs or keys, the rest only verify.
     AGENTD_API_KEY_PEPPERS: ${AGENTD_API_KEY_PEPPERS:?set AGENTD_API_KEY_PEPPERS}
     AGENTD_WORK_TOKEN_KEYS: ${AGENTD_WORK_TOKEN_KEYS:?set AGENTD_WORK_TOKEN_KEYS}
-    AGENTD_PLACEHOLDER_KEYS: ${AGENTD_PLACEHOLDER_KEYS:?set AGENTD_PLACEHOLDER_KEYS}
     # The master keys vault credentials are sealed under, each 32 bytes.
     AGENTD_SECRET_KEYS: ${AGENTD_SECRET_KEYS:?set AGENTD_SECRET_KEYS}
     # agentd's runtime keys (`sk-ant-oat01-…`, current first) and the model keys.
@@ -63,14 +59,16 @@ services:
         condition: service_healthy
 
   # ── the dev API key, made through the CLI at startup ───────────────────
-  # Each start revokes the previous dev key and prints a new one, so exactly
-  # one is ever active.
+  # Each start makes the dev organization (on a restart it exists already, and
+  # the create says so), revokes the previous dev key and prints a new one, so
+  # exactly one is ever active.
   keys:
     <<: *agentd
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
-        agentd keys list
+        { agentd organization create --id org_dev || true; }
+        && agentd keys list
         | awk -F '\t' '$$3 == "wrkspc_01dev" && $$4 == "active" && $$7 == "dev" { print $$1 }'
         | xargs -r -n1 agentd keys revoke
         && agentd keys create --org org_dev --workspace wrkspc_01dev --name dev
@@ -152,7 +150,7 @@ services:
   # debezium/application.properties, from the WAL into Kafka. One instance:
   # a second could not take the replication slot.
   debezium:
-    image: quay.io/debezium/server:3.3.1.Final
+    image: quay.io/debezium/server:3.5.2.Final
     environment:
       DEBEZIUM_SOURCE_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       DEBEZIUM_SOURCE_OFFSET_STORAGE_JDBC_CONNECTION_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
@@ -181,6 +179,8 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_LOG_DIRS: /var/lib/kafka/data
+      # A session event's record: up to twice the API's 32 MiB body, as Debezium escapes the doc.
+      KAFKA_MESSAGE_MAX_BYTES: 75497472
     volumes:
       - kafka_data:/var/lib/kafka/data
     healthcheck:

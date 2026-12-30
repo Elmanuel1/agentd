@@ -1,149 +1,70 @@
-//! Fitting a thread's prompt to its model's window before a call, and the
-//! compaction call that runs instead of a turn once the prompt passes 80%
-//! of it (CP-4): it writes the thread's checkpoint and keeps the session due,
-//! so the next step takes the turn from the summary.
-
-use std::collections::HashMap;
+//! The compaction call that runs instead of a turn when the thread's prompt
+//! does not fit its model's window ([`super::fit`]): it writes the thread's
+//! checkpoint and keeps the session due, so the next step takes the turn from
+//! the summary.
 
 use agents::types::ModelSpeed;
-use sessions::events::{AgentEvent, Event, EventId, SpanEvent, SpanModelUsage, StopReason};
+use sessions::events::{AgentEvent, EventId, SpanEvent, SpanModelUsage, StopReason};
 use sessions::steps::{Claim, StepEnd};
 use sessions::types::{Session, SessionStatus};
 use shared::BackendError;
+use shared::prices::lists;
+use shared::route::route;
 
 use super::Loop;
-use super::grade::conversation;
+use super::fit::Compacting;
+use super::stall::abandoned;
 use super::team::Thread;
 use super::turn::{Turn, batch};
-use super::usage::{charged, kept, spent};
+use super::usage::{kept, provider, spent};
+use super::watch::interrupts;
 use crate::mcp::McpTool;
-use crate::model::{Message, ModelError, ModelProvider};
-use crate::turn::compact::checkpoint;
-use crate::turn::compact::estimate::estimate;
-use crate::turn::compact::prompt::{cap, clear};
-use crate::turn::compact::{BYTES_PER_TOKEN, Tier, summary};
-use crate::turn::history::{History, Kept, rebuild, thread_events};
-
-/// A compaction the step runs instead of its turn.
-pub(super) struct Compacting {
-    messages: Vec<Message>,
-    through: (EventId, i64),
-    instructions: String,
-    anthropic: bool,
-}
+use crate::model::{CompactionMode, ModelError, ModelRequest};
+use crate::turn::compact::summary;
 
 /// The call a step opened: its turn, its thread and its `span.model_request_start`.
 pub(super) struct Opened<'a> {
     pub(super) turn: &'a Turn,
     pub(super) thread: &'a Thread,
     pub(super) start: &'a EventId,
-    /// The session's exact list cost before the call.
-    pub(super) spent: u64,
-}
-
-/// What the step's call needs from the thread's log.
-pub(super) struct Log<'a> {
-    pub(super) read: &'a [Event],
-    pub(super) kept: &'a Kept,
-    pub(super) rubrics: &'a HashMap<String, String>,
 }
 
 impl Loop {
-    /// Cap and, past the clear tier, clear `history`'s tool results; the
-    /// compaction to run first when the prompt needs one (CP-4, CP-12) and
-    /// the last call was not a compaction that left no checkpoint (CP-10).
-    pub(super) async fn fit(
-        &self,
-        thread: &Thread,
-        log: &Log<'_>,
-        history: &mut History,
-    ) -> Result<Option<Compacting>, ModelError> {
-        let model = &thread.agent.config.model.id;
-        let window = self.models.retry.window(self.models.client.as_ref(), model).await?;
-        let scope = (!thread.primary).then(|| thread.id.clone());
-        let events = thread_events(log.read, scope.as_ref());
-        let view = checkpoint::view(&events, log.kept);
-        let c = self.models.compaction;
-        let tier = c.tier(estimate(&view), window);
-        let tidy = |messages: &mut Vec<Message>| {
-            cap(messages, c.tool_output_limit);
-            if tier != Tier::Whole {
-                clear(messages, c.keep_results);
-            }
-        };
-        tidy(&mut history.messages);
-        let redo = view.checkpoint.as_ref().is_some_and(|cp| cp.model != *model);
-        if (tier != Tier::Compact && !redo) || view.attempted {
-            return Ok(None);
-        }
-        let Some(cut) = summary::cut(&view.prompt) else { return Ok(None) };
-        // The oldest model calls go until the request fits the window (CP-11).
-        let from = {
-            let size = |from: usize| {
-                let part = view.prompt.get(from..cut).unwrap_or_default();
-                let n: usize = part.iter().map(|e| serde_json::to_string(e).map_or(0, |s| s.len())).sum();
-                u64::try_from(n).unwrap_or(u64::MAX) / BYTES_PER_TOKEN
-                    + view.checkpoint.as_ref().map_or(0, |c| c.bytes() / BYTES_PER_TOKEN)
-            };
-            let starts = view.prompt.iter().enumerate().filter(|(i, e)| {
-                *i < cut
-                    && matches!(
-                        e.payload,
-                        sessions::events::EventPayload::Span(SpanEvent::ModelRequestStart {})
-                    )
-            });
-            let mut from = 0;
-            for (i, _) in starts {
-                if size(from) * 10 <= window * 9 {
-                    break;
-                }
-                from = i;
-            }
-            from
-        };
-        let part: Vec<&Event> = view.prompt.get(from..cut).unwrap_or_default().to_vec();
-        let mut summarised = rebuild(&part, log.rubrics, log.kept);
-        if let Some(outcome) = &thread.grading {
-            summarised = conversation(outcome, log.rubrics, summarised);
-        }
-        let mut messages = summarised.messages;
-        if let Some(cp) = &view.checkpoint {
-            messages.insert(0, cp.message());
-        }
-        tidy(&mut messages);
-        let Some(last) = cut.checked_sub(1).and_then(|i| view.prompt.get(i)) else { return Ok(None) };
-        let seq = log.kept.get(&last.id).and_then(|k| k.get("seq")).and_then(serde_json::Value::as_i64);
-        let through = (last.id.clone(), seq.unwrap_or_default());
-        let anthropic = ModelProvider::of(model) == ModelProvider::Anthropic;
-        let instructions = summary::instructions(&view.prompt, anthropic);
-        Ok(Some(Compacting { messages, through, instructions, anthropic }))
-    }
-
     /// Run `c` with the turn's system prompt and tools, so the prompt cache
     /// holds, and commit its call's end and the thread's checkpoint. A call
     /// that fails or leaves no summary is ended as it came; the next step
-    /// takes the turn with the cleared prompt.
+    /// takes the turn with the whole prompt. A refused one runs again as a
+    /// handoff, unless the client interrupted the session meanwhile.
     pub(super) async fn compact(
         &self,
         claim: &Claim,
-        mut session: Session,
+        session: Session,
         opened: Opened<'_>,
         c: Compacting,
         mcp: &[McpTool],
     ) -> Result<(), BackendError> {
-        let Opened { turn, thread, start, spent: before } = opened;
-        let (_, mut request) = self.request(&session, thread, c.messages, mcp);
-        request.compact = Some(c.instructions);
+        let Opened { turn, thread, start } = opened;
+        let (_, mut request) = self.request(&claim.workspace, &session, thread, c.messages, mcp).await;
+        request.compaction_blocks &= c.ask.mode == CompactionMode::Provider;
+        let mut mode = c.ask.mode;
+        request.compact = Some(c.ask);
         let model = request.model.clone();
-        let provider = ModelProvider::of(&model).name();
         let (mut events, mut engine) = (Vec::new(), Vec::new());
-        match self.models.retry.call(self.models.client.as_ref(), request).await {
+        let (retry, client) = (&self.models.retry, self.models.client.as_ref());
+        let mut answer = retry.call(client, request.clone()).await;
+        let refused =
+            mode == CompactionMode::Provider && answer.as_ref().is_err_and(ModelError::refuses_request);
+        if refused && !self.interrupted(claim).await? {
+            mode = CompactionMode::Handoff;
+            let handoff = ModelRequest { compact: Some(c.handoff), compaction_blocks: false, ..request };
+            answer = retry.call(client, handoff).await;
+        }
+        let outcome = match answer {
             Ok(reply) => {
                 let (usage, cost) = spent(&reply);
-                if let Err(e) = self.models.budget.spend(provider, usage.input_tokens).await {
+                if let Err(e) = self.models.budget.spend(provider(&model), usage.input_tokens).await {
                     tracing::warn!(session = %claim.session, error = %e, "loop: could not count the call's tokens");
                 }
-                charged(&mut session, &usage, cost, before);
                 let end = turn.event(SpanEvent::ModelRequestEnd {
                     model_request_start_id: start.clone(),
                     is_error: false,
@@ -154,40 +75,62 @@ impl Loop {
                 });
                 engine.extend(cost.map(|c| (end.id.clone(), kept(c))));
                 events.push(end);
-                let cp = summary::checkpoint(&reply, &model, c.anthropic, c.through);
-                crate::metrics::compaction(cp.as_ref().map_or("no_summary", |_| "compacted"));
+                let cp = summary::checkpoint(&reply, &model, mode, c.through);
+                let outcome = cp.as_ref().map_or("no_summary", |_| "compacted");
                 if let Some(cp) = cp {
                     let compacted = turn.event(AgentEvent::ThreadContextCompacted {});
                     engine.push((compacted.id.clone(), cp.kept()));
                     events.push(compacted);
                 }
+                outcome
             }
             Err(e) => {
                 tracing::warn!(session = %claim.session, error = %e, "loop: a compaction call failed");
-                crate::metrics::compaction("failed");
-                events.extend(turn.failed(start, None));
+                events.extend(turn.failed(&claim.session, start, None));
+                "failed"
             }
-        }
+        };
+        crate::metrics::compaction(outcome, mode.as_str(), c.reason);
+        let anthropic_name = route(&model).and_then(|r| r.anthropic_name(&model));
+        let supported = lists().models.map(|m| {
+            anthropic_name.and_then(|name| m.anthropic(name)).is_some_and(|listed| listed.compaction)
+        });
+        tracing::info!(
+            session = %claim.session, thread = %thread.id, model = %model, anthropic_name,
+            supports_anthropic_compaction = supported.map_or("list not read".into(), |s| s.to_string()),
+            mode = mode.as_str(), reason = c.reason, outcome, "loop: the thread compacted"
+        );
         let mut done = batch(Vec::new(), Vec::new(), events);
         done.engine = engine;
-        self.commit(claim, StepEnd::Again, &done, &session).await?;
+        self.commit(claim, StepEnd::Again, &done, None).await?;
         Ok(())
     }
 
-    /// A call that cannot start because its model has no window ends the
-    /// turn as a failed model call.
+    /// Whether the client interrupted `claim`'s session. The session's own
+    /// step takes an interrupt and idles the session in one write, so the log
+    /// is read first: an interrupt it no longer queues shows in the status.
+    async fn interrupted(&self, claim: &Claim) -> Result<bool, BackendError> {
+        let (ws, id) = (&claim.workspace, &claim.session);
+        let queued = interrupts(self.stores.log.as_ref(), ws, id).await.map_err(BackendError::new)?;
+        let session = self.stores.sessions.get(ws, id).await.map_err(BackendError::new)?;
+        Ok(!queued.is_empty() || session.status != SessionStatus::Running)
+    }
+
+    /// A call that cannot start, because its model has no window or the
+    /// thread no longer fits it, ends the turn as a failed model call; a grader's round fails with it.
     pub(super) async fn unfit(
         &self,
         claim: &Claim,
-        turn: &Turn,
-        mut session: Session,
-        start: &EventId,
+        opened: Opened<'_>,
+        session: &Session,
         e: &ModelError,
     ) -> Result<(), BackendError> {
-        session.status = SessionStatus::Idle;
-        let mut events = turn.failed(start, Some(e));
-        events.extend(turn.idle(&session, StopReason::RetriesExhausted {}));
-        self.commit(claim, StepEnd::Done, &batch(Vec::new(), Vec::new(), events), &session).await?;
+        let Opened { turn, thread, start } = opened;
+        let mut events = turn.failed(&claim.session, start, Some(e));
+        let why = "The grader's model could not be called, before it gave a grade.";
+        let (stopped, verdict) = abandoned(turn, session, thread, StopReason::RetriesExhausted {}, why);
+        events.extend(stopped);
+        self.commit(claim, StepEnd::Done, &batch(Vec::new(), Vec::new(), events), verdict.as_ref()).await?;
         Ok(())
     }
 }

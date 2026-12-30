@@ -19,6 +19,7 @@ env:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -34,6 +35,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16-alpine
@@ -119,18 +121,15 @@ jobs:
         run: |
           docker rm -f debezium >/dev/null
           docker/debezium/start-ci.sh "${{ job.services.postgres.id }}" redis localhost:6379 false
-      - name: History and its faults on the Valkey feed
-        run: env -u AGENTD_KAFKA_BROKERS cargo test -p api --locked --test history --test history_faults
-        env:
-          AGENTD_FAULT_TESTS: "1"
-          AGENTD_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
-          AGENTD_FEED_CONTAINER: ${{ job.services.valkey.id }}
+      - name: The change feed on Valkey Streams
+        run: env -u AGENTD_KAFKA_BROKERS cargo test -p api --locked --test change_feed
       - if: failure()
         run: docker logs debezium 2>&1 | tail -200
 
   sdk:
     # The official SDKs, with only the base URL changed, against the built binary.
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     services:
       postgres:
         image: postgres:16-alpine
@@ -165,8 +164,11 @@ jobs:
       AGENTD_BASE_URL: http://127.0.0.1:8080
       AGENTD_API_BASE_URL: http://127.0.0.1:8080
       # The loop calls the scripted model as an OpenAI-compatible provider.
-      AGENTD_MODELS: mock/scripted
       AGENTD_MODEL_BASE_URL: http://127.0.0.1:18766/v1
+      # A pinned copy of LiteLLM's model list, so no case reads the live one.
+      AGENTD_MODEL_PRICES_URL: http://127.0.0.1:18766/model-prices.json
+      # The session cases that need a turn answered run their agent on it.
+      AGENTD_TEST_MODEL: openrouter/mock/scripted
       # Tools run on the official worker (`ant beta:worker poll`) on the runner.
       AGENTD_TEST_WORKER: "1"
       AGENTD_TEST_ORG: org_sdk
@@ -208,7 +210,7 @@ jobs:
       - name: Give agentd its keys through the environment
         # No KMS key is set, so credentials are sealed in Postgres, the default store.
         run: |
-          for var in AGENTD_API_KEY_PEPPERS AGENTD_WORK_TOKEN_KEYS AGENTD_PLACEHOLDER_KEYS AGENTD_SECRET_KEYS; do
+          for var in AGENTD_API_KEY_PEPPERS AGENTD_WORK_TOKEN_KEYS AGENTD_SECRET_KEYS; do
             ring="k1:$(openssl rand -hex 32)"
             echo "::add-mask::$ring"
             echo "$var=$ring" >> "$GITHUB_ENV"
@@ -216,6 +218,8 @@ jobs:
           model="mock-model-key-$(openssl rand -hex 8)"
           echo "::add-mask::$model"
           echo "AGENTD_OPENROUTER_API_KEY=$model" >> "$GITHUB_ENV"
+      - name: Create the SDK organization with the CLI
+        run: ./target/debug/agentd organization create --id org_sdk
       - name: Create the SDK API key with the CLI
         run: |
           key=$(./target/debug/agentd keys create --org org_sdk --workspace wrkspc_sdk --name sdk)
@@ -232,11 +236,13 @@ jobs:
           for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8080/ && exit 0; sleep 1; done
           cat agentd.log; exit 1
       - name: Python SDK (anthropic 2.3.0)
+        timeout-minutes: 10
         working-directory: conformance/python
         run: |
           pip install -r requirements.txt
           pytest -q
       - name: TypeScript SDK (@anthropic-ai/sdk 1.3.0)
+        timeout-minutes: 8
         working-directory: conformance/typescript
         run: |
           npm ci
@@ -246,6 +252,7 @@ jobs:
           distribution: temurin
           java-version: "21"
       - name: Java SDK (com.anthropic:anthropic-java 2.52.0)
+        timeout-minutes: 12
         working-directory: conformance/java
         run: ./gradlew test --no-daemon
       - name: Credentials were sealed in Postgres and deleted, none went to Secrets Manager, and no secret or key is logged
@@ -287,6 +294,7 @@ jobs:
 
   image:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3

@@ -14,8 +14,9 @@ use blobs_s3::{BlobStore, S3BlobStore, S3Config};
 use http_body_util::BodyExt;
 use shared::ports::fire::FireRegistry;
 
+use organizations::registry::OrganizationsStore;
 use shared::Timestamp;
-use store_postgres::{PgBackend, PgFireClaims};
+use store_postgres::{PgBackend, PgFireClaims, PgOrganizationsStore};
 use tower::ServiceExt;
 
 const KEY: &str = "test-key-workspace-a";
@@ -39,6 +40,7 @@ async fn app() -> Option<Router> {
     let blobs: Arc<dyn BlobStore> = Arc::new(S3BlobStore::connect(&s3_config(bucket)).await.unwrap());
     let stamp = unique_stamp();
     let org = format!("org_t{stamp}");
+    PgOrganizationsStore::new(backend.clone()).create(&shared::OrgId::new(&org)).await.unwrap();
     let mut keys = StaticKeySource::default();
     keys.register(KEY, &org, &format!("wrkspc_a{stamp}"), "apikey_01a");
     keys.register(KEY_B, &org, &format!("wrkspc_b{stamp}"), "apikey_01b");
@@ -52,16 +54,15 @@ async fn app() -> Option<Router> {
         environment_keys: Arc::new(test_support::NoEnvironmentKeys),
         system: api::SystemKeys {
             work_tokens: shared::hash::KeyRing::single(vec![1; 32]),
-            placeholders: shared::hash::KeyRing::single(vec![2; 32]),
+            proxy_url: work::ProxyUrl::default(),
             api_base_url: "http://agentd.test".into(),
         },
-        extra_models: Vec::new(),
         metrics: Arc::new(api::telemetry::Metrics::global()),
         signals: Arc::new(sessions::signals::LocalSignals::default()),
+        live: Arc::new(sessions::live::LocalLive::default()),
         load,
         role: api::config::Role::All,
         guard: shared::net::Guard::default(),
-        webhooks: std::sync::Arc::default(),
     };
     Some(build_router(AppState::build(backends).unwrap()))
 }
@@ -331,6 +332,9 @@ async fn deployment_create_and_internal_fire_through_http() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(runs["data"].as_array().unwrap().len(), 1);
     let sid = fired["run"]["session_id"].as_str().unwrap();
+    let (st, session) = call(&app, "GET", &format!("/v1/sessions/{sid}"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(session.get("user_profile_id").is_none(), "a schedule names no person: {session}");
     let (_, events) = call(&app, "GET", &format!("/v1/sessions/{sid}/events"), None).await;
     assert_eq!(events["data"][0]["type"], "user.message");
 

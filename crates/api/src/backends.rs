@@ -15,10 +15,11 @@ mod stores;
 pub use postgres::FireSources;
 pub use stores::Stores;
 
+use crate::telemetry::Metrics;
 use crate::telemetry::ports::Observed;
 use crate::telemetry::scheduler::SchedulerMetrics;
-use crate::telemetry::{self, Metrics};
 use api_keys::{AdminKeysService, ApiKeysService, EnvironmentKeysService};
+use sessions::live::LiveStreams;
 use sessions::signals::Signals;
 use sessions::store::DatabaseLoad;
 use shared::hash::KeyRing;
@@ -26,14 +27,10 @@ use shared::ports::blobs::BlobStore;
 use shared::ports::fire::FireRegistry;
 use shared::ports::keys::{AdminKeySource, EnvironmentKeySource, KeySource, PepperRing};
 use shared::ports::secrets::SecretError;
-use signals_valkey::{Valkey, ValkeySignals};
-use store_postgres::{PgDeliveryMarks, PgError, PgFireClaims, PgHistoryLog, ScheduleOutbox};
-use webhooks::WebhookSender;
+use signals_valkey::{Valkey, ValkeyLive, ValkeySignals};
+use store_postgres::{PgError, PgFireClaims};
 
 use crate::config::{BlobsConfig, Config, Role, StoreConfig, WorkConfig};
-
-/// The spacing of a webhook's attempts: live retries about 31 s apart (H-3).
-const WEBHOOK_RETRY: std::time::Duration = std::time::Duration::from_secs(31);
 
 /// One backend per port.
 pub struct Backends {
@@ -45,27 +42,25 @@ pub struct Backends {
     pub admin_keys: Arc<dyn AdminKeySource>,
     /// Environment key resolution, agentd's runtime key among them.
     pub environment_keys: Arc<dyn EnvironmentKeySource>,
-    /// The keys work tokens and placeholders are signed with.
+    /// The key ring work tokens are signed with, and where proxies are.
     pub system: SystemKeys,
     /// Where the schedulers deliver fires; the modules register their handlers here.
     pub fires: Arc<FireRegistry>,
     /// What delivers fires, started once the handlers are registered; none
     /// in a rig that fires nothing.
     pub fire_sources: Option<FireSources>,
-    /// Model ids agents may name beyond the built-in ones (`AGENTD_MODELS`).
-    pub extra_models: Vec<String>,
     /// The instruments every boundary records into.
     pub metrics: Arc<Metrics>,
-    /// How replicas tell each other a session changed.
+    /// How replicas tell each other a session has client events.
     pub signals: Arc<dyn Signals>,
+    /// The sessions' live streams, which the change feed appends to.
+    pub live: Arc<dyn LiveStreams>,
     /// The database's load, which new streams wait on.
     pub load: Arc<dyn DatabaseLoad>,
     /// What this replica runs; a `loop` replica serves no route.
     pub role: Role,
     /// Where agentd itself may connect for a tenant: MCP servers, token endpoints.
     pub guard: shared::net::Guard,
-    /// Each organization's webhook endpoints.
-    pub webhooks: Arc<webhooks::Webhooks>,
 }
 
 /// The deployment's own keys, from its configuration.
@@ -73,8 +68,8 @@ pub struct Backends {
 pub struct SystemKeys {
     /// Signs and verifies work tokens.
     pub work_tokens: KeyRing,
-    /// Signs and verifies `environment_variable` placeholders.
-    pub placeholders: KeyRing,
+    /// Where a `cloud` sandbox's egress proxy is, its `HTTPS_PROXY`.
+    pub proxy_url: work::ProxyUrl,
     /// agentd's API as a work secret's `api_base_url` names it.
     pub api_base_url: String,
 }
@@ -83,7 +78,7 @@ impl From<&WorkConfig> for SystemKeys {
     fn from(work: &WorkConfig) -> Self {
         Self {
             work_tokens: work.work_tokens.clone(),
-            placeholders: work.placeholders.clone(),
+            proxy_url: work.proxy_url.clone(),
             api_base_url: work.api_base_url.clone(),
         }
     }
@@ -140,10 +135,10 @@ impl Backends {
         let valkey =
             Valkey::open_trusting(&streams.valkey_url, streams.valkey_cluster, streams.valkey_ca.as_deref())
                 .map_err(|e| BootError::Signals(e.to_string()))?;
+        let live: Arc<dyn LiveStreams> = Arc::new(ValkeyLive::connect(&valkey));
         let (stores, load, keys, fires, sources) = match &config.store {
             store @ StoreConfig::Postgres { .. } => {
                 let retention = config.streams.retention.filter(|_| role.serves_api());
-                let hooks = config.webhooks.clone();
                 let outside = postgres::Outside { blobs, secrets };
                 let pg = postgres::connect(store, retention, &metrics, outside).await?;
                 let queue = PgFireClaims::new(pg.backend.clone());
@@ -153,32 +148,30 @@ impl Backends {
                 let registry = FireRegistry::new(Arc::new(queue.clone()));
                 let fires = Arc::new(registry.counting_enqueued(move |n| delivered.enqueued(n)));
                 let sink = scheduler::Sink::connect(&config.scheduler, &pg.backend).await?;
-                let feed = feed::ChangeFeed::from_config(streams, &valkey).await;
-                let sender =
-                    WebhookSender::new(hooks, PgDeliveryMarks::new(pg.backend.clone()), WEBHOOK_RETRY)
-                        .map_err(BootError::Signals)?;
-                drop(telemetry::feed::watch(&meter, pg.backend.diesel.clone(), &streams.changes_slot));
-                let log = Arc::new(PgHistoryLog::load(pg.backend.clone()).await?);
-                let mut handlers = history::recorders(log, telemetry::feed::apply_delay(&meter));
-                handlers.push(Arc::new(ScheduleOutbox::new(sink.port())));
-                handlers.push(Arc::new(sender));
-                drop(feed.spawn(handlers));
+                let feed = feed::start(
+                    streams,
+                    &valkey,
+                    &pg.backend,
+                    sink.port(),
+                    &config.webhooks,
+                    live.clone(),
+                    &meter,
+                )
+                .await?;
                 let keys = ApiKeysService::new(pg.stores.api_keys.clone(), peppers.clone());
                 let keys: Arc<dyn KeySource> = Arc::new(Observed::new(Arc::new(keys), metrics.clone()));
                 (pg.stores, pg.load, keys, fires, FireSources::new(sink, feed, queue, scheduling))
             }
         };
-        let signals: Arc<dyn Signals> =
-            Arc::new(ValkeySignals::connect(&valkey).map_err(|e| BootError::Signals(e.to_string()))?);
+        let signals: Arc<dyn Signals> = Arc::new(ValkeySignals::connect(&valkey));
         let admin = Arc::new(AdminKeysService::new(stores.admin_keys.clone(), peppers.clone()));
         let admin_keys: Arc<dyn AdminKeySource> = Arc::new(Observed::new(admin, metrics.clone()));
         let environment_keys = EnvironmentKeysService::new(stores.environment_keys.clone(), peppers)
             .with_runtime_keys(&config.keys.runtime);
         let system = SystemKeys::from(&config.work);
         if role.runs_loop() {
-            drop(crate::agent_loop::spawn(config, &stores, signals.clone(), &system).await?);
+            drop(crate::agent_loop::spawn(config, &stores, &valkey, signals.clone(), &system).await?);
         }
-        let extra_models = config.extra_models.clone();
         let environment_keys: Arc<dyn EnvironmentKeySource> = Arc::new(environment_keys);
         Ok(Self {
             stores,
@@ -188,13 +181,12 @@ impl Backends {
             system,
             fires,
             fire_sources: Some(sources),
-            extra_models,
             metrics,
             signals,
+            live,
             load,
             role,
             guard: shared::net::Guard::default(),
-            webhooks: config.webhooks.clone(),
         })
     }
 }

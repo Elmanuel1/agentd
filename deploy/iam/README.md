@@ -8,12 +8,16 @@ permission.
 With `aws_sm`, agentd keeps each vault credential in Secrets Manager as
 `PREFIX/<workspace>/<vault>/<credential>`; with `aws_ssm`, as the SecureString
 parameter `/PREFIX/<workspace>/<vault>/<credential>`. Either is encrypted under
-one customer-managed KMS key and tagged `workspace`, `vault` and
-`managed-by=agentd`. An `environment_variable` credential's secret is also
-tagged `credential_type=environment_variable`. The store holds nothing else:
-agentd's own keys come from its environment. Only agentd's role, and an
-operator running `agentd vault-secrets` as it, can read them. Sandboxes and
-runners cannot read them or use the key.
+one customer-managed KMS key and tagged `workspace`, `vault`,
+`managed-by=agentd` and `workspace_ns` (the namespace of the workspace's
+proxies, such as `ws-wrkspc-01abc-5bca32d3`). An `environment_variable`
+credential's secret is also tagged `credential_type=environment_variable`.
+The store holds nothing else: agentd's own keys come from its environment.
+Only agentd's role, an operator running `agentd vault-secrets` as it, and the
+egress proxies' role `agentd-proxy` can read them; `agentd-proxy` reads only a
+workspace's `environment_variable` secrets, those whose `workspace_ns` tag
+equals its pod's `kubernetes-namespace` session tag. Sandboxes and runners
+cannot read them or use the key.
 
 ## Placeholders
 
@@ -31,20 +35,23 @@ region and account is tighter and loses nothing.
 
 - `agentd-secrets-policy.json`, on agentd's role:
   - `CreateSecret` under `PREFIX/` only with the `managed-by=agentd` tag, only
-    agentd's tag keys (`workspace`, `vault`, `managed-by`, `credential_type`),
+    agentd's tag keys (`workspace`, `vault`, `managed-by`, `credential_type`,
+    `workspace_ns`),
     and only under `KMS_KEY_ARN`
     (`secretsmanager:KmsKeyArn`, as in AWS's
     [identity-based policy examples](https://docs.aws.amazon.com/secretsmanager/latest/userguide/auth-and-access_iam-policies.html);
     agentd always sends the key ARN).
   - `TagResource` on `PREFIX/` secrets, only with the `managed-by=agentd` tag
-    and the same tag keys, for the tags a secret gets at create and for
-    `agentd vault-secrets tag`.
+    and the same tag keys, for the tags a secret gets at create, again after
+    a write to an existing secret, and for `agentd vault-secrets tag`.
   - `GetSecretValue`, `DescribeSecret` and `DeleteSecret` on `PREFIX/`
     secrets. These are scoped by name only: a tag condition fails for a secret
     that does not exist, so AWS would answer `AccessDenied` where agentd needs
     `ResourceNotFound` (a gone secret is already deleted).
   - `PutSecretValue` and `RestoreSecret`, which only touch existing secrets,
     on `PREFIX/` secrets tagged `managed-by=agentd`.
+  - `ListSecrets` on `*`, which AWS cannot scope to a name, for the cleanup
+    sweep: it lists the `PREFIX/` secrets and deletes those no credential names.
   - No delete without a recovery window.
   - `kms:DescribeKey` on the key, for the check at boot.
   - `kms:Encrypt`, `kms:Decrypt` and `kms:GenerateDataKey` on the key only
@@ -55,6 +62,8 @@ region and account is tighter and loses nothing.
   - `PutParameter`, `GetParameter` and `DeleteParameter` on `/PREFIX/`
     parameters, scoped by name only for the reason above. An overwrite
     carries no tags, so `PutParameter` takes no tag condition.
+  - `GetParametersByPath` on `/PREFIX` and below, without decryption, for the
+    cleanup sweep.
   - `AddTagsToResource` on `/PREFIX/` parameters, only with the
     `managed-by=agentd` tag and agentd's tag keys: the tags a parameter gets
     at create, which the store adds again after every overwrite.

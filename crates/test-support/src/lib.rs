@@ -4,13 +4,15 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+mod scenarios;
 mod tls;
+pub use scenarios::{Scenario, user_profile_scenarios};
 pub use tls::TlsFront;
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use shared::ports::keys::{AdminKeySource, EnvironmentGrant, EnvironmentKeySource, KeyError, KeySource};
-use shared::ports::secrets::{ExposeSecret, SecretError, SecretKey, SecretStore, SecretString};
+use shared::ports::secrets::{ExposeSecret, Page, SecretError, SecretKey, SecretStore, SecretString, Stored};
 use shared::{AdminContext, AuthContext, OrgId, WorkspaceId};
 
 /// Secrets held in memory, by key, with the keys put as `environment_variable` credentials'.
@@ -67,6 +69,15 @@ impl SecretStore for MemorySecretStore {
         self.0.lock().remove(&key.to_string());
         Ok(())
     }
+
+    async fn list(&self, _after: Option<String>) -> Result<Page<SecretKey>, SecretError> {
+        let written_at =
+            shared::Timestamp::from_unix(0, 0).ok_or_else(|| SecretError::Backend("epoch".into()))?;
+        let keys: Vec<String> = self.0.lock().keys().cloned().collect();
+        let items =
+            keys.iter().filter_map(|k| k.parse().ok()).map(|key| Stored { key, written_at }).collect();
+        Ok(Page { items, next: None })
+    }
 }
 
 /// API keys registered in memory.
@@ -119,5 +130,75 @@ pub struct NoEnvironmentKeys;
 impl EnvironmentKeySource for NoEnvironmentKeys {
     async fn resolve(&self, _: &str) -> Result<Option<EnvironmentGrant>, KeyError> {
         Ok(None)
+    }
+}
+
+/// Every page of `store`'s listing.
+pub async fn all_pages(store: &(impl SecretStore + ?Sized)) -> Result<Vec<Stored<SecretKey>>, SecretError> {
+    let (mut all, mut after) = (vec![], None);
+    loop {
+        let page = store.list(after).await?;
+        all.extend(page.items);
+        after = page.next;
+        if after.is_none() {
+            return Ok(all);
+        }
+    }
+}
+
+/// Price every model from the pinned copy of LiteLLM's list, as a replica that
+/// has read it does.
+pub fn install_prices() {
+    let list = include_str!("../../../conformance/fixtures/model-prices.json");
+    if let Ok(list) = serde_json::from_str(list) {
+        shared::prices::install(shared::prices::Feed::parse(&list, None));
+    }
+}
+
+/// The log lines this thread writes while the guard [`capture`](Self::capture) gives is held.
+#[derive(Clone, Debug, Default)]
+pub struct LogLines(std::sync::Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogLines {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl LogLines {
+    /// Keep this thread's lines at DEBUG and above.
+    pub fn capture() -> (Self, tracing::subscriber::DefaultGuard) {
+        let lines = Self::default();
+        let writer = lines.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_writer(move || writer.clone())
+            .finish();
+        (lines, tracing::subscriber::set_default(subscriber))
+    }
+
+    /// Everything written, as JSON lines.
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock()).into_owned()
+    }
+
+    /// The lines whose message holds `message`: each one's fields, with its `level` among them.
+    pub fn holding(&self, message: &str) -> Vec<serde_json::Value> {
+        let lines = self.text();
+        let parsed = lines.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok());
+        let fields = parsed.filter_map(|mut line| {
+            let level = line.get_mut("level")?.take();
+            let mut fields = line.get_mut("fields")?.take();
+            fields.as_object_mut()?.insert("level".into(), level);
+            Some(fields)
+        });
+        let said = |f: &serde_json::Value| f.get("message")?.as_str().map(|m| m.contains(message));
+        fields.filter(|f| said(f).unwrap_or_default()).collect()
     }
 }

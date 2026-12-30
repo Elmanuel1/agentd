@@ -33,13 +33,21 @@ async fn main() -> ExitCode {
         Some((cmd, rest)) if cmd == "environment-keys" => {
             return api::cli::environment_keys::environment_keys(&config, rest).await;
         }
+        Some((cmd, rest)) if cmd == "organization" => {
+            return api::cli::organization::organization(&config, rest).await;
+        }
         Some((cmd, rest)) if cmd == "vault-secrets" => {
             return api::cli::vault_secrets::vault_secrets(&config, rest).await;
+        }
+        Some((cmd, rest)) if cmd == "webhook-endpoints" => {
+            return api::cli::webhook_endpoints::webhook_endpoints(&config, rest).await;
         }
         Some(_) => {
             let cli = api::cli::USAGE;
             let (env, vault) = (api::cli::environment_keys::USAGE, api::cli::vault_secrets::USAGE);
-            eprintln!("{cli}\n{env}\n{vault}");
+            let org = api::cli::organization::USAGE;
+            let hooks = api::cli::webhook_endpoints::USAGE;
+            eprintln!("{org}\n{cli}\n{env}\n{vault}\n{hooks}");
             return ExitCode::FAILURE;
         }
     }
@@ -50,9 +58,9 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if let Some(url) = &config.model_prices_url {
-        drop(engine::model::price_feed::spawn(url.clone()));
-    }
+    let region = config.bedrock.as_ref().map(|b| b.region.clone());
+    drop(engine::model::price_feed::spawn(config.model_prices_url.clone(), region));
+    drop(engine::model::openrouter_list::spawn(&config.agent_loop.model_base_url));
     if config.cloud_swap_misses_secrets() {
         tracing::warn!(
             "AGENTD_SECRETS is postgres and AGENTD_RUNTIME_KEYS is set: the cloud egress swap reads only aws_sm \

@@ -46,7 +46,7 @@ pub(super) fn work_route(method: &Method, path: &str, claims: &WorkClaims) -> bo
         ["v1", "environments", _, "work", id, "ack" | "heartbeat" | "stop"] => post && own(id),
         ["v1", "sessions", s] | ["v1", "sessions", s, "events", "stream"] => get && own(s),
         ["v1", "sessions", s, "events"] => (get || post) && own(s),
-        ["v1", "files"] => post,
+        ["v1", "files"] => get || post,
         ["v1", "files", _] => get || delete,
         ["v1", "files", _, "content"] | ["v1", "skills", _] | ["v1", "skills", _, "versions", _] => get,
         ["v1", "skills", _, "versions", _, "content"] => get,

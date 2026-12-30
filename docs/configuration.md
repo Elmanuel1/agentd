@@ -24,7 +24,7 @@ fakes in test code, never from configuration ([Security](#security)).
 | `DATABASE_URL` | required | Postgres connection, as a URL (`postgres://…`) or libpq's `key=value` string, with libpq's `sslmode` and `sslrootcert` (see [Encryption and authentication](#encryption-and-authentication)) |
 | `AGENTD_PG_AUTH` | `password` | How each Postgres connection logs in: `password`, the password in `DATABASE_URL` and `AGENTD_PG_READ_URL`; `aws_iam`, an RDS IAM token for each new connection |
 | `AGENTD_PG_READ_URL` | unset (the primary) | A Postgres read replica the events list (`GET /v1/sessions/{id}/events` and a thread's events) reads; every write, stream and other read uses `DATABASE_URL`. A list may lag the primary by the replica's delay |
-| `AGENTD_VALKEY_URL` | required | The Valkey (or Redis) every replica signals session changes through, on the `agentd:sessions` pub/sub channel, so a stream on one replica sees events written on another, and reads the change streams from; `rediss://` for TLS |
+| `AGENTD_VALKEY_URL` | required | The Valkey (or Redis) that holds the sessions' live streams ("Live streams" in the change feed section), so a stream on one replica sees events written on another; that carries the signals between replicas on the `agentd:sessions` pub/sub channel; and that the change streams are read from without Kafka; `rediss://` for TLS |
 | `AGENTD_VALKEY_CA_CERT` | unset (the operating system's roots) | With a `rediss://` `AGENTD_VALKEY_URL`: the PEM file the server's certificate chains to |
 | `AGENTD_KAFKA_BROKERS` | unset | Kafka's brokers (`host:port,…`), from whose topics agentd reads the change feed; unset, it reads it from Valkey Streams on `AGENTD_VALKEY_URL` |
 | `AGENTD_KAFKA_SECURITY_PROTOCOL` | unset (`plaintext`) | librdkafka's `security.protocol`: `plaintext`, `ssl`, `sasl_plaintext` or `sasl_ssl` |
@@ -39,7 +39,7 @@ fakes in test code, never from configuration ([Security](#security)).
 | `AGENTD_EVENT_RETENTION_DAYS` | unset (events kept) | Archived sessions lose their events this many days after archiving. Every 5 minutes one replica deletes them, walking an hour back from the cutoff (a process's first run walks from the oldest); `agentd.retention.last_success` records each run |
 | `AGENTD_DB_POOL_SIZE` | `10` | Postgres connections per replica |
 | `AGENTD_DB_POOL_WAIT_MS` | `5000` | Longest wait for a free connection, and for opening or recycling one; past it the request fails instead of queueing |
-| `AGENTD_BLOB_BUCKET` | `agentd-artifacts` | The bucket every blob lives in |
+| `AGENTD_BLOB_BUCKET` | `agentd-artifacts` | The bucket every blob lives in. It belongs to one agentd database and holds only its blobs: the cleanup sweep removes an object no row names, and it lists the bucket (`s3:ListBucket`) |
 | `AGENTD_S3_REGION` | `AWS_REGION`, `AWS_DEFAULT_REGION` or the profile's, else `us-east-1` | Bucket region |
 | `AGENTD_AWS_ENDPOINT` | unset (AWS S3) | Custom S3 endpoint (MinIO, LocalStack): `https://` to any host, or `http://` only to a loopback address, `localhost` or a single-label container name |
 | `AGENTD_S3_PATH_STYLE` | `1` with a custom endpoint, else `0` | Path-style bucket addressing |
@@ -48,30 +48,69 @@ fakes in test code, never from configuration ([Security](#security)).
 | `AGENTD_S3_LOCATION_CONSTRAINT` | the region on AWS S3 (none in `us-east-1`); none with a custom endpoint | The location constraint a created bucket gets, for an S3-compatible store that names locations its own way |
 | `AGENTD_API_KEY_PEPPERS` | required | `<id>:<hex>,…`: the peppers every API key digest is keyed with (see [Keys from the environment](#keys-from-the-environment)) |
 | `AGENTD_WORK_TOKEN_KEYS` | required | `<id>:<hex>,…`: the first signs work tokens, every one verifies them |
-| `AGENTD_PLACEHOLDER_KEYS` | required | `<id>:<hex>,…`: the same, for the placeholders of `environment_variable` credentials |
+| `AGENTD_PROXY_URL_TEMPLATE` | `http://proxy-{environment}.ws-{workspace}:8080` | A `cloud` work secret's `HTTPS_PROXY` (set only when the session has a credential), the egress proxy of the session's workspace and environment; it must name both `{workspace}` and `{environment}` (see [Work](#work)) |
 | `AGENTD_RUNTIME_KEYS` | unset (no runtime key) | agentd's runtime keys, `sk-ant-oat01-…`, comma separated, the current one first |
 | `AGENTD_ANTHROPIC_API_KEY` | unset (no Anthropic models) | The loop's key for the Messages API |
 | `AGENTD_OPENROUTER_API_KEY` | unset (no OpenAI-compatible models) | The loop's key for the API at `AGENTD_MODEL_BASE_URL` |
-| `AGENTD_WEBHOOK_ENDPOINTS` | unset (no webhook is sent) | Each organization's webhook endpoints, a JSON array of `{"id", "organization_id", "url", "secret": "whsec_…", "enabled"}` (see [Webhooks](#webhooks)) |
+| `AGENTD_WEBHOOK_ENDPOINT_CACHE_SECONDS` | `300` | How long a replica holds a webhook endpoint and its opened secrets after reading them from Postgres; at most 10,000 are held (see [Webhooks](#webhooks)) |
 | `RUST_LOG` | `info` | Log level |
 
 
 ## The loop
 
-Every session runs on agentd's own loop. A client event, or a worker's
-`user.tool_result`, puts its session on the step queue (`loop_steps`) in the
-same commit. A loop worker claims the step under a lease,
-builds one model call's prompt from the session's event log, and commits what
-the reply leads to:
-- the call's start, the running status and the client events it takes, in one
-  commit before the call;
-- its events, in one commit after it.
+Every session runs on agentd's own loop. The step queue (`loop_steps`) holds
+one row per session and per thread with work, each claimed under its own
+lease, so a session's threads call the model at the same time on any replica.
+- **The session's own step.** A client event, or a worker's
+  `user.tool_result`, wakes it in the same commit. It takes the client's
+  events, starts each thread with work (the running status and each thread's
+  running event, then a step for that thread), and makes the decisions that
+  span the threads: an interrupt stops every thread, a grading round starts
+  once the primary thread has replied and no delegate is mid-turn, the session
+  idles when no thread works, and its usage is the sum of every thread's
+  calls. It calls no model.
+- **A thread's step.** It reads its own thread's events and the session-wide
+  events, not the other threads' work. It builds one model call's prompt from
+  them and commits the call's start before the call, then the reply's events
+  after it, then wakes the session's step.
 
-While a step runs, its worker renews the lease every third of its length, so
-slow MCP or model work never outlasts it; a step whose claim is gone (another
+Each thread is a stream of the log (`session_events.thread_id`), and its
+latest compaction checkpoint is the snapshot it resumes from: a step reads a
+thread's events from the event the checkpoint covers through, never the
+events before it. The session-wide events are read whole: every `session.*`
+event, the outcomes' evaluation spans and the client events that answer no
+call (`user.message`, `user.interrupt`, `user.tool_confirmation`,
+`user.define_outcome`, `system.message`), and a thread's step reads the
+answers to its calls by the call they answer. The session's own step reads each thread this way; a thread's
+step reads only its own. A grader that compacted reads its round whole, so
+its count of replies with no grade spans the round. Usage, cost and the
+budget are sums the database computes over every `span.model_request_end`,
+every thread's.
+
+The session's own step builds no prompt, so it reads no processed tool
+result's content. A thread's step reads every result whole: its prompt
+carries each one, capped, until the thread compacts. The stored events stay
+whole.
+
+A worker claims steps while its replica's memory is under
+`AGENTD_MEMORY_TARGET`, with no count of steps: the working set of its
+container (cgroup usage less the page cache it can drop) over its limit, or
+the host's share in use where the container has no limit. At the target it
+claims nothing more until memory falls, but always runs one step; past half
+the target it claims one step per 50 ms, so a burst of claims cannot outrun
+what their reads add. Replicas scale on memory and on `agentd.loop.steps_due`.
+
+Steps take no session-wide lock. Readers serve each event only once every
+older transaction has finished, and page by (transaction, number), so the
+events list never skips an event that commits after a later-numbered one.
+
+A claim's lease is `AGENTD_LOOP_LEASE_SECONDS` (30 s). While a step runs, its
+worker renews the lease every third of its length, so slow MCP or model work
+never outlasts it; a step whose claim is gone (another
 worker took it, or the session was deleted) stops where it is and sends
 nothing more. Nothing is held in a replica between steps. A step cut off by a
-crash renews nothing, so it runs again from the log once its lease runs out. A
+crash or an evicted replica renews nothing, so another worker runs it again
+from the log once its lease runs out, within 30 s by default. A
 `user.interrupt` sent during a
 call cancels it. Built-in tool calls are parked for the session's worker,
 which takes the session's work item:
@@ -80,11 +119,27 @@ which takes the session's work item:
 - a `cloud` session stays `running`, and its worker's results show as
   `agent.tool_result`.
 
+An agent, and the grader, is offered the toolset's `bash`, `read`, `write`, `edit`, `glob` and `grep`.
+`web_fetch` and `web_search` are not offered: on live they are server tools, which agentd does not run yet, and
+no worker runs them.
+The system prompt is the agent's own, then its skills, each with its name, its description and where its
+`SKILL.md` sits (`/workspace/skills/<name>/SKILL.md`); the grader's lists the agent's skills too. A skill that
+cannot be read is left out.
+
 A roster thread's or the grader's built-in calls show on the session's stream
 with their `session_thread_id`, so the official worker runs them from it, and
-its results land on the call's thread. A coordinator's `send_to_agent` opens a
-roster thread that runs in later steps. An outcome is graded on the grader's
-own thread.
+its results land on the call's thread. A coordinator has live's three roster
+tools, with live's descriptions: `create_agent` (`agent_name`, `task`) opens a
+roster thread that runs beside the coordinator and returns its `thread_id`;
+`send_to_agent` (`thread_id`, `message`) sends that thread a follow-up; and
+`list_agents` lists the threads started, each with its status, and the agents
+on the roster. A delegate's reply reaches the coordinator as a message tagged
+`<agent-notification>` whose header carries the thread's id. An outcome is
+graded on the grader's own thread, in a round that starts when the primary
+thread ends a turn with no roster thread still working, and not after a turn
+an interrupt ended. The agent is told to
+work on the outcome on its own until the result is delivered, deciding by its
+instructions where the task is unclear, and gets each round's findings back.
 
 The loop calls the model itself, with one key per provider from the
 environment: `AGENTD_ANTHROPIC_API_KEY` and `AGENTD_OPENROUTER_API_KEY`. A
@@ -96,7 +151,14 @@ thinking: adaptive, or a budget of a quarter of the output cap for
 `claude-haiku-4-5`, `claude-sonnet-4-5` and `claude-opus-4-5`. Each call that
 reasons writes `agent.thinking` (no content, as live), and its signed thinking
 blocks are kept beside that event, never served, and sent back unmodified in
-the call that follows. The system prompt and the tool
+the call that follows. With `AGENTD_THINKING_DISPLAY=summarized`, an adaptive
+call also asks for `display: "summarized"`, and `agent.thinking` carries the
+call's readable thinking as `content`, a paragraph per block; the API returns a
+summary, never the raw reasoning, and a call whose thinking has no readable text
+still writes the event with no content. The same setting serves an
+OpenAI-compatible reply's readable reasoning (`message.reasoning`, or the
+summary and text entries of `message.reasoning_details`) as that `content`; it
+is never sent back to a model. The system prompt and the tool
 list carry prompt-cache marks. A call that fails with 408, 409, 429 or 5xx is
 retried with backoff and jitter, never sooner than `retry-after`, within the
 step's 10 minute deadline.
@@ -110,28 +172,29 @@ step's 10 minute deadline.
 | `AGENTD_TEMPORAL_TLS_SERVER_CA_CERT_PATH` | unset (the operating system's roots) | With an `https://` address: the PEM file the frontend's certificate chains to |
 | `AGENTD_TEMPORAL_NAMESPACE` | `default` | With `temporal`: the namespace that holds agentd's schedules |
 | `AGENTD_TEMPORAL_TASK_QUEUE` | `agentd` | With `temporal`: the task queue agentd's Temporal worker polls |
-| `AGENTD_STEPS_PER_WORKER` | `256` | Steps one replica runs at once |
+| `AGENTD_MEMORY_TARGET` | `0.8` | The share of the replica's memory limit, above 0 and at most 1, below which its loop claims steps |
 | `AGENTD_MODEL_CONCURRENCY_PER_WORKSPACE` | `32` | Steps of one workspace held at once |
+| `AGENTD_LOOP_LEASE_SECONDS` | `30` | A claimed step's lease, renewed every third of it while the step runs; a step whose replica stops is taken over after it |
 | `AGENTD_MODEL_ATTEMPTS` | `5` | Tries per model call |
-| `AGENTD_MAX_OUTPUT_TOKENS` | `16000` | The output cap per model call |
+| `AGENTD_MAX_OUTPUT_TOKENS` | unset: `16000`, or the model's own maximum when lower | The output cap per model call, never above the model's own maximum. Model calls are not streamed, so the default stays below the length an unstreamed response can reach before an HTTP timeout |
+| `AGENTD_MAX_CONTINUATIONS` | `8` | Calls a turn may make to continue a response cut off at the output cap (`stop_reason: max_tokens`). The cut-off response stays in the conversation, followed by a user turn asking the model to continue; a tool call it cut off does not run. Past this many in one turn, the turn stops with a `session.error` and `retries_exhausted` |
+| `AGENTD_THINKING_DISPLAY` | `omitted` | `omitted` serves `agent.thinking` with no content, as live; `summarized` asks each call for a summary of its thinking and serves it as the event's `content`, as it does an OpenAI-compatible reply's reasoning |
 | `AGENTD_MODEL_RPM`, `AGENTD_MODEL_ITPM` | unset (no limit) | Requests and input tokens per provider and minute, shared by every replica in Valkey (`AGENTD_VALKEY_URL`); a step over it waits for the next minute. Without Valkey there is no limit |
 | `AGENTD_MODELS` | unset | Model ids agents may name beyond the built-in Anthropic ones, comma-separated |
 | `AGENTD_ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | The Messages API the loop calls |
 | `AGENTD_MODEL_BASE_URL` | `https://openrouter.ai/api/v1` | The OpenAI-compatible API the loop calls for a model id with a `/` |
 | `AGENTD_MODEL_PRICES_URL` | `https://openrouter.ai/api/v1/models` | The model list Anthropic's list prices are read from, at start and once a day; empty, the built-in table alone |
-| `AGENTD_COMPACTION_CLEAR_AT` | `100000` | The prompt size, in tokens, past which old tool results are cleared; half the model's window when that is lower |
-| `AGENTD_COMPACTION_KEEP_RESULTS` | `3` | The newest tool results kept whole when clearing, from 3 to 5 |
 | `AGENTD_TOOL_OUTPUT_TOKEN_LIMIT` | `16000` | The most of one tool result a prompt carries; the stored event stays whole |
 
-Each model's context window comes from its provider's model list, read once
-per process: the Messages API's `GET /v1/models/{id}` (`max_input_tokens`) and
-the OpenAI-compatible list's `context_length`. A model its provider does not
+Each model's context window and output maximum come from its provider's model
+list, read once per process: the Messages API's `GET /v1/models/{id}`
+(`max_input_tokens`, `max_tokens`) and the OpenAI-compatible list's
+`context_length` and `top_provider.max_completion_tokens`. A model its provider does not
 list fails its step as a model error. The loop estimates a thread's prompt from
 its last call's tokens and a token per 4 bytes since. Every tool result is
-capped at `AGENTD_TOOL_OUTPUT_TOKEN_LIMIT`. Past the clear threshold, tool
-results older than the newest `AGENTD_COMPACTION_KEEP_RESULTS` become
-`[tool result cleared: event <id>]`; inputs and error results stay. Past 80% of
-the window, and when no tool call is waiting, the step runs a compaction call
+capped at `AGENTD_TOOL_OUTPUT_TOKEN_LIMIT`; no result is cleared from a
+prompt, so each call's prompt extends the last one and the provider's prompt
+cache holds. Past 80% of the window, and when no tool call is waiting, the step runs a compaction call
 instead of the turn, with the turn's system prompt and tools: on-demand
 compaction (`compact-2026-09-04`) for an Anthropic model, a handoff prompt for
 any other. It summarises from the thread's latest checkpoint, keeps the last
@@ -139,7 +202,17 @@ two calls verbatim and quotes the user's messages newest first. Its
 `agent.thread_context_compacted` event is the thread's checkpoint; the summary
 is kept beside it and never served. Every later call starts with the signed
 block, sent back unmodified, or with the summary. A compaction that returns
-no summary lets the turn run on the cleared prompt.
+no summary lets the turn run on the whole prompt.
+
+### Who a call is for
+
+Model providers block abuse by the name a call gives its end user. agentd sends that name as `user` to an
+OpenAI-compatible provider and as `metadata.user_id` to the Messages API. Bedrock is sent none.
+
+The name is the id of the session's user profile. Make one profile per person with `POST /v1/user_profiles`, keep
+the `uprof_…` id it returns, and send that id in the `anthropic-user-profile-id` header when you create a session for
+them. agentd refuses an id it does not know. A session with no profile gives its own id as the name, and so does each
+run a deployment starts. The provider sees nothing else of a profile, and its usage reports group calls by this name.
 
 ### MCP servers
 
@@ -225,7 +298,11 @@ credential keeps a secret. Reads are not cached.
 
 Our `cloud` runtime swaps `environment_variable` values in at egress from
 Secrets Manager or Parameter Store, never from Postgres, so a deployment that
-runs that swap uses `aws_sm` or `aws_ssm`.
+runs that swap uses `aws_sm` or `aws_ssm`. With `AGENTD_SECRETS` resolved to
+`postgres` and `AGENTD_RUNTIME_KEYS` set, agentd logs one `WARN` at boot
+saying that `environment_variable` credentials in cloud sessions are not
+swapped; it still starts, since each environment, not the configuration, says
+whether it is `cloud`.
 
 ### Postgres
 
@@ -234,11 +311,12 @@ each write seals the value with AES-256-GCM under a single-use key that
 HKDF-SHA256 derives from the first master key and a fresh 32-byte salt. The
 value is bound to the workspace, vault, credential and kind, so a row copied to
 another credential, or with its kind changed, does not open. The row keeps the
-salt and names the master key's id; the master keys themselves are
+salt, names the master key's id and records when it was last written
+(`written_at`, which the cleanup sweep reads); the master keys themselves are
 only in `AGENTD_SECRET_KEYS`, never in the database, a log or an error. A put,
 a read and a delete are one statement each, on the primary. A row that does
 not open (its key left the ring, or the row was altered) is an error, logged
-at `ERROR`. The table is not on the change feed and keeps no history.
+at `ERROR`. The table is not on the change feed.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -253,7 +331,8 @@ both reads every credential. To rotate a master key:
 3. Run `agentd vault-secrets reseal`. It seals every row not under the first
    key again under the first key with a new salt, 500 rows a page, and
    prints how many it moved and each row still under another key, by its ids
-   and key id. A write between its read and its write of a row wins. It exits
+   and key id. It does the same for the webhook endpoints' signing secrets
+   (see [Webhooks](#webhooks)), whichever store keeps the vault secrets. A write between its read and its write of a row wins. It exits
    with failure while any row remains; run it again once every replica has
    the new key first.
 4. Drop the old key.
@@ -266,15 +345,23 @@ need no rotation, since every write derives a new one.
 
 With `AGENTD_SECRETS=aws_sm`, each secret is one Secrets Manager secret,
 `<prefix>/<workspace>/<vault>/<credential>`, created under the configured KMS
-key and tagged `workspace`, `vault` and `managed-by=agentd`. A write creates
+key and tagged `workspace`, `vault`, `managed-by=agentd` and `workspace_ns`,
+the namespace of the workspace's proxies (`ws-` and the workspace id named as
+in [Work](#work), `ws-wrkspc-01abc-5bca32d3`), which their IAM role compares
+with the pod's `kubernetes-namespace` session tag. A write creates
 the secret, or puts a new value when it exists, with one
 `ClientRequestToken`, so a retry never adds a second version. A secret deleted
 inside its recovery window is restored and written again; a delete keeps the
-recovery window. An `environment_variable` credential's secret is also tagged
+recovery window. A write that puts a value into an existing or restored secret
+then adds the create's tags with one `TagResource`, since Secrets Manager tags
+only at create. An `environment_variable` credential's secret is also tagged
 `credential_type=environment_variable` when it is created, so that a sandbox
 worker's egress swap (`agentd-worker`) is granted those secrets and no others;
-`agentd vault-secrets tag` tags the ones created before (1 Postgres read, then
-one `TagResource` each; tagging one twice changes nothing).
+`agentd vault-secrets tag` gives the ones created before every tag a created
+secret carries, `workspace_ns` among them (1 Postgres read, then one
+`TagResource` each; tagging one twice changes nothing). Run it once after every
+agentd replica runs a version that writes `workspace_ns`, so that no secret an
+older replica creates is left without it.
 
 ### SSM Parameter Store
 
@@ -314,7 +401,7 @@ Parameter Store's limits, as AWS states them:
 | Variable | Default | Meaning |
 |---|---|---|
 | `AGENTD_SECRETS_KMS_KEY_ID` | required for `aws_sm` and `aws_ssm` | The customer-managed KMS key: key id, key ARN, alias name or alias ARN. At boot `kms:DescribeKey` must show it reachable, customer managed, enabled and symmetric, or agentd does not start. An AWS managed key (`aws/secretsmanager`, `aws/ssm`) is refused |
-| `AGENTD_SECRETS_PREFIX` | `agentd` | The first segments of every name: `/`-separated segments of ASCII letters, digits and `_`, at most 128 characters |
+| `AGENTD_SECRETS_PREFIX` | `agentd` | The first segments of every name: `/`-separated segments of ASCII letters, digits and `_`, at most 128 characters. It belongs to one agentd database: the cleanup sweep removes a secret under it that no credential names |
 | `AGENTD_SECRETS_REGION` | `AWS_REGION`, `AWS_DEFAULT_REGION` or the profile's, else `us-east-1` | Region |
 | `AGENTD_SECRETS_ENDPOINT` | unset (AWS) | Custom endpoint for Secrets Manager or SSM, and KMS (LocalStack), under the same rule as `AGENTD_AWS_ENDPOINT` |
 | `AGENTD_SECRETS_ROLE_ARN` | unset | Role to assume with the default-chain credentials |
@@ -343,7 +430,6 @@ bytes (32 exactly for `AGENTD_SECRET_KEYS`, under [Postgres](#postgres)):
 |---|---|
 | `AGENTD_API_KEY_PEPPERS` | The peppers every API key digest is keyed with. The first keys each new digest. A request's key is looked up under every pepper in one query, and a key found under an older one is stored under the first from then on, so a pepper rotates by putting a new one first and dropping the old one once no key is stored under it |
 | `AGENTD_WORK_TOKEN_KEYS` | Signs work tokens, `agentd-wt-<key id>.<claims>.<mac>`. A token verifies while its key id is in the ring |
-| `AGENTD_PLACEHOLDER_KEYS` | Signs placeholders the same way, `agentd-ph-<key id>.<claims>.<mac>` |
 | `AGENTD_RUNTIME_KEYS` | agentd's runtime keys, the current one first. The poller of `cloud` environments polls the runtime queue with the first; every one listed reaches it, so a key rotates by putting the new one first and dropping the old one once no poller uses it. Make one with `printf 'sk-ant-oat01-%sAA' "$(openssl rand 64 \| base64 \| tr '+/' '-_' \| tr -d '=\n')"` |
 | `AGENTD_ANTHROPIC_API_KEY`, `AGENTD_OPENROUTER_API_KEY` | The model providers' keys |
 
@@ -374,18 +460,26 @@ The work secret is base64url JSON with live's nine keys in live's order:
 (`{}`), `environment_variables` and `use_code_sessions` (`true`). For a
 `cloud` session, `environment_variables` maps the `secret_name` of each
 unarchived `environment_variable` credential in its vaults (the first vault in
-`vault_ids` wins a name) to a placeholder, never the value; for a
-`self_hosted` session it is `{}`. A placeholder is `agentd-ph-` then
-`<key id>.<base64url JSON {session, ws, vault, credential}>.<base64url HMAC-SHA256>`,
-signed with the first key of `AGENTD_PLACEHOLDER_KEYS`, so the swap finds the
-credential's secret from it and refuses one copied into another session.
+`vault_ids` wins a name) to its placeholder, `agentd-ph-<credential id>`, never
+the value, and, when it lists any, sets `HTTPS_PROXY` to the egress proxy of
+the session's workspace and environment, over any credential of that name. The
+proxy swaps a placeholder for the value on the credential's allowed hosts. A
+session with no such credential has no placeholder to swap, so it gets no
+`HTTPS_PROXY` and its tools reach the network as the sandbox's own policy lets
+them. `HTTPS_PROXY` comes
+from `AGENTD_PROXY_URL_TEMPLATE`, whose `{workspace}` and `{environment}` are
+each filled with its id lowercased, `_` turned into `-`, then `-` and the
+first 8 hex digits of the SHA-256 of the raw id (`wrkspc_01AbC` is
+`wrkspc-01abc-5bca32d3`), the names the proxy's Kubernetes Service and
+namespace carry. For a `self_hosted` session `environment_variables` is `{}`.
 
 A work token reaches its own item (read, ack, heartbeat, stop), its own
 session (read, events, stream, and `POST …/events` with `user.tool_result`
 and `user.custom_tool_result` for the session's unanswered calls only), the
 files its session mounts (read and download, though no API key can download
 an upload), the outputs it saves (`POST /v1/files`, scoped to its session and
-downloadable, whatever `scope_id` says; it deletes only those), its agents'
+downloadable, whatever `scope_id` says; it lists its own session's files only,
+each output with the `path` its upload gave, and deletes only its outputs), its agents'
 skills, and the memory stores its session attaches (a write to one attached
 `read_only` is a 403). Anything else does not exist for it. Every token
 request reads its item, and a token whose item is `stopped` is a 401.
@@ -402,6 +496,16 @@ digests alone verify nothing. With 512 bits of entropy a key cannot be guessed, 
 hash such as argon2id would only add cost to every request. Nothing is
 cached, so a revoke holds from the next request.
 
+- **Organizations** are rows of the Postgres `organizations` table, made by
+  `agentd organization create`, which prints the id given with `--id` or a
+  generated `org_…` one. Every workspace, environment, key and work item names
+  an existing organization: a key create for an unknown one fails and names it.
+  `agentd organization delete` removes an organization that owns nothing: no
+  workspace, environment, key (revoked ones included), work item, webhook
+  endpoint or user profile names it.
+  Otherwise it deletes nothing, names a table that still names the
+  organization, and exits with failure. Keys are revoked, never deleted, and workspaces are
+  archived, so an organization that has had a key or a workspace stays.
 - **Workspace keys** (`sk-ant-api03-…`, `apikey_…`) act for one org and one
   workspace. Each is a row in the Postgres `api_keys` table: its digest under
   a unique index, its id, org, workspace, name, partial key hint, and the time
@@ -426,6 +530,8 @@ cached, so a revoke holds from the next request.
   its id, org, name, partial key hint, and the time it was created and revoked.
 
 ```bash
+agentd organization create [--id <org_id>]                                    # prints the new org id, on stdout
+agentd organization delete <org_id>                                           # removes an org that owns nothing
 agentd keys create --org <org_id> --workspace <workspace_id> [--name <name>]   # prints the key once, on stdout
 agentd keys list                                                              # id, org, workspace, status, hint, created, name
 agentd keys revoke <apikey_id>
@@ -513,8 +619,8 @@ There is no switch that weakens any of these; each is the only behaviour.
   to the internet: API keys travel in request headers.
 - There is no CORS layer, so browsers cannot call agentd across origins, and
   there is no debug or admin endpoint. Every route needs an API key.
-- A `cloud` work secret carries a signed placeholder for each
-  `environment_variable` credential, never its value.
+- A `cloud` work secret carries a placeholder for each `environment_variable`
+  credential, never its value.
 - The dev and observability stacks require their passwords, publish their
   ports on `127.0.0.1` (OTLP ingest aside), and run Grafana without
   anonymous access.
@@ -590,7 +696,11 @@ with `outcome` `dropped` and logged at `ERROR`. A claim's attempt count is its
 token: a worker whose lease another took over writes nothing and logs the
 lost lease at `WARN`. A deployment fire derives its run and session ids from
 the deployment and the fire time, so a fire run again finds the session and
-run the first made and makes no second one. Done rows are deleted every hour
+run the first made and makes no second one. Two runs of one fire that overlap
+queue the session's initial events once: the session's insert carries them,
+so they land with the insert that lands and roll back with the one that fails
+on the session's id. A fire that finds its session already made returns it
+and queues nothing. Done rows are deleted every hour
 30 days after their occurrence.
 
 ## The change feed
@@ -617,7 +727,10 @@ and pauses and moves back any partition that delivers a record meanwhile, so
 nothing behind the record is handled first. The group assigns partitions
 `cooperative-sticky`: a join moves only the partitions balance needs, so a
 one-partition topic stays with its holder, and a moved partition's attempt
-ends uncommitted, for its next owner to read. An ordered table's topic has one
+ends uncommitted, for its next owner to read. A topic that does not exist yet,
+a table with no change yet, is waited for on the same subscription: consumers
+read the cluster's topics every 10 s, so its first record is read soon after
+Debezium writes it. An ordered table's topic has one
 partition, which the group gives to one replica at a time. An external scheduler writes
 its fires to the topic `agentd.fires`, each record's value
 `{"spec": …, "scheduled_at": "<RFC 3339>"}`. The topics' retention trims them.
@@ -639,7 +752,7 @@ In production:
 - **Postgres** runs with `wal_level=logical` (on RDS and Aurora, the parameter
   `rds.logical_replication=1`, then a reboot) and `max_slot_wal_keep_size` sized as `docs/history.md` says
   ("WAL sizing"), so a stalled slot cannot fill the disk. A slot past that size is invalidated and the changes
-  in it are lost, to the feed's handlers and to history.
+  in it are lost to the feed's handlers.
 - **Debezium's role** has `REPLICATION` (on RDS, `GRANT rds_replication`),
   `SELECT` on the captured tables, and `CREATE` on the schema for its offsets
   table. The publication is made once by the tables' owner,
@@ -647,10 +760,19 @@ In production:
   runs with `DEBEZIUM_SOURCE_PUBLICATION_AUTOCREATE_MODE=disabled`. A table
   added to the feed joins `table.include.list` and the publication
   (`ALTER PUBLICATION agentd_changes ADD TABLE …`).
+- **The heartbeat table** `debezium_heartbeat` (`id smallint primary key, ts timestamptz not null`,
+  `V34__debezium_heartbeat.sql`) holds one row for Debezium's heartbeat action query to upsert. On RDS, WAL that
+  other databases on the instance write holds the slot while the captured tables are idle; a deployment there adds
+  `debezium_heartbeat` to the publication, grants Debezium's role `INSERT` and `UPDATE` on it, and sets
+  `DEBEZIUM_SOURCE_HEARTBEAT_ACTION_QUERY` to an upsert of that row, so the slot advances. agentd never reads or
+  writes the table, and compose and CI leave it out of the publication.
 - **Debezium Server** runs as exactly one instance (`quay.io/debezium/server`,
   the version compose pins), restarted when it stops; a second instance
-  cannot take the slot. Its connections come from the environment:
-  `DEBEZIUM_SOURCE_DATABASE_HOSTNAME`, `_PORT`, `_DBNAME`, `_USER`,
+  cannot take the slot. With the Redis sink in cluster mode it must be
+  3.5.2 or later: earlier releases never close the pipeline a batch to one
+  slot opens, so each such batch keeps a pooled connection, and once the pool
+  is empty the sink stops writing without an error. Its connections come
+  from the environment: `DEBEZIUM_SOURCE_DATABASE_HOSTNAME`, `_PORT`, `_DBNAME`, `_USER`,
   `_PASSWORD` and `_SSLMODE` (`require`); the offsets' JDBC URL, user and
   password in `DEBEZIUM_SOURCE_OFFSET_STORAGE_JDBC_CONNECTION_URL`, `_USER`
   and `_PASSWORD`; and the Kafka sink's
@@ -658,7 +780,8 @@ In production:
   `GET /q/health` on port 8080.
 - **Kafka** has the topics `agentd.public.<table>` for each table of `table.include.list`,
   `agentd.message` and `agentd.fires`
-  made before Debezium starts, each with one partition, replication factor 3
+  made before Debezium starts, each with one partition (the session events' topic may have more, as
+  "Live streams" says), replication factor 3
   and `min.insync.replicas=2`, so a record Debezium has written survives the
   loss of a broker. Retention is longer than the longest time every replica
   may be down; a record past it is gone before agentd reads it. agentd reaches
@@ -667,6 +790,15 @@ In production:
   the signals are delivered at most once and the budget's counters expire
   after two minutes. A standalone Valkey serves, or a cluster's configuration
   endpoint with `AGENTD_VALKEY_CLUSTER=true`; `rediss://` for TLS.
+- **Valkey's connections** are a fixed set per agentd process, all opened at boot: one for each change stream it
+  reads, which also carries that stream's claims, acknowledgements and lease (five on the Valkey Streams feed:
+  the schedule outbox, the webhook deliveries, the session events, the sessions and the fires; four without
+  `AGENTD_SECRET_KEYS`, which sends no webhook; none on Kafka), one that the short commands share (the signals
+  it publishes, the live streams, the model budget and the stream trims), and two subscriptions (the signals
+  channel and the live streams' channels). That is 8 connections per process on the Valkey Streams feed (7
+  without `AGENTD_SECRET_KEYS`) and 3 on Kafka; on a cluster each of them reaches every primary. A trim opens no
+  connection. A dropped connection is made again, with its subscriptions, without a restart. Size `maxclients`
+  and any connection alarm from this count times the processes of every role.
 
 The signals to alarm on, with their thresholds:
 
@@ -676,26 +808,136 @@ The signals to alarm on, with their thresholds:
 | Debezium health | `GET /q/health` | down for 2 minutes |
 | Feed backlog | Kafka: the lag of the groups `agentd.agentd.public.<table>` and `agentd.agentd.message`; Valkey: `lag` and `pending` of the group `agentd` in `XINFO GROUPS agentd.public.<table>` and `XINFO GROUPS agentd.message` | above 0 for 10 minutes |
 
+### Live streams
+
+A session's stream (`GET /v1/sessions/{id}/events/stream`) reads no event from Postgres while it keeps up. The
+change feed appends each `session_events` row that is inserted processed, and each stamp that processes a client
+event, to the session's live stream in Valkey, in commit order per session. An archive appends an archived end,
+a delete a deleted end. A live stream is the Valkey stream `agentd:live:{<workspace>:<session>}` and its hash
+`agentd:live:{<workspace>:<session>}:meta` (its epoch and last entry number), with the sorted set
+`agentd:live:{<workspace>:<session>}:known` of the items it stored (event ids, `archived`, `deleted`) by number.
+An item already known keeps its number and is not stored again, so a change the feed delivers twice is stored
+once, while the set still holds it: a repeat after 100 newer items of the session is stored again, and a
+stream gets it again once the tail's 5 s of sent ids passed it. It keeps about the latest 100 entries and as
+many known items, and expires 5 minutes after its last append; a new key starts a new epoch. Each append, a
+known item's included, is pushed on the channel of the same name: `SPUBLISH` on a cluster, `PUBLISH` on a
+standalone Valkey.
+
+Each replica runs up to two tails per session it streams: one for streams opened before the session was
+archived, which end on its archived end, and one for streams opened after, which ignore it. A tail subscribes
+to the session's channel, reads the last entry number, and sends each entry after it to the session's streams
+on that replica; a stream starts after the latest entry, with no replay. A skipped number or a resubscribe
+reads the gap from the Valkey stream, except on a tail with no position yet (no key when it started, and no
+entry since), which reads the gap from Postgres on a resubscribe, on the retry of any failed read, on a
+catch-up after it fell behind, and for an entry that reaches it while a read is pending, since the epoch it
+sees may not be its first. A gap the Valkey stream no longer holds, or a new epoch, reads the session's events
+processed since 5 s before the last one sent (or before the stream opened) from Postgres, in pages of 1000, in
+`processed_at` order, and sends the ones not sent: a tail keeps the ids it sent for the same 5 s. Such a gap
+may hide the archived end, so a tail whose streams end on it reads the session, after the last entry number
+and before the log, and ends them when the session is archived. Every tail reads the session after the last
+entry number when it starts, so a delete committed while its first stream opened ends it, and so does an
+archive where its streams end on it. Each replica stamps `processed_at` by its own clock, so the 5 s covers
+clock skew between replicas, and a first fill may send events from up to 5 s before the stream opened. A
+failed read of the Valkey stream or of Postgres is read again after 1 s, doubling up to 30 s, until it
+succeeds or the session's last stream on the replica closes; an archived stream ends only after its last read
+succeeds. On the archived end, a stream opened before the archive sends the events the log holds, then ends. A
+deleted end sends `session.deleted` and ends the stream. While the feed is stalled, open streams send nothing;
+once it moves, they send what they missed, from Valkey or from Postgres.
+
+The feed reads `session_events` keyed by session (`message.key.columns`), so a session's records stay in one
+partition, in commit order; on Kafka a large deployment can give the topic more than one partition, read in
+parallel across replicas. A record carries a whole event as JSON text that the record escapes again, up to twice
+the API's 32 MiB body, so the topic `agentd.public.session_events` takes records up to 72 MiB
+(`max.message.bytes=75497472`, the brokers' `message.max.bytes` at least that; the properties file sets
+Debezium's `max.request.size` and `buffer.memory` to the same), and a larger one stops Debezium and so the whole
+feed. It
+keeps records an hour (`retention.ms=3600000`): a stream opened later starts after the latest entry anyway.
+Valkey holds, for each session with an event in the last 5 minutes, up to about 100 of its events: size its
+memory for those sessions times 100 times the average event, with `maxmemory-policy noeviction`: an eviction policy
+could also evict the feed's leases and the model budget's counters. A full Valkey refuses the feed's appends, and
+the feed stalls until memory frees; alarm on `used_memory` above 80% of `maxmemory`.
+
 ## Webhooks
 
-agentd sends each organization's endpoints, from `AGENTD_WEBHOOK_ENDPOINTS`,
-live's webhook events: `session.status_run_started`, `session.status_idled`
-and `session.status_terminated` when a session's status changes (an archive
-terminates the session), the vault and credential lifecycle events
-(`vault.created`, `vault.archived` with one `vault_credential.archived` for each
-credential it archives, `vault.deleted` with one `vault_credential.deleted` for
-each of its credentials, archived ones included, `vault_credential.created`,
-`vault_credential.archived`, `vault_credential.deleted`), and
-`vault_credential.refresh_failed`. Each delivery is a `webhook_deliveries` row
-written in the commit of the change it reports, one per endpoint. The change
-feed hands each new row to the sender, which posts live's body
-(`{"type": "event", "id": "whe_…", "created_at", "data": {…}}`) signed with
-Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`, keyed
-with the endpoint's `whsec_` secret) and `user-agent: Claude-Platform`. A
-delivery not answered 2xx is sent twice more, 31 s apart, each attempt signed
-anew under the same `webhook-id`, then dropped; the row records
-`delivered_at` or `dropped_at`. Delivery is at least once, so a receiver
-dedupes on `webhook-id`.
+A webhook endpoint is a URL that receives an organization's events as signed HTTP posts. Each endpoint belongs to
+one organization and has one to five signing secrets. Both live in Postgres; the `agentd webhook-endpoints` command
+is the one way to make and change them.
+
+Quickstart, run with the server's environment: the command reads the whole configuration, as the server does, and
+uses `DATABASE_URL` and `AGENTD_SECRET_KEYS` from it:
+
+```sh
+agentd webhook-endpoints create --org org_01abc --url https://hooks.example.com/agentd
+# stdout: the endpoint id (whep_…), then its first secret (whsec_…), shown this once
+```
+
+Give the receiver the secret; it verifies each post with Standard Webhooks. A replica reads an endpoint and opens its
+secrets the first time a delivery needs it, then holds it for `AGENTD_WEBHOOK_ENDPOINT_CACHE_SECONDS` (5 minutes by
+default) and reads it again after that. A replica holds at most 10,000 endpoints; past that the least used go first.
+A change below lets every replica's copy of the endpoint go when it commits: each replica listens on the Postgres
+channel `agentd_webhook_endpoints`, which triggers on the endpoint tables notify. A notification sent while a
+replica's listening connection is down is lost; that replica lets every endpoint go once it is back, and until then
+the time an endpoint is held bounds the change. A connection pooler in transaction mode does not pass `LISTEN`
+on; there, changes take that long.
+
+| Command | What it does |
+|---|---|
+| `create --org <org> --url <https url> [--id <id>]` | Makes an endpoint with a generated `whep_…` id, or the id given, and its first secret. Prints the id, then the secret |
+| `list --org <org>` | One line per endpoint: id, URL, `enabled` or `disabled`, when it was made |
+| `disable --org <org> <id>`, `enable --org <org> <id>` | A disabled endpoint gets no new event. Deliveries already queued for it, retries included, are dropped unsent |
+| `delete --org <org> <id>` | Deletes the endpoint, its secrets and its deliveries, in one transaction. No replica sends to it after the commit |
+| `secrets create --org <org> <id>` | Adds a secret, up to 5 (two creates at once cannot pass 5). Prints it this once. Posts carry its signature from the commit on |
+| `secrets list --org <org> <id>` | One line per secret: its `whsk_…` id and when it was made. Never the value |
+| `secrets delete --org <org> <id> <secret>` | Deletes a secret. The last one is refused, even when two deletes run at once: delete the endpoint instead |
+
+Every command names the organization and reaches only its endpoints. The command and the services behind it are
+the same ones an admin API would call.
+
+To rotate a secret, add a new one and give it to the receiver, keeping the old one there too; once every replica
+has reloaded, delete the old one; wait one more reload interval plus about two minutes, so every attempt signed
+before the delete (retries run about 31 s apart, three attempts at most) has ended, then take it off the receiver. Each post carries one signature per secret in
+`webhook-signature`, space-separated, and the receiver accepts a post when any signature verifies with a secret it
+holds, so posts verify throughout.
+
+A delivery is sent only to an endpoint of the organization its event belongs to. An endpoint id deleted and made
+again for another organization while deliveries waited gets none of them: each is dropped and logged at `ERROR`.
+
+A URL must be `https://`, and a name that is `localhost` or ends in `.localhost`, or a literal internal address, is
+refused when the endpoint is made. A hostname is not resolved then: what it resolves to can change, so it is
+checked on every attempt instead (below).
+
+Each secret is sealed as a vault secret is under `AGENTD_SECRET_KEYS` (see [Postgres](#postgres)), bound to its
+endpoint and secret ids, whatever `AGENTD_SECRETS` names. Without `AGENTD_SECRET_KEYS` no webhook is sent, and the
+server logs that once at boot. Each replica holds the opened secrets in memory, as it holds the master keys; keep
+core dumps off on agentd's hosts so neither reaches a disk. A secret that does not open is logged at `ERROR` and
+left out; an endpoint with no secret that opens gets nothing.
+
+`webhook_endpoints` and `webhook_endpoint_secrets` are on the change feed: each row records who wrote it
+(`actor`: `operator` for the command), and each delete is announced.
+
+### Events and delivery
+
+agentd sends each organization's enabled endpoints live's webhook events: `session.status_run_started`,
+`session.status_idled` and `session.status_terminated` when a session's status changes (an archive terminates the
+session; a session created with `initial_events` starts `running`, and its `session.status_run_started` comes with
+its first `session.status_running` event), the vault and credential lifecycle events (`vault.created`,
+`vault.archived` with one `vault_credential.archived` for each credential it archives, `vault.deleted` with one
+`vault_credential.deleted` for each of its credentials, archived ones included, `vault_credential.created`,
+`vault_credential.archived`, `vault_credential.deleted`), and `vault_credential.refresh_failed`. Each delivery is a
+`webhook_deliveries` row written in the commit of the change it reports, one per enabled endpoint of the
+organization at that commit. The change feed hands each new row to the sender, which posts live's body
+(`{"type": "event", "id": "whe_…", "created_at", "data": {…}}`) signed with Standard Webhooks (`webhook-id`,
+`webhook-timestamp`, `webhook-signature`, keyed with each of the endpoint's `whsec_` secrets) and
+`user-agent: Claude-Platform`. A delivery not answered 2xx is sent twice more, 31 s apart, each attempt signed anew
+under the same `webhook-id`, then dropped; the row records `delivered_at` or `dropped_at`. Delivery is at least
+once, so a receiver dedupes on `webhook-id`.
+
+Each attempt posts to the endpoint's URL, within one 10 s deadline for the lookup and the request, and connects the
+way agentd reaches an MCP server: a host that resolves to a private, loopback, link-local (the cloud metadata
+address among them), shared (`100.64.0.0/10`), benchmarking, reserved, multicast or unspecified address, or an IPv6
+address that embeds one, is refused before any byte is sent; the connection is pinned to the addresses just
+checked; and a redirect is never followed. A refusal counts as a failed attempt, and counts in
+`agentd.net.refused`. Put a receiver on an internal network behind a public hostname.
 
 ## Telemetry
 

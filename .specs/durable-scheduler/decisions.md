@@ -14,7 +14,7 @@ decided and when.
 | D3 | A done fire records why it finished in `fire_claims.outcome`: `ran`, `skipped` or `dropped`. | User, 2026-11-16 ("yes") |
 | D4 | The spec PR, then one code PR built as ordered commits and kept under 100 changed files, as the resource history PR was; splits the 200-line rule forces happen inside it. The V22 columns (`spec`, `due_at`, `outcome`) and the V23 indexes are approved; they take the versions after `main`'s V20 and V21. | User, 2026-11-16 ("Approve plan"; one PR: "Too much pr. Let it fix the problems") |
 | D14 | Unpause is a guarded write: it reads the schedule and writes only while the schedule is still paused, with the spec it read, and the occurrence it computed is still ahead; a write that matches no row reads again. No row lock is held. | User, 2026-11-19 ("Yes, guarded write") |
-| D15 | Two overlapping creates of one session queue its initial events once: the event log appends them only while the session's log is empty, under its append lock, so the losing create's success holds even when the winner stops first. | User, 2026-11-19 ("Spec and event-log fix") |
+| D15 | Two overlapping creates of one session queue its initial events once: the session's insert carries them, so they land with the insert that lands and roll back with the one that fails, and the losing create's success holds even when the winner stops first. | User, 2026-11-19 ("Spec and event-log fix"); the insert that carries the events: runtime-parity D64 (live, B34), 2026-12-02 |
 
 ## Matched to live
 

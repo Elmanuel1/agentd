@@ -9,10 +9,12 @@ use aws_sdk_ssm::operation::get_parameter::GetParameterError;
 use aws_sdk_ssm::operation::put_parameter::PutParameterError;
 use aws_sdk_ssm::operation::put_parameter::builders::PutParameterFluentBuilder;
 use aws_sdk_ssm::types::{ParameterTier, ParameterType, ResourceTypeForTagging, Tag};
-use shared::ports::secrets::{ExposeSecret, SecretError, SecretKey, SecretStore, SecretString, into_secret};
+use shared::ports::secrets::{
+    ExposeSecret, Page, SecretError, SecretKey, SecretStore, SecretString, into_secret,
+};
 
 use crate::failure::failure;
-use crate::{AwsSecretsConfig, key, name};
+use crate::{AwsSecretsConfig, key, name, tag};
 
 /// Secrets as SSM parameters, under one prefix and one KMS key.
 #[derive(Clone)]
@@ -90,7 +92,7 @@ impl AwsParameterStore {
 impl SecretStore for AwsParameterStore {
     async fn put(&self, key: &SecretKey, secret: &SecretString) -> Result<(), SecretError> {
         let name = self.parameter_name(key);
-        let tags = name::parameter_tags(key)?;
+        let tags = tag::parameter_tags(key)?;
         let created = self.write(&name, secret).overwrite(false).set_tags(Some(tags.clone())).send().await;
         match created {
             Ok(_) => Ok(()),
@@ -125,6 +127,26 @@ impl SecretStore for AwsParameterStore {
             }
             Err(e) => Err(failure("ssm:DeleteParameter", &name, &e)),
         }
+    }
+
+    async fn list(&self, after: Option<String>) -> Result<Page<SecretKey>, SecretError> {
+        let path = format!("/{}", self.prefix);
+        let under = format!("{path}/");
+        let page = self
+            .client
+            .get_parameters_by_path()
+            .path(&path)
+            .recursive(true)
+            .set_next_token(after)
+            .send()
+            .await
+            .map_err(|e| failure("ssm:GetParametersByPath", &path, &e))?;
+        let items = page
+            .parameters()
+            .iter()
+            .filter_map(|p| name::stored(p.name(), &under, p.last_modified_date()))
+            .collect();
+        Ok(Page { items, next: page.next_token().map(str::to_owned) })
     }
 }
 

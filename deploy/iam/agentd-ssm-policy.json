@@ -25,10 +25,20 @@
             "workspace",
             "vault",
             "managed-by",
-            "credential_type"
+            "credential_type",
+            "workspace_ns"
           ]
         }
       }
+    },
+    {
+      "Sid": "ListUnderThePrefixForTheCleanupSweep",
+      "Effect": "Allow",
+      "Action": "ssm:GetParametersByPath",
+      "Resource": [
+        "arn:aws:ssm:*:*:parameter/PREFIX",
+        "arn:aws:ssm:*:*:parameter/PREFIX/*"
+      ]
     },
     {
       "Sid": "CheckTheKeyAtBoot",

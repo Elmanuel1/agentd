@@ -3,7 +3,11 @@
 use serde_json::{Value, json};
 use sessions::events::ModelUsage;
 
-use super::{Block, Message, ModelError, ModelRequest, ModelResponse, NativeModelClient, Role, StopKind};
+use super::http::json as send;
+use super::{
+    Block, Limits, Message, ModelError, ModelRequest, ModelResponse, NativeModelClient, Role, StopKind,
+    compactions_as_text,
+};
 
 /// A `ModelClient` over `POST {base_url}/chat/completions`.
 #[derive(Debug, Clone)]
@@ -29,19 +33,19 @@ impl OpenAiCompatModel {
 /// them follows as a user message.
 pub fn body(req: &ModelRequest) -> Value {
     let mut messages = vec![json!({"role": "system", "content": req.system})];
-    for m in &req.messages {
+    for m in &compactions_as_text(&req.messages) {
         push_message(&mut messages, m);
     }
     // No provider-side compaction: the summary is a reply to the handoff prompt.
     if let Some(handoff) = &req.compact {
-        messages.push(json!({"role": "user", "content": handoff}));
+        messages.push(json!({"role": "user", "content": handoff.instructions}));
     }
     let mut body = json!({
         "model": req.model,
         "max_tokens": req.max_tokens,
         "messages": messages,
         "usage": {"include": true},
-        "user": req.agent,
+        "user": req.end_user,
     });
     if !req.tools.is_empty() {
         crate::json::set(
@@ -115,7 +119,7 @@ fn push_message(out: &mut Vec<Value>, m: &Message) {
 pub fn parse(v: &Value) -> Result<ModelResponse, ModelError> {
     let choice = &crate::json::at(v, "/choices/0");
     if choice.is_null() {
-        return Err(ModelError::Retryable(format!("no choices in {v}")));
+        return Err(ModelError::retryable("parse_error", format!("no choices in {v}")));
     }
     let msg = &crate::json::at(choice, "/message");
     let mut content = Vec::new();
@@ -132,9 +136,12 @@ pub fn parse(v: &Value) -> Result<ModelResponse, ModelError> {
         });
     }
     let has_calls = content.iter().any(|b| matches!(b, Block::ToolUse { .. }));
-    let stop = match crate::json::at(choice, "/finish_reason").as_str() {
-        _ if has_calls => StopKind::ToolUse,
+    // A reply cut off at the output cap may end on a partial call: it is
+    // continued, not run.
+    let finish = crate::json::at(choice, "/finish_reason").as_str();
+    let stop = match finish {
         Some("length") => StopKind::MaxTokens,
+        _ if has_calls => StopKind::ToolUse,
         _ => StopKind::EndTurn,
     };
     let u = &crate::json::at(v, "/usage");
@@ -145,37 +152,44 @@ pub fn parse(v: &Value) -> Result<ModelResponse, ModelError> {
         input_tokens: crate::json::at(u, "/prompt_tokens").as_u64().unwrap_or(0).saturating_sub(cached),
         output_tokens: crate::json::at(u, "/completion_tokens").as_u64().unwrap_or(0),
     };
+    let reasoning = reasoning(msg);
     let thought = crate::json::at(u, "/completion_tokens_details/reasoning_tokens").as_u64().unwrap_or(0) > 0
-        || crate::json::at(msg, "/reasoning").as_str().is_some_and(|r| !r.is_empty());
+        || reasoning.is_some();
     let cost = crate::json::at(u, "/cost").as_f64();
-    Ok(ModelResponse { content, stop, usage, thought, cost })
+    Ok(ModelResponse { content, stop, finish: finish.map(str::to_owned), usage, thought, reasoning, cost })
+}
+
+/// The reply's readable reasoning: `message.reasoning`, or else the summary
+/// and text entries of `message.reasoning_details` (encrypted ones have none).
+fn reasoning(msg: &Value) -> Option<String> {
+    let text = crate::json::at(msg, "/reasoning").as_str().map(str::trim).unwrap_or_default().to_owned();
+    let text = match text.is_empty() {
+        false => text,
+        true => crate::json::at(msg, "/reasoning_details")
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|d| d.get("summary").or_else(|| d.get("text")).and_then(Value::as_str))
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+    };
+    (!text.is_empty()).then_some(text)
 }
 
 impl NativeModelClient for OpenAiCompatModel {
     async fn complete(&self, req: ModelRequest) -> Result<ModelResponse, ModelError> {
-        let resp = self
-            .http
-            .post(format!("{}/chat/completions", self.base_url.trim_end_matches('/')))
-            .bearer_auth(&self.api_key)
-            .json(&body(&req))
-            .send()
-            .await
-            .map_err(|e| ModelError::Retryable(e.to_string()))?;
-        let status = resp.status().as_u16();
-        let retry_after = ModelError::retry_after(resp.headers());
-        let text = resp.text().await.map_err(|e| ModelError::Retryable(e.to_string()))?;
-        if !(200..300).contains(&status) {
-            return Err(ModelError::from_status(status, text, retry_after));
-        }
-        let v: Value = serde_json::from_str(&text).map_err(|e| ModelError::Retryable(e.to_string()))?;
+        let url = format!("{}/chat/completions", self.base_url.trim_end_matches('/'));
+        let v = send(self.http.post(url).bearer_auth(&self.api_key).json(&body(&req))).await?;
         if let Some(err) = v.get("error") {
-            return Err(ModelError::Retryable(err.to_string()));
+            return Err(ModelError::retryable("200", err.to_string()));
         }
         parse(&v)
     }
 
-    async fn window(&self, model: &str) -> Result<u64, ModelError> {
-        self.read_window(model).await
+    async fn limits(&self, model: &str) -> Result<Limits, ModelError> {
+        self.read_limits(model).await
     }
 }
 

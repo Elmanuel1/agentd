@@ -50,7 +50,7 @@ async fn a_second_writer_of_one_version_is_a_conflict_not_a_500() {
         return;
     }
     let store = store().await;
-    let svc = AgentsService::new(store.clone(), ModelCatalog::default_catalog());
+    let svc = AgentsService::new(store.clone(), ModelCatalog::default());
     let ctx = ctx("race");
     let a = svc.create(&ctx, create("racer")).await.unwrap();
     let mut v2 = a.clone();
@@ -64,7 +64,7 @@ async fn the_list_hides_archived_agents_and_is_newest_first() {
     if !enabled() {
         return;
     }
-    let svc = AgentsService::new(store().await, ModelCatalog::default_catalog());
+    let svc = AgentsService::new(store().await, ModelCatalog::default());
     let ctx = ctx("list");
     let first = svc.create(&ctx, create("first")).await.unwrap();
     let second = svc.create(&ctx, create("second")).await.unwrap();
@@ -89,7 +89,7 @@ async fn an_update_needs_no_version_and_a_no_op_mints_none() {
     if !enabled() {
         return;
     }
-    let svc = AgentsService::new(store().await, ModelCatalog::default_catalog());
+    let svc = AgentsService::new(store().await, ModelCatalog::default());
     let ctx = ctx("upd");
     let a = svc.create(&ctx, create("u")).await.unwrap();
     let same = svc.update(&ctx, a.id.as_str(), update(serde_json::json!({"name": "u"}))).await.unwrap();
@@ -117,7 +117,7 @@ async fn multiagent_references_resolve_to_concrete_versions() {
     if !enabled() {
         return;
     }
-    let svc = AgentsService::new(store().await, ModelCatalog::default_catalog());
+    let svc = AgentsService::new(store().await, ModelCatalog::default());
     let ctx = ctx("multi");
     let worker = svc.create(&ctx, create("worker")).await.unwrap();
     let req: CreateAgentRequest = serde_json::from_value(serde_json::json!({
