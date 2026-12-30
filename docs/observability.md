@@ -74,8 +74,9 @@ OTLP metrics (`http_server_request_duration_seconds` and so on) under `job="agen
 ## Operation spans
 
 An operation is one unit of work worth a span: a service or adapter function, a background task, an outbound
-call. Every production `async fn` carries `#[tracing::instrument(skip_all, name = "<area>.<module>::<fn>")]`,
-so a request's trace shows each function under it, with the SQL statements and port calls inside. An area is
+call. An operation's `async fn` carries `#[tracing::instrument(skip_all, name = "<area>.<module>::<fn>")]`,
+so a request's trace shows each function under it, with the SQL statements and port calls inside. The dreams
+service and the update of one memory carry no span of their own; their store calls do. An area is
 the crate the function lives in (`sessions`, `engine`, `store.postgres`). Spans record no request body, prompt,
 model output, secret or token.
 

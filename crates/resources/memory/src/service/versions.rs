@@ -120,6 +120,7 @@ impl MemoriesService {
     }
 
     /// Repoint `latest` to an earlier version — O(1), non-destructive.
+    #[tracing::instrument(skip_all, name = "memory.service::versions::rollback", err(Debug, level = "debug"))]
     pub async fn rollback(
         &self,
         ctx: &AuthContext,

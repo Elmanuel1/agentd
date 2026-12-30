@@ -9,6 +9,11 @@ use crate::types::{SkillId, SkillVersion, SkillVersionId, VersionRef};
 
 impl SkillsService {
     /// `POST /v1/skills/{id}/versions`: the new version becomes the latest.
+    #[tracing::instrument(
+        skip_all,
+        name = "skills.service::versions::create_version",
+        err(Debug, level = "debug")
+    )]
     pub async fn create_version(
         &self,
         ctx: &AuthContext,
@@ -42,6 +47,7 @@ impl SkillsService {
     }
 
     /// `GET /v1/skills/{id}/versions/{version}` (`latest`, an id or a number).
+    #[tracing::instrument(skip_all, name = "skills.service::versions::version", err(Debug, level = "debug"))]
     pub async fn version(
         &self,
         ctx: &AuthContext,
@@ -99,6 +105,11 @@ impl SkillsService {
     /// `DELETE /v1/skills/{id}/versions/{version}`. The only version cannot be
     /// deleted (delete the skill instead); deleting the latest moves the
     /// skill's latest to the newest one left, in the store's transaction.
+    #[tracing::instrument(
+        skip_all,
+        name = "skills.service::versions::delete_version",
+        err(Debug, level = "debug")
+    )]
     pub async fn delete_version(
         &self,
         ctx: &AuthContext,

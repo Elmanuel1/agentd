@@ -117,6 +117,11 @@ impl AgentsService {
 
     /// A reference at a concrete version: a bare id or an unpinned reference
     /// is the agent's latest version.
+    #[tracing::instrument(
+        skip_all,
+        name = "agents.service::multiagent::agent_ref",
+        err(Debug, level = "debug")
+    )]
     async fn agent_ref(
         &self,
         ctx: &AuthContext,

@@ -73,6 +73,7 @@ impl AgentsService {
     }
 
     /// `GET /v1/agents`: the latest version of each agent, newest first.
+    #[tracing::instrument(skip_all, name = "agents.service::list", err(Debug, level = "debug"))]
     pub async fn list(
         &self,
         ctx: &AuthContext,
@@ -92,6 +93,7 @@ impl AgentsService {
     /// `POST /v1/agents/{id}`. A change mints version latest+1; an update that
     /// changes nothing returns the agent as it is. `version`, when sent, must
     /// be the latest.
+    #[tracing::instrument(skip_all, name = "agents.service::update", err(Debug, level = "debug"))]
     pub async fn update(
         &self,
         ctx: &AuthContext,

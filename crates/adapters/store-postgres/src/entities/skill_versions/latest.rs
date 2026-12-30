@@ -11,6 +11,11 @@ use crate::schema::skills;
 
 /// The skill's `latest_version` and `latest_version_id`, locking its row;
 /// `None` when the skill does not exist.
+#[tracing::instrument(
+    skip_all,
+    name = "store.postgres.entities::skill_versions::latest::locked_latest",
+    err(Debug, level = "debug")
+)]
 pub(super) async fn locked_latest(
     c: &mut AsyncPgConnection,
     ws: &WorkspaceId,
