@@ -28,10 +28,25 @@ impl Injector for Headers<'_> {
 
 #[cfg(test)]
 mod tests {
+    use opentelemetry::trace::{TraceContextExt, TracerProvider};
+    use opentelemetry_sdk::propagation::TraceContextPropagator;
+    use opentelemetry_sdk::trace::SdkTracerProvider;
+    use tracing_subscriber::layer::SubscriberExt;
+
     use super::*;
 
     #[test]
-    fn no_span_no_headers() {
-        assert!(headers().get("traceparent").is_none());
+    fn a_call_carries_its_span_s_trace_and_none_without_a_span() {
+        opentelemetry::global::set_text_map_propagator(TraceContextPropagator::new());
+        let provider = SdkTracerProvider::builder().build();
+        let layer = tracing_opentelemetry::layer().with_tracer(provider.tracer("test"));
+        tracing::subscriber::with_default(tracing_subscriber::registry().with(layer), || {
+            assert!(headers().get("traceparent").is_none());
+            let span = tracing::info_span!("engine.step");
+            let _entered = span.enter();
+            let trace = span.context().span().span_context().trace_id().to_string();
+            let sent = headers();
+            assert_eq!(sent["traceparent"].to_str().unwrap().split('-').nth(1), Some(trace.as_str()));
+        });
     }
 }

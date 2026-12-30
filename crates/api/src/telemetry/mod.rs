@@ -159,7 +159,8 @@ pub fn init(config: &TelemetryConfig) -> Result<Telemetry, String> {
         let records = OpenTelemetryTracingBridge::new(&logger)
             .with_filter(log_filter())
             .with_filter(filter_fn(|m| !exporter_internal(m) && !aws_wire_detail(m)));
-        let operations = operation::OperationLayer::new().with_filter(filter_fn(operation::wanted));
+        let operations = operation::OperationLayer::new(&opentelemetry::global::meter("agentd"))
+            .with_filter(filter_fn(operation::wanted));
         let layer = spans.and_then(records).and_then(operations);
         telemetry = Telemetry { tracer: Some(tracer), meter: Some(meter), logger: Some(logger) };
         Some(layer)

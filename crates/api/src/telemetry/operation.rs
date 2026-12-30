@@ -8,7 +8,7 @@
 use std::time::Instant;
 
 use opentelemetry::KeyValue;
-use opentelemetry::metrics::Histogram;
+use opentelemetry::metrics::{Histogram, Meter};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id};
 use tracing::{Event, Subscriber};
@@ -32,8 +32,8 @@ struct Started {
 }
 
 impl OperationLayer {
-    pub(crate) fn new() -> Self {
-        let duration = opentelemetry::global::meter("agentd")
+    pub(crate) fn new(meter: &Meter) -> Self {
+        let duration = meter
             .f64_histogram("agentd.operation.duration")
             .with_unit("s")
             .with_description("Time each operation took, by area and outcome")

@@ -23,6 +23,7 @@ use super::ports::Observed;
 use failing::Failing;
 
 mod failing;
+mod operation;
 
 struct Harness {
     metrics: Arc<Metrics>,

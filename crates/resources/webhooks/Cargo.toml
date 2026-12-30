@@ -25,6 +25,7 @@ moka = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
 parking_lot = { workspace = true }
 
 [lints]
