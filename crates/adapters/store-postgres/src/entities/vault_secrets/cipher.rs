@@ -28,37 +28,59 @@ pub(crate) struct Sealed {
 pub(crate) fn seal(keys: &SecretKeys, key: &SecretKey, value: &SecretString) -> Result<Sealed, SecretError> {
     let failed = || SecretError::Backend(format!("vault secret {key} could not be sealed"));
     let environment_variable = key.is_environment_variable();
-    let mut salt = vec![0u8; SALT_LEN];
-    aws_lc_rs::rand::fill(&mut salt).map_err(|_| failed())?;
-    let (key_id, value_key) = keys.value_key(None, &salt).ok_or_else(failed)?;
-    let cipher = RandomizedNonceKey::new(&AES_256_GCM, value_key.as_slice()).map_err(|_| failed())?;
-    // Sized for the tag, so sealing never reallocates and leaves a plaintext copy behind.
-    let plain = value.expose_secret().as_bytes();
-    let mut buf = Zeroizing::new(Vec::with_capacity(plain.len() + TAG_LEN));
-    buf.extend_from_slice(plain);
-    let aad = Aad::from(aad(key, environment_variable));
-    let nonce = cipher.seal_in_place_append_tag(aad, &mut *buf).map_err(|_| failed())?;
-    let sealed_value = [nonce.as_ref().as_slice(), &buf].concat();
-    Ok(Sealed { environment_variable, key_id: key_id.to_owned(), salt, sealed_value })
+    let (key_id, salt, sealed_value) =
+        seal_value(keys, &aad(key, environment_variable), value).ok_or_else(failed)?;
+    Ok(Sealed { environment_variable, key_id, salt, sealed_value })
 }
 
 /// The secret `row` holds for `key`, opened with the ring key the row names.
 /// The kind comes from the row: a reader asks with a plain key.
 pub(crate) fn open(keys: &SecretKeys, key: &SecretKey, row: &Sealed) -> Result<SecretString, SecretError> {
     let fails = || SecretError::Backend(format!("vault secret {key} does not open with key {}", row.key_id));
-    let (_, value_key) = keys.value_key(Some(&row.key_id), &row.salt).ok_or_else(fails)?;
-    let cipher = RandomizedNonceKey::new(&AES_256_GCM, value_key.as_slice()).map_err(|_| fails())?;
-    let (nonce, body) = row.sealed_value.split_at_checked(NONCE_LEN).ok_or_else(fails)?;
-    let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| fails())?;
+    open_value(keys, &aad(key, row.environment_variable), &row.key_id, &row.salt, &row.sealed_value)
+        .ok_or_else(fails)
+}
+
+/// `value` sealed under a key the ring's first key derives for a fresh salt, bound to `aad`: the master key's id,
+/// the salt, and the nonce, ciphertext and tag. Every secret agentd seals in Postgres goes through here, each kind
+/// with associated data of its own, so a value never opens as another row's.
+pub(crate) fn seal_value(
+    keys: &SecretKeys,
+    aad: &[u8],
+    value: &SecretString,
+) -> Option<(String, Vec<u8>, Vec<u8>)> {
+    let mut salt = vec![0u8; SALT_LEN];
+    aws_lc_rs::rand::fill(&mut salt).ok()?;
+    let (key_id, value_key) = keys.value_key(None, &salt)?;
+    let cipher = RandomizedNonceKey::new(&AES_256_GCM, value_key.as_slice()).ok()?;
+    // Sized for the tag, so sealing never reallocates and leaves a plaintext copy behind.
+    let plain = value.expose_secret().as_bytes();
+    let mut buf = Zeroizing::new(Vec::with_capacity(plain.len() + TAG_LEN));
+    buf.extend_from_slice(plain);
+    let nonce = cipher.seal_in_place_append_tag(Aad::from(aad), &mut *buf).ok()?;
+    Some((key_id.to_owned(), salt, [nonce.as_ref().as_slice(), &buf].concat()))
+}
+
+/// What [`seal_value`] sealed with `aad`, opened with the ring key `key_id` names.
+pub(crate) fn open_value(
+    keys: &SecretKeys,
+    aad: &[u8],
+    key_id: &str,
+    salt: &[u8],
+    sealed_value: &[u8],
+) -> Option<SecretString> {
+    let (_, value_key) = keys.value_key(Some(key_id), salt)?;
+    let cipher = RandomizedNonceKey::new(&AES_256_GCM, value_key.as_slice()).ok()?;
+    let (nonce, body) = sealed_value.split_at_checked(NONCE_LEN)?;
+    let nonce = Nonce::try_assume_unique_for_key(nonce).ok()?;
     let mut plain = Zeroizing::new(body.to_vec());
-    let aad = Aad::from(aad(key, row.environment_variable));
-    let len = cipher.open_in_place(nonce, aad, plain.as_mut_slice()).map_err(|_| fails())?.len();
+    let len = cipher.open_in_place(nonce, Aad::from(aad), plain.as_mut_slice()).ok()?.len();
     plain.truncate(len);
     match String::from_utf8(std::mem::take(&mut *plain)) {
-        Ok(text) => Ok(into_secret(text)),
+        Ok(text) => Some(into_secret(text)),
         Err(e) => {
             e.into_bytes().zeroize();
-            Err(fails())
+            None
         }
     }
 }

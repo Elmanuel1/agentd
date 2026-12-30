@@ -15,6 +15,7 @@ use organizations::workspaces::WorkspaceKeys;
 use sessions::SessionsService;
 use sessions::service::NativeSessionDeps;
 use shared::{ApiError, AuthContext, OrgId, Timestamp, WorkspaceId};
+use user_profiles::UserProfilesService;
 use vaults::VaultsService;
 
 /// SessionDeps over the real agents + environments services.
@@ -25,6 +26,8 @@ pub struct RealSessionDeps {
     pub environments: Arc<EnvironmentsService>,
     /// Vaults service.
     pub vaults: Arc<VaultsService>,
+    /// User profiles service.
+    pub user_profiles: Arc<UserProfilesService>,
 }
 
 impl std::fmt::Debug for RealSessionDeps {
@@ -87,6 +90,11 @@ impl NativeSessionDeps for RealSessionDeps {
             return Ok(());
         }
         self.vaults.check_usable(ctx, vault_ids).await
+    }
+
+    #[tracing::instrument(skip_all, name = "api.deps::check_user_profile", err(Debug, level = "debug"))]
+    async fn check_user_profile(&self, ctx: &AuthContext, id: &str) -> Result<(), ApiError> {
+        self.user_profiles.check_named(ctx, id).await
     }
 }
 

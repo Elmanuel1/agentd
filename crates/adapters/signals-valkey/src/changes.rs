@@ -81,8 +81,8 @@ impl ValkeyChanges {
             .collect()
     }
 
-    /// Trim the streams of `tables` and the delete messages, which no agentd handler reads: each
-    /// keeps what its readers' groups need, or its last week while no group reads it.
+    /// Trim the streams of `tables`, which no handler reads (a reader trims its own), and the delete
+    /// messages: each keeps what its readers' groups need, or its last week while no group reads it.
     pub fn trim_unread(&self, tables: &[String]) {
         let sources = tables.iter().map(|t| Source::Table(t.clone())).chain([Source::Messages]);
         for source in sources {
@@ -145,6 +145,9 @@ impl ValkeyChanges {
         let mut entries = self.claim(conn, stream, 0).await?;
         if entries.is_empty() {
             entries = self.read(conn, stream).await?;
+        }
+        if !entries.is_empty() {
+            tracing::debug!(%stream, entries = entries.len(), "changes: an ordered pass took entries");
         }
         for entry in entries {
             if !handler.consume(&entry).await {

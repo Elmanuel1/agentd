@@ -34,6 +34,12 @@ pub trait SessionDeps: Send + Sync {
         ctx: &'a AuthContext,
         env_id: &'a str,
     ) -> BoxFuture<'a, Result<serde_json::Value, ApiError>>;
+    /// Refuse a user profile the organization does not have.
+    fn check_user_profile<'a>(
+        &'a self,
+        ctx: &'a AuthContext,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>>;
 }
 
 /// What an adapter implements to provide [`SessionDeps`]; the methods are documented there.
@@ -54,6 +60,11 @@ pub trait NativeSessionDeps: Send + Sync {
         ctx: &AuthContext,
         env_id: &str,
     ) -> impl Future<Output = Result<serde_json::Value, ApiError>> + Send;
+    fn check_user_profile(
+        &self,
+        ctx: &AuthContext,
+        id: &str,
+    ) -> impl Future<Output = Result<(), ApiError>> + Send;
 }
 
 impl<T: NativeSessionDeps> SessionDeps for T {
@@ -78,6 +89,13 @@ impl<T: NativeSessionDeps> SessionDeps for T {
         env_id: &'a str,
     ) -> BoxFuture<'a, Result<serde_json::Value, ApiError>> {
         Box::pin(NativeSessionDeps::resolve_environment(self, ctx, env_id))
+    }
+    fn check_user_profile<'a>(
+        &'a self,
+        ctx: &'a AuthContext,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(NativeSessionDeps::check_user_profile(self, ctx, id))
     }
 }
 

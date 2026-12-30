@@ -25,10 +25,10 @@ async fn a_coordinator_waiting_on_a_tool_lets_its_delegate_run() {
         Say::Text("all done"),
     ]);
     let (app, _worker) = on_loop(&rig, model.clone()).await;
-    let helper = json!({"name": name, "model": "claude-haiku-4-5"});
+    let helper = json!({"name": name, "model": "claude-haiku-5-5"});
     let (_, helper) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(helper))).await;
     let coord = json!({
-        "name": format!("coord-{}", common::stamp()), "model": "claude-haiku-4-5",
+        "name": format!("coord-{}", common::stamp()), "model": "claude-haiku-5-5",
         "tools": [{"type": "custom", "name": "lookup", "description": "Look a value up.", "input_schema": {"type": "object"}}],
         "multiagent": {"type": "coordinator", "agents": [{"type": "agent", "id": helper["id"], "version": helper["version"]}]},
     });
@@ -96,7 +96,7 @@ async fn an_agent_s_skills_are_listed_in_its_prompt() {
     let skill = skills.create(&rig.ctx(), files, None).await.unwrap();
     let model = Scripted::new(vec![Say::Text("ok")]);
     let (app, _worker) = on_loop(&rig, model.clone()).await;
-    let agent = json!({"name": format!("a-{}", common::stamp()), "model": "claude-haiku-4-5",
+    let agent = json!({"name": format!("a-{}", common::stamp()), "model": "claude-haiku-5-5",
         "skills": [{"type": "custom", "skill_id": skill.id, "version": "latest"}]});
     let (st, agent) = send_to(&app, request("POST", "/v1/agents", Auth::Key(KEY), Some(agent))).await;
     assert_eq!(st, StatusCode::OK, "{agent}");

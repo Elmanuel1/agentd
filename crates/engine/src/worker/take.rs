@@ -13,6 +13,7 @@ use super::grade::{active, conversation};
 use super::team::{Thread, threads};
 use crate::turn::compact::checkpoint;
 use crate::turn::history::{History, Kept, Unanswered, rebuild, thread_events};
+use crate::turn::sent;
 pub(super) use cut::cut_off;
 use cut::thread_of;
 use mcp::{is_mcp, refusal};
@@ -51,6 +52,8 @@ pub(super) struct Taken {
     pub(super) allowed: bool,
     /// The thread the step runs; the primary for the session's own step.
     pub(super) thread: Thread,
+    /// The inputs its prompt reads since the last call, kept beside the next.
+    pub(super) took: Vec<EventId>,
     /// That thread's conversation, with the taken events in it.
     pub(super) history: History,
     /// The log as the step reads it: the taken events stamped.
@@ -149,10 +152,12 @@ pub(super) fn take(
     let answers: Vec<Event> =
         answers.into_iter().map(|a| Event { session_thread_id: thread_of(log, &a), ..a }).collect();
     let read: Vec<Event> = seen.into_iter().chain(answers.iter().cloned()).collect();
-    let history_of = |t: &Thread| {
+    let view_of = |t: &Thread| {
         let scope = (!t.primary).then(|| t.id.clone());
-        let events = thread_events(&read, scope.as_ref());
-        let view = checkpoint::view(&events, kept);
+        checkpoint::view(&thread_events(&read, scope.as_ref()), kept)
+    };
+    let history_of = |t: &Thread| {
+        let view = view_of(t);
         let mut history = rebuild(&view.prompt, rubrics, kept);
         if let Some(outcome) = &t.grading {
             history = conversation(outcome, rubrics, history);
@@ -173,5 +178,6 @@ pub(super) fn take(
     let due: Vec<ThreadId> = all.iter().filter(|(_, h)| works(h)).map(|(t, _)| t.id.clone()).collect();
     let mine = thread.and_then(|id| all.iter().find(|(t, _)| t.id == *id)).cloned();
     let (thread, history) = mine.unwrap_or_else(|| (primary.clone(), history_of(&primary)));
-    Taken { taken, arrived, answers, allowed, thread, history, read, interrupt, due, all }
+    let took = sent::took(&view_of(&thread).prompt);
+    Taken { taken, arrived, answers, allowed, thread, history, took, read, interrupt, due, all }
 }

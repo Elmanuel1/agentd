@@ -20,6 +20,7 @@ mod checkout;
 mod conninfo;
 pub mod entities;
 mod load;
+mod nul;
 mod pool;
 pub mod schema;
 mod slot;
@@ -31,6 +32,7 @@ mod tracked;
 pub use checkout::{DieselPgPool, PooledConnection};
 pub use conninfo::redacted;
 pub use load::PgLoad;
+pub(crate) use nul::replace_nul;
 pub use pool::{PgObserver, PoolSettings};
 pub use slot::{Slot, read_slot};
 pub use sweep::Sweep;
@@ -56,9 +58,13 @@ pub use entities::session_events::PgSessionEventLog;
 pub use entities::sessions::PgSessionsStore;
 pub use entities::skill_versions::PgSkillVersionsStore;
 pub use entities::skills::PgSkillsStore;
+pub use entities::user_profiles::PgUserProfilesStore;
 pub use entities::vault_secrets::{PgSecretStore, Resealed};
 pub use entities::vaults::PgVaultsStore;
 pub use entities::webhook_deliveries::PgDeliveryMarks;
+pub use entities::webhook_endpoints::{
+    PgEndpointSecretsStore, PgWebhookEndpointsStore, listen_for_endpoint_changes,
+};
 pub use entities::work_items::PgWorkStore;
 pub use entities::workspaces::PgWorkspacesStore;
 
@@ -68,6 +74,8 @@ pub use entities::workspaces::PgWorkspacesStore;
 pub struct PgBackend {
     /// The diesel-async pool.
     pub diesel: DieselPgPool,
+    /// Where the pool connects, for a connection of its own.
+    pub(crate) target: std::sync::Arc<target::Target>,
 }
 
 impl std::fmt::Debug for PgBackend {
@@ -128,6 +136,8 @@ from_backend!(
     organizations::workspaces::StoreError,
     organizations::registry::StoreError,
     work::store::StoreError,
+    webhooks::StoreError,
+    user_profiles::store::StoreError,
 );
 
 /// Serialize a snake_case enum to its wire string for a filter column

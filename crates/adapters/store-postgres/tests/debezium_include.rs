@@ -10,7 +10,12 @@ fn tracked_tables() -> Vec<String> {
     for entry in std::fs::read_dir(dir).unwrap() {
         let sql = std::fs::read_to_string(entry.unwrap().path()).unwrap();
         for line in sql.lines() {
-            let Some(rest) = line.strip_prefix("create trigger ") else { continue };
+            let Some(rest) = line
+                .strip_prefix("create trigger ")
+                .or_else(|| line.strip_prefix("create or replace trigger "))
+            else {
+                continue;
+            };
             if let Some((_, table)) = rest.split_once("_history_stamp before insert or update on ") {
                 tables.push(table.trim().to_owned());
             }
@@ -28,7 +33,7 @@ fn debezium_reads_every_tracked_table() {
         properties.lines().find_map(|l| l.strip_prefix("debezium.source.table.include.list=")).unwrap();
     let included: Vec<&str> = list.split(',').filter_map(|t| t.strip_prefix("public.")).collect();
     let tables = tracked_tables();
-    assert_eq!(tables.len(), 20);
+    assert_eq!(tables.len(), 22);
     let missing: Vec<&String> = tables.iter().filter(|t| !included.contains(&t.as_str())).collect();
     assert_eq!(missing, Vec::<&String>::new());
 }
@@ -47,4 +52,13 @@ fn debezium_keys_session_events_by_session_with_records_up_to_72_mib() {
     );
     assert_eq!(value("debezium.sink.kafka.producer.max.request.size"), Some("75497472"));
     assert_eq!(value("debezium.sink.kafka.producer.buffer.memory"), Some("75497472"));
+}
+
+#[test]
+fn the_change_feed_and_the_history_leave_user_profiles_out() {
+    // UP-22.
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docker/debezium/application.properties");
+    let properties = std::fs::read_to_string(path).unwrap();
+    assert!(!properties.contains("user_profiles"));
+    assert!(!tracked_tables().contains(&"user_profiles".to_owned()));
 }

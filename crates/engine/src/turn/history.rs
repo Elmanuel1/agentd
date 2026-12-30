@@ -14,10 +14,27 @@ use shared::ContentBlock;
 pub use super::prompt::{feedback_prompt, outcome_prompt};
 use crate::model::{Block, Message, Role};
 use builder::Builder;
+pub use cutoff::{continuations, continued_text, continues_across_compaction, cut_marker, filled_context};
 pub use unanswered::Unanswered;
 
 use super::delegation;
 pub use super::delegation::SEND_TO_AGENT;
+
+/// What the loop keeps beside a call's `span.model_request_end` when the
+/// call stopped at the output cap and the next call continues it.
+pub const CONTINUED: &str = "continued";
+
+/// What the model reads after a reply the output cap cut off, as the Messages
+/// API's guide continues one: the reply as it stands, then a user turn
+/// asking for the rest (a trailing assistant turn, a prefill, is refused by
+/// current models).
+pub const CONTINUE: &str = "Your response was cut off because it reached the maximum output length. \
+Continue from where you left off. A tool call that was cut off did not run: make it again.";
+
+/// Whether the loop marked `id`, a `span.model_request_end`, as continued.
+pub fn continued(kept: &Kept, id: &EventId) -> bool {
+    kept.get(id).is_some_and(|k| k[CONTINUED].as_bool() == Some(true))
+}
 
 /// What a thread's log says.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -80,6 +97,9 @@ pub fn rebuild(events: &[&Event], rubrics: &HashMap<String, String>, kept: &Kept
         let id = ev.id.as_str().to_owned();
         match &ev.payload {
             EventPayload::Span(SpanEvent::ModelRequestStart {}) => b.step(),
+            EventPayload::Span(SpanEvent::ModelRequestEnd { .. }) if continued(kept, &ev.id) => {
+                b.text(CONTINUE.to_owned())
+            }
             // Its signed blocks go back unmodified, first in its call's message.
             EventPayload::Agent(AgentEvent::Thinking { .. }) => b.assistant.extend(
                 kept.get(&ev.id)
@@ -190,6 +210,7 @@ pub fn rebuild(events: &[&Event], rubrics: &HashMap<String, String>, kept: &Kept
 }
 
 mod builder;
+pub mod cutoff;
 mod unanswered;
 
 #[cfg(test)]

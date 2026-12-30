@@ -53,7 +53,7 @@ fn a_push_that_does_not_decode_is_a_missed_notice() {
 #[tokio::test]
 async fn entries_are_numbered_one_after_another_within_an_epoch() {
     for valkey in test_valkeys() {
-        let live = ValkeyLive::connect(&valkey).unwrap();
+        let live = ValkeyLive::connect(&valkey);
         let (ws, id) = session();
         assert_eq!(live.mark(&ws, &id).await.unwrap(), None, "no key yet");
         live.append(&ws, &id, &[event(), event()]).await.unwrap();
@@ -73,7 +73,7 @@ async fn entries_are_numbered_one_after_another_within_an_epoch() {
 #[tokio::test]
 async fn an_item_appended_again_keeps_its_number_and_is_pushed_again() {
     for valkey in test_valkeys() {
-        let (writer, reader) = (ValkeyLive::connect(&valkey).unwrap(), ValkeyLive::connect(&valkey).unwrap());
+        let (writer, reader) = (ValkeyLive::connect(&valkey), ValkeyLive::connect(&valkey));
         let (ws, id) = session();
         let (first, again) = (event(), event());
         writer.append(&ws, &id, &[first.clone(), LiveItem::Archived]).await.unwrap();
@@ -94,7 +94,7 @@ async fn an_item_appended_again_keeps_its_number_and_is_pushed_again() {
 #[tokio::test]
 async fn a_new_key_starts_a_new_epoch() {
     for valkey in test_valkeys() {
-        let live = ValkeyLive::connect(&valkey).unwrap();
+        let live = ValkeyLive::connect(&valkey);
         let (ws, id) = session();
         live.append(&ws, &id, &[event()]).await.unwrap();
         let first = live.mark(&ws, &id).await.unwrap().unwrap();
@@ -112,7 +112,7 @@ async fn a_new_key_starts_a_new_epoch() {
 #[tokio::test]
 async fn the_stream_keeps_about_a_hundred_and_expires() {
     for valkey in test_valkeys() {
-        let live = ValkeyLive::connect(&valkey).unwrap();
+        let live = ValkeyLive::connect(&valkey);
         let (ws, id) = session();
         let items: Vec<LiveItem> = (0..300).map(|_| event()).collect();
         live.append(&ws, &id, &items).await.unwrap();
@@ -135,7 +135,7 @@ async fn the_stream_keeps_about_a_hundred_and_expires() {
 #[tokio::test]
 async fn a_listener_hears_its_session_s_entries_only() {
     for valkey in test_valkeys() {
-        let (writer, reader) = (ValkeyLive::connect(&valkey).unwrap(), ValkeyLive::connect(&valkey).unwrap());
+        let (writer, reader) = (ValkeyLive::connect(&valkey), ValkeyLive::connect(&valkey));
         let ((ws, id), (_, other)) = (session(), session());
         let mut rx = reader.notices();
         reader.listen(&ws, &id).await.unwrap();
@@ -155,7 +155,7 @@ async fn a_listener_hears_its_session_s_entries_only() {
 #[tokio::test]
 async fn a_listen_nobody_waits_for_is_undone() {
     for valkey in test_valkeys() {
-        let writer = ValkeyLive::connect(&valkey).unwrap();
+        let writer = ValkeyLive::connect(&valkey);
         let (tx, mut heard) = tokio::sync::mpsc::unbounded_channel();
         let listener = Listener::start(
             &valkey,

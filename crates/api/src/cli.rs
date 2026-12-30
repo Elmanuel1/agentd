@@ -9,6 +9,7 @@ mod command;
 pub mod environment_keys;
 pub mod organization;
 pub mod vault_secrets;
+pub mod webhook_endpoints;
 
 use std::process::ExitCode;
 use std::sync::Arc;

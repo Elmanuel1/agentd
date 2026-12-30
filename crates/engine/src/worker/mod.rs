@@ -17,6 +17,8 @@ use crate::model::budget::ModelBudget;
 use crate::model::retry::Retry;
 
 mod compact;
+mod cutoff;
+mod fit;
 mod grade;
 mod keep;
 mod mcp;
@@ -58,8 +60,6 @@ pub struct Stores {
     pub skills: Arc<skills::SkillsService>,
     /// The agents' MCP servers.
     pub mcp: crate::mcp::Mcp,
-    /// The endpoints a session's status changes are sent to.
-    pub webhooks: Arc<webhooks::Webhooks>,
 }
 
 /// The model a step calls.
@@ -71,8 +71,15 @@ pub struct Models {
     pub retry: Retry,
     /// The account-wide budget.
     pub budget: Arc<dyn ModelBudget>,
-    /// The output cap per call (`AGENTD_MAX_OUTPUT_TOKENS`).
-    pub max_tokens: u32,
+    /// The output cap per call (`AGENTD_MAX_OUTPUT_TOKENS`); `None` leaves it
+    /// to [`crate::model::Limits::max_tokens`].
+    pub max_tokens: Option<u32>,
+    /// The calls a turn may make to continue responses cut off at the output
+    /// cap (`AGENTD_MAX_CONTINUATIONS`).
+    pub continuations: u32,
+    /// Ask for a summary of each call's thinking and serve it on
+    /// `agent.thinking` (`AGENTD_THINKING_DISPLAY=summarized`).
+    pub summarized_thinking: bool,
     /// How prompts are kept inside their model's window.
     pub compaction: crate::turn::compact::Compaction,
 }
@@ -88,6 +95,7 @@ impl std::fmt::Debug for Models {
         f.debug_struct("Models")
             .field("retry", &self.retry)
             .field("max_tokens", &self.max_tokens)
+            .field("continuations", &self.continuations)
             .finish_non_exhaustive()
     }
 }
@@ -97,7 +105,7 @@ impl std::fmt::Debug for Models {
 pub struct Settings {
     /// This worker's name on the leases it takes.
     pub owner: String,
-    /// A claim's lease, longer than the step's model deadline.
+    /// A claim's lease, renewed every third of it while the step runs.
     pub lease: Duration,
     /// Steps held at once per workspace (`AGENTD_MODEL_CONCURRENCY_PER_WORKSPACE`).
     pub per_workspace: i64,

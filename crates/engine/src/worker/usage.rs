@@ -12,6 +12,11 @@ use crate::model::budget::Admit;
 
 use crate::model::{Block, ModelResponse};
 
+/// `model`'s provider, as the account-wide budget and the metrics name it.
+pub(super) fn provider(model: &str) -> &'static str {
+    shared::route::route(model).map_or("unknown", |r| r.name())
+}
+
 /// Billionths of a US dollar in a cent.
 const NANOS_PER_CENT: u64 = 10_000_000;
 /// What the loop keeps beside a call's `span.model_request_end`: its exact

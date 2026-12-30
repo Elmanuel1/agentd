@@ -26,9 +26,14 @@ reqwest = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 opentelemetry = { workspace = true }
+tracing-opentelemetry = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
+test-support = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber = { workspace = true }
 
 [lints]
 workspace = true

@@ -111,6 +111,46 @@ async fn a_token_reads_its_mounted_files_and_saves_and_deletes_only_its_outputs(
 }
 
 #[tokio::test]
+async fn a_token_lists_only_its_own_outputs_with_where_each_was_written() {
+    let Some(rig) = Rig::new().await else { return };
+    let env = rig.environment("self_hosted").await;
+    let mine = rig.session(&env, json!({})).await;
+    let theirs = rig.session(&env, json!({})).await;
+    for session in [&mine, &theirs] {
+        rig.work.queue(&rig.ctx(), &env, session, &env).await.unwrap();
+    }
+    let (token, other) = (rig.token(&mine), rig.token(&theirs));
+    for path in ["u0/result.json", "u1/result.json"] {
+        let (st, out) = rig.upload_with(Auth::Bearer(&token), "result.json", path, &[("path", path)]).await;
+        assert_eq!(st, StatusCode::OK, "{out}");
+        assert_eq!(out.get("path"), None, "an upload's answer keeps the Files API's shape");
+    }
+    rig.upload(Auth::Bearer(&other), "theirs.txt", "x", None).await;
+    let (st, refused) = rig.upload_with(Auth::Bearer(&token), "x", "x", &[("path", "../x")]).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{refused}");
+
+    let paths = |list: &Value| -> Vec<(String, Option<String>)> {
+        let text = |f: &Value, k: &str| f.get(k).and_then(Value::as_str).map(str::to_owned);
+        list["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| (text(f, "filename").unwrap(), text(f, "path")))
+            .collect()
+    };
+    let result = |path: &str| ("result.json".to_owned(), Some(path.to_owned()));
+    let (st, listed) = rig.call("GET", "/v1/files", Auth::Bearer(&token), None).await;
+    assert_eq!(st, StatusCode::OK, "{listed}");
+    assert_eq!(paths(&listed), [result("u1/result.json"), result("u0/result.json")], "newest first");
+    let (_, asked) =
+        rig.call("GET", &format!("/v1/files?scope_id={theirs}"), Auth::Bearer(&token), None).await;
+    assert_eq!(paths(&asked), paths(&listed), "whatever scope_id says");
+    let (_, client) = rig.call("GET", &format!("/v1/files?scope_id={mine}"), Auth::Key(KEY), None).await;
+    let bare = ("result.json".to_owned(), None);
+    assert_eq!(paths(&client), [bare.clone(), bare], "an API key's list keeps the Files API's shape");
+}
+
+#[tokio::test]
 async fn a_token_reaches_its_session_s_memory_stores_as_attached_and_no_other_skill_or_store() {
     let Some(rig) = Rig::new().await else { return };
     let env = rig.environment("self_hosted").await;

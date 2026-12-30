@@ -6,11 +6,14 @@ use agents::AgentSnapshot;
 use agents::types::SkillRef;
 use sessions::types::Session;
 use shared::WorkspaceId;
+use shared::prices::lists;
+use shared::route::route;
 
 use super::Loop;
 use super::team::{Thread, roster};
 use crate::mcp::McpTool;
-use crate::model::{Message, ModelRequest};
+use crate::model::retry::{LIMITS, log_failed};
+use crate::model::{CompactionMode, Message, ModelRequest};
 use crate::turn::policy::Toolbox;
 use crate::turn::prompt::{SkillInfo, system_prompt};
 
@@ -47,15 +50,32 @@ impl Loop {
             .as_ref()
             .and_then(|e| serde_json::to_value(e).ok()?.as_str().map(str::to_owned));
         let skills = self.skills(ws, agent).await;
+        // Read already, by `fit`; a list unreadable now leaves the cap to the
+        // setting alone.
+        let limits = self.models.client.limits(&agent.config.model.id).await;
+        let max_tokens = match limits {
+            Ok(limits) => limits.max_tokens(self.models.max_tokens),
+            Err(e) => {
+                log_failed(LIMITS, &agent.config.model.id, &e);
+                self.models.max_tokens.unwrap_or(crate::model::UNSTREAMED_MAX_TOKENS)
+            }
+        };
+        let model = &agent.config.model.id;
+        let mode = route(model).map(|r| r.compaction(model, &lists()));
         let request = ModelRequest {
-            model: agent.config.model.id.clone(),
+            model: model.clone(),
             agent: agent.config.name.clone(),
+            end_user: session.end_user().to_owned(),
             system: system_prompt(agent, &skills),
             messages,
             tools: tools.tools.clone(),
-            max_tokens: self.models.max_tokens,
+            max_tokens,
             effort,
             compact: None,
+            compaction_blocks: mode == Some(CompactionMode::Provider),
+            budgeted: session.budget.is_some(),
+            previous: None,
+            summarized_thinking: self.models.summarized_thinking,
         };
         (tools, request)
     }

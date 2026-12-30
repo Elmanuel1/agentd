@@ -4,7 +4,7 @@ delegation to threads, outcomes and the budget.
 
 Runs when the loop calls the scripted model
 (`conformance/mock_model.py conformance/fixtures/mock-model.json`, where each
-agent below plays its script, as model `mock/scripted`) and AGENTD_TEST_WORKER=1.
+agent's system prompt names its script, as model `openrouter/mock/scripted`) and AGENTD_TEST_WORKER=1.
 """
 
 import io
@@ -17,7 +17,7 @@ import pytest
 
 pytestmark = pytest.mark.skipif(os.environ.get("AGENTD_TEST_WORKER") != "1", reason="needs AGENTD_TEST_WORKER=1")
 
-MODEL = "mock/scripted"
+MODEL = "openrouter/mock/scripted"
 
 TOOLSET = [{"type": "agent_toolset_20260401", "default_config": {"permission_policy": {"type": "always_allow"}}}]
 
@@ -46,7 +46,7 @@ def run(client, session, *events, stop: str = "end_turn", timeout: float = 60):
 
 
 def test_a_built_in_tool_runs_on_the_worker_and_its_result_continues_the_turn(client: anthropic.Anthropic, worker) -> None:
-    agent = client.beta.agents.create(name="rt-tool", model=MODEL, tools=TOOLSET)
+    agent = client.beta.agents.create(name="rt-tool", system="rt-tool", model=MODEL, tools=TOOLSET)
     session = client.beta.sessions.create(agent=agent.id, environment_id=worker().id)
     events = run(client, session, message("run it"))
     types = [e.type for e in events]
@@ -64,7 +64,7 @@ def test_a_built_in_tool_runs_on_the_worker_and_its_result_continues_the_turn(cl
 
 def test_an_always_ask_tool_waits_for_the_users_confirmation(client: anthropic.Anthropic, worker) -> None:
     tools = [{"type": "agent_toolset_20260401", "default_config": {"permission_policy": {"type": "always_ask"}}}]
-    agent = client.beta.agents.create(name="rt-ask", model=MODEL, tools=tools)
+    agent = client.beta.agents.create(name="rt-ask", system="rt-ask", model=MODEL, tools=tools)
     session = client.beta.sessions.create(agent=agent.id, environment_id=worker().id)
     seen = run(client, session, message("remove it"), stop="requires_action")
     idle = idles(seen)[-1]
@@ -79,7 +79,7 @@ def test_an_always_ask_tool_waits_for_the_users_confirmation(client: anthropic.A
 
 def test_a_custom_tool_is_answered_by_the_client(client: anthropic.Anthropic, worker) -> None:
     tools = [{"type": "custom", "name": "lookup", "description": "Look a value up.", "input_schema": {"type": "object"}}]
-    agent = client.beta.agents.create(name="rt-custom", model=MODEL, tools=tools)
+    agent = client.beta.agents.create(name="rt-custom", system="rt-custom", model=MODEL, tools=tools)
     session = client.beta.sessions.create(agent=agent.id, environment_id=worker().id)
     seen = run(client, session, message("look it up"), stop="requires_action")
     custom = next(e for e in seen if e.type == "agent.custom_tool_use")
@@ -94,11 +94,11 @@ SKILL_MD = b"---\nname: rt-skill\ndescription: A test skill.\n---\n# Test skill\
 def test_a_coordinator_delegates_to_a_roster_thread(client: anthropic.Anthropic, worker) -> None:
     skill = client.skills.create(files=[("rt-skill/SKILL.md", io.BytesIO(SKILL_MD), "text/markdown")], display_name=f"rt-skill-{uuid.uuid4().hex[:6]}")
     helper = client.beta.agents.create(
-        name="rt-worker", model=MODEL, tools=TOOLSET,
+        name="rt-worker", system="rt-worker", model=MODEL, tools=TOOLSET,
         skills=[{"type": "custom", "skill_id": skill.id, "version": "latest"}],
     )
     coord = client.beta.agents.create(
-        name="rt-coord", model=MODEL, tools=TOOLSET,
+        name="rt-coord", system="rt-coord", model=MODEL, tools=TOOLSET,
         multiagent={"type": "coordinator", "agents": [{"type": "agent", "id": helper.id, "version": helper.version}]},
     )
     session = client.beta.sessions.create(agent=coord.id, environment_id=worker().id)
@@ -121,7 +121,7 @@ def test_a_coordinator_delegates_to_a_roster_thread(client: anthropic.Anthropic,
 
 
 def test_an_outcome_is_graded_and_revised(client: anthropic.Anthropic, worker) -> None:
-    agent = client.beta.agents.create(name="rt-outcome", model=MODEL, tools=TOOLSET)
+    agent = client.beta.agents.create(name="rt-outcome", system="rt-outcome", model=MODEL, tools=TOOLSET)
     session = client.beta.sessions.create(agent=agent.id, environment_id=worker().id)
     outcome = {"type": "user.define_outcome", "description": "Say final.", "rubric": {"type": "text", "content": "### 1. greeting"}, "max_iterations": 3}
     run(client, session, outcome)
@@ -149,7 +149,7 @@ def reason(call) -> str:
 
 
 def test_the_budget_stops_model_requests_at_its_list_cost_until_it_is_raised(client: anthropic.Anthropic, worker) -> None:
-    agent = client.beta.agents.create(name="rt-budget", model=MODEL, tools=TOOLSET)
+    agent = client.beta.agents.create(name="rt-budget", system="rt-budget", model=MODEL, tools=TOOLSET)
     session = client.beta.sessions.create(agent=agent.id, environment_id=worker().id, budget=limit("10"))
     seen = run(client, session, message("spend"))
     idle = idles(seen)[-1]
@@ -171,7 +171,7 @@ def test_the_budget_stops_model_requests_at_its_list_cost_until_it_is_raised(cli
 
 
 def test_a_model_with_no_list_price_stops_a_budgeted_session(client: anthropic.Anthropic, worker) -> None:
-    agent = client.beta.agents.create(name="rt-unpriced", model=MODEL, tools=TOOLSET)
+    agent = client.beta.agents.create(name="rt-unpriced", system="rt-unpriced", model=MODEL, tools=TOOLSET)
     session = client.beta.sessions.create(agent=agent.id, environment_id=worker().id, budget=limit("1000"))
     seen = run(client, session, message("spend"))
     assert idles(seen)[-1].stop_reason.type == "budget_reached"

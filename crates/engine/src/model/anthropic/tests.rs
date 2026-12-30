@@ -1,11 +1,16 @@
+use serde_json::json;
+
 use super::*;
-use crate::model::ModelTool;
+use crate::model::{Compact, CompactionMode, ErrorClass, Message, ModelTool, Role};
+
+mod compaction;
 
 #[test]
 fn tool_calls_and_results_use_the_messages_api_blocks() {
     let req = ModelRequest {
         model: "claude-haiku-4-5".into(),
         agent: "a".into(),
+        end_user: "u".into(),
         system: "be brief".into(),
         messages: vec![
             Message { role: Role::User, content: vec![Block::text("list files")] },
@@ -33,7 +38,7 @@ fn tool_calls_and_results_use_the_messages_api_blocks() {
         }],
         max_tokens: 100,
         effort: Some("low".into()),
-        compact: None,
+        ..ModelRequest::default()
     };
     let b = body(&req);
     assert_eq!(b["system"][0]["text"], "be brief");
@@ -42,6 +47,7 @@ fn tool_calls_and_results_use_the_messages_api_blocks() {
     assert_eq!(b["messages"][2]["content"][0]["cache_control"]["type"], "ephemeral");
     assert_eq!(b["tools"][0]["name"], "bash");
     assert!(b.get("output_config").is_none());
+    assert_eq!(b["metadata"]["user_id"], "u");
 }
 
 #[test]
@@ -51,7 +57,7 @@ fn a_response_maps_text_tool_use_stop_and_usage() {
                     {"type": "tool_use", "id": "t", "name": "read", "input": {"file_path": "/a"}}],
         "stop_reason": "tool_use",
         "usage": {"input_tokens": 3, "output_tokens": 4, "cache_read_input_tokens": 5, "cache_creation_input_tokens": 6},
-    }));
+    })).unwrap();
     assert!(r.thought);
     assert_eq!(r.stop, StopKind::ToolUse);
     assert_eq!(r.content.len(), 3);
@@ -69,8 +75,7 @@ fn an_empty_system_prompt_sends_no_system_block() {
         messages: vec![Message { role: Role::User, content: vec![Block::text("hi")] }],
         tools: Vec::new(),
         max_tokens: 10,
-        effort: None,
-        compact: None,
+        ..ModelRequest::default()
     };
     assert!(body(&req).get("system").is_none());
 }
@@ -93,8 +98,7 @@ fn thinking_is_adaptive_except_on_the_models_that_take_a_budget_and_goes_back_un
         ],
         tools: Vec::new(),
         max_tokens,
-        effort: None,
-        compact: None,
+        ..ModelRequest::default()
     };
     let b = body(&req("claude-sonnet-4-6", 16000));
     assert_eq!(b["thinking"], json!({"type": "adaptive"}));
@@ -111,55 +115,40 @@ fn thinking_is_adaptive_except_on_the_models_that_take_a_budget_and_goes_back_un
 }
 
 #[test]
-fn a_compaction_asks_with_its_instructions_and_its_block_goes_back_as_it_came() {
-    // C1: the request's `compaction`, the reply's block and its iterations' usage.
-    let block = Block::Compaction { content: "so far".into(), signature: "sig".into() };
-    let req = ModelRequest {
-        model: "claude-haiku-4-5".into(),
+fn summarized_thinking_asks_an_adaptive_model_for_its_summary() {
+    let req = |model: &str| ModelRequest {
+        model: model.into(),
         agent: "a".into(),
         system: String::new(),
-        messages: vec![
-            Message { role: Role::Assistant, content: vec![block.clone()] },
-            Message { role: Role::User, content: vec![Block::text("go on")] },
-        ],
+        messages: vec![Message { role: Role::User, content: vec![Block::text("hi")] }],
         tools: Vec::new(),
-        max_tokens: 4096,
-        effort: None,
-        compact: Some("keep the goal".into()),
+        max_tokens: 16000,
+        summarized_thinking: true,
+        ..ModelRequest::default()
     };
-    assert!(compacts(&req));
-    let b = body(&req);
-    assert_eq!(b["compaction"], json!({"type": "summarize", "instructions": "keep the goal"}));
     assert_eq!(
-        b["messages"][0]["content"][0],
-        json!({"type": "compaction", "content": "so far", "signature": "sig"})
+        body(&req("claude-haiku-5-5"))["thinking"],
+        json!({"type": "adaptive", "display": "summarized"})
     );
-    let plain = ModelRequest { messages: vec![req.messages[1].clone()], compact: None, ..req };
-    assert!(!compacts(&plain), "a request with no block sends no beta");
-    let reply = parse(&json!({
-        "content": [{"type": "compaction", "content": "new summary", "signature": "s2"}],
-        "stop_reason": "compaction",
-        "usage": {"input_tokens": 0, "output_tokens": 0,
-                  "iterations": [{"type": "compaction", "input_tokens": 144, "output_tokens": 276}]},
-    }));
-    assert_eq!(reply.stop, StopKind::Compaction);
-    assert_eq!(reply.content, [Block::Compaction { content: "new summary".into(), signature: "s2".into() }]);
-    assert_eq!((reply.usage.input_tokens, reply.usage.output_tokens), (144, 276));
+    assert_eq!(
+        body(&req("claude-haiku-4-5"))["thinking"],
+        json!({"type": "enabled", "budget_tokens": 4000}),
+        "a budgeted model returns its summary already"
+    );
 }
 
 #[test]
-fn a_response_is_priced_as_the_model_that_served_it() {
-    // Haiku 4.5's list rates: $1 input, $1.25 cache write, $0.10 cache read, $5 output per MTok.
-    let reply = |model: &str| {
-        parse(&json!({
-            "model": model, "content": [], "stop_reason": "end_turn",
-            "usage": {"input_tokens": 1000, "output_tokens": 200, "cache_read_input_tokens": 10_000,
-                      "cache_creation_input_tokens": 400},
-        }))
-    };
-    let cost = reply("claude-haiku-4-5-20251001").cost.unwrap();
-    assert!((cost - (0.001 + 0.001 + 0.001 + 0.0005)).abs() < 1e-12, "{cost}");
-    assert_eq!(reply("claude-mythos-preview").cost, None, "a model with no list price");
+fn e123_an_empty_tool_output_says_so() {
+    assert_eq!(output(""), "(no output)");
+    assert_eq!(output(" \n"), "(no output)");
+    assert_eq!(output(" a"), " a");
+}
+
+#[test]
+fn a_full_context_window_is_its_own_stop() {
+    let r = parse(&json!({"content": [], "stop_reason": "model_context_window_exceeded"})).unwrap();
+    assert_eq!((r.stop, r.finish.as_deref()), (StopKind::ContextFull, Some("model_context_window_exceeded")));
+    assert!(r.cut_off());
 }
 
 #[test]
@@ -170,19 +159,48 @@ fn a_reply_with_iterations_counts_each_iteration_once() {
         "usage": {"input_tokens": 23000, "output_tokens": 1000, "iterations": [
             {"type": "compaction", "input_tokens": 180000, "output_tokens": 3500},
             {"type": "message", "input_tokens": 23000, "output_tokens": 1000}]},
-    }));
+    }))
+    .unwrap();
     assert_eq!((reply.usage.input_tokens, reply.usage.output_tokens), (203_000, 4_500));
     let cached = parse(&json!({
         "content": [], "stop_reason": "end_turn",
         "usage": {"input_tokens": 10, "output_tokens": 2, "cache_read_input_tokens": 50, "iterations": [
             {"type": "compaction", "input_tokens": 100, "output_tokens": 20, "cache_read_input_tokens": 70},
             {"type": "message", "input_tokens": 10, "output_tokens": 2, "cache_read_input_tokens": 50}]},
-    }));
+    }))
+    .unwrap();
     assert_eq!(cached.usage.cache_read_input_tokens, 120, "a cache count the iterations carry is their sum");
     let uncached = parse(&json!({
         "content": [], "stop_reason": "end_turn",
         "usage": {"input_tokens": 10, "output_tokens": 2, "cache_read_input_tokens": 50,
                   "iterations": [{"type": "message", "input_tokens": 10, "output_tokens": 2}]},
-    }));
+    }))
+    .unwrap();
     assert_eq!(uncached.usage.cache_read_input_tokens, 50, "one they leave out comes from the top level");
+}
+
+#[test]
+fn a_json_answer_with_no_content_list_is_not_a_reply() {
+    for answer in [json!({"message": "the gateway is busy"}), json!({"content": "busy"}), json!([])] {
+        let error = parse(&answer).unwrap_err();
+        assert_eq!((error.kind.as_str(), error.class), ("parse_error", ErrorClass::Retryable));
+        assert!(error.for_log().ends_with(&answer.to_string()), "{error}");
+        assert!(!error.to_string().contains("busy"), "{error}");
+    }
+}
+
+#[test]
+fn naming_scenarios() {
+    // The whole loop's own test gives each kind of call its name.
+    let rows: Vec<_> = test_support::user_profile_scenarios("naming")
+        .into_iter()
+        .filter(|r| r["provider"] == "messages-api")
+        .collect();
+    assert_eq!(rows.len(), 24);
+    for row in rows {
+        let compact = (row["call"] == "compaction")
+            .then(|| Compact { mode: CompactionMode::Provider, instructions: "sum up".into() });
+        let request = ModelRequest { end_user: "uprof_1".into(), compact, ..ModelRequest::default() };
+        assert_eq!(body(&request)["metadata"]["user_id"], "uprof_1", "{}", row["ID"]);
+    }
 }

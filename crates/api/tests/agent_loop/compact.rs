@@ -43,11 +43,12 @@ async fn a_crowded_thread_compacts_and_its_next_call_starts_with_the_block() {
     let asked = model.asked.lock();
     let (summary, next) = (&asked[at[0]], &asked[at[0] + 1]);
     assert!(
-        summary.compact.as_deref().is_some_and(|i| i.contains("the code word is heron")),
+        summary.compact.as_ref().is_some_and(|c| c.instructions.contains("the code word is heron")),
         "the user's words, verbatim"
     );
     assert_eq!(summary.tools, next.tools, "the same tools, so the cache holds");
     assert_eq!(summary.system, next.system);
+    assert_eq!((&summary.end_user, &next.end_user), (&s, &s), "the summary call names the session too");
     assert_eq!(
         next.messages[0].content,
         [Block::Compaction { content: "the summary".into(), signature: "sig".into() }]

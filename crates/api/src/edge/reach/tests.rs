@@ -18,6 +18,7 @@ fn a_work_token_reaches_its_own_item_session_and_the_worker_s_routes() {
         (&get, "/v1/files/file_1/content"),
         (&get, "/v1/files/file_1"),
         (&post, "/v1/files"),
+        (&get, "/v1/files"),
         (&del, "/v1/files/file_1"),
         (&get, "/v1/skills/skill_1"),
         (&get, "/v1/skills/skill_1/versions/1"),
@@ -38,13 +39,14 @@ fn a_work_token_reaches_its_own_item_session_and_the_worker_s_routes() {
         (&post, "/v1/sessions/sesn_1"),
         (&del, "/v1/sessions/sesn_1"),
         (&post, "/v1/sessions/sesn_1/harness/events"),
-        (&get, "/v1/files"),
         (&del, "/v1/files/file_1/content"),
         (&get, "/v1/skills"),
         (&post, "/v1/skills/skill_1/versions"),
         (&get, "/v1/memory_stores/memstore_1"),
         (&post, "/v1/memory_stores"),
         (&get, "/v1/agents"),
+        (&get, "/v1/user_profiles"),
+        (&get, "/v1/user_profiles/uprof_1"),
         (&get, "/v1/sessions"),
     ] {
         assert!(!work_route(method, path, &claims()), "{method} {path}");

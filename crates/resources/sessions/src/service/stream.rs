@@ -15,7 +15,7 @@ use shared::{ApiError, AuthContext, BackendError, ErrorType, WorkspaceId};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc, watch};
 
-use super::{SessionsService, map_store, parse_id};
+use super::{SessionsService, map_store};
 use crate::events::Event;
 use crate::live::{LiveStreams, LocalLive, Notice};
 use crate::signals::{LocalSignals, Signal, Signals};
@@ -115,12 +115,12 @@ impl SessionsService {
         raw_id: &str,
         environment: Option<&str>,
     ) -> Result<Subscription, ApiError> {
-        let id = parse_id(raw_id)?;
         let streams = &self.streams;
         if streams.load.overloaded() {
             return Err(ApiError::of(ErrorType::Overloaded, "the database is overloaded; retry the stream"));
         }
-        let session = self.store.get(&ctx.workspace, &id).await.map_err(map_store)?.seen_from(environment)?;
+        let session = self.get(ctx, raw_id).await?.seen_from(environment)?;
+        let id = session.id.clone();
         streams.listening.call_once(|| {
             drop(shared::task::detach(dispatch(streams.live.notices(), Arc::downgrade(&streams.tails))));
         });
@@ -155,7 +155,7 @@ impl SessionsService {
             Err(_) => Some(BackendError::new(std::io::Error::other("the stream's tail stopped"))),
         };
         match failed {
-            Some(e) => Err(map_store(StoreError::Backend(e))),
+            Some(e) => Err(map_store(&session.id)(StoreError::Backend(e))),
             None => Ok(sub),
         }
     }

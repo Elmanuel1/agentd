@@ -46,9 +46,9 @@ struct Pushed {
 }
 
 impl ValkeyLive {
-    /// Live streams on `valkey`, and this replica's subscriber. Both connect
-    /// when first used, so a replica starts while Valkey is down.
-    pub fn connect(valkey: &valkey::Valkey) -> Result<Self, RedisError> {
+    /// Live streams on `valkey`'s shared connection, and this replica's subscriber, which
+    /// connects in the background, so a replica starts while Valkey is down.
+    pub fn connect(valkey: &valkey::Valkey) -> Self {
         let notices = broadcast::channel(NOTICES).0;
         let heard = notices.clone();
         let listener = Listener::start(
@@ -59,7 +59,7 @@ impl ValkeyLive {
                 }
             }),
         );
-        Ok(Self { shared: valkey.shared()?, listener, notices })
+        Self { shared: valkey.shared(), listener, notices }
     }
 }
 
@@ -86,18 +86,22 @@ impl NativeLiveStreams for ValkeyLive {
         let mut entries: Vec<LiveEntry> =
             items.iter().zip(numbers).map(|(item, n)| LiveEntry { n, item: item.clone() }).collect();
         entries.sort_by_key(|e| e.n);
-        let pushed = serde_json::to_string(&Pushed { epoch, entries }).map_err(BackendError::new)?;
+        let numbers: Vec<u64> = entries.iter().map(|e| e.n).collect();
+        let pushed =
+            serde_json::to_string(&Pushed { epoch: epoch.clone(), entries }).map_err(BackendError::new)?;
         // A cluster's sharded channel lives on the keys' slot, so the push stays on their node.
         let publish = match self.shared {
             Shared::Single(..) => "PUBLISH",
             Shared::Cluster(..) => "SPUBLISH",
         };
-        redis::cmd(publish)
+        let receivers: u64 = redis::cmd(publish)
             .arg(&key)
             .arg(pushed)
-            .query_async::<()>(&mut conn)
+            .query_async(&mut conn)
             .await
-            .map_err(BackendError::new)
+            .map_err(BackendError::new)?;
+        tracing::debug!(session = %id, %epoch, ?numbers, receivers, "live: appended and pushed");
+        Ok(())
     }
 
     #[tracing::instrument(skip_all, name = "signals.valkey.live::listen", err(Debug, level = "debug"))]

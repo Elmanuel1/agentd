@@ -13,14 +13,15 @@ use serde::Deserialize;
 use shared::error::DataEnvelope;
 use shared::page::filters::CreatedRange;
 use shared::{
-    ApiJson, AuthContext, ListQuery, ListSpec, Messages, Page, RouteError, SessionCaller, UnknownParams,
+    ApiJson, AuthContext, ListQuery, ListSpec, Messages, Order, Page, RouteError, SessionCaller,
+    UnknownParams,
 };
 use tokio::sync::broadcast::error::RecvError;
 
-use super::{Worker, environment, order};
+use super::{Worker, environment};
 use crate::events::{Event, EventPayload, SessionEvent};
 use crate::service::SessionsService;
-use crate::store::{EventFilter, Order};
+use crate::store::EventFilter;
 
 /// `POST …/events` body: `{"events":[…]}`.
 #[derive(Debug, Deserialize)]
@@ -69,7 +70,7 @@ async fn list_events(
     let page = LIST.parse(&params)?;
     let filter = EventFilter {
         processed: CreatedRange::from_query(&params)?,
-        order: order(params.get("order").map(String::as_str), Order::Asc)?,
+        order: Order::parse(params.get("order").map(String::as_str), Order::Asc)?,
         types: query.all("types").into_iter().map(str::to_owned).collect(),
         thread: None,
     };

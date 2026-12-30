@@ -23,7 +23,7 @@ docker run -d --name debezium --network host --restart unless-stopped \
   -e DEBEZIUM_SOURCE_DATABASE_PASSWORD=agentd \
   -e DEBEZIUM_SOURCE_OFFSET_STORAGE_JDBC_CONNECTION_URL=jdbc:postgresql://localhost:5432/agentd \
   -e DEBEZIUM_SOURCE_OFFSET_STORAGE_JDBC_CONNECTION_PASSWORD=agentd \
-  "$@" quay.io/debezium/server:3.3.1.Final >/dev/null
+  "$@" quay.io/debezium/server:3.5.2.Final >/dev/null
 # Ready once its slot streams.
 slot="select count(*) from pg_replication_slots where slot_name = 'agentd_changes' and active"
 for _ in $(seq 1 120); do

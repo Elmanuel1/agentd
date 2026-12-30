@@ -1,10 +1,9 @@
-//! The organization rows: made by `agentd organization create`, removed with everything they own by
-//! `agentd organization delete`.
+//! The organization rows: made by `agentd organization create`, and removed by `agentd organization delete`
+//! only once they own nothing.
 
 use std::future::Future;
 
-use shared::ports::secrets::SecretKey;
-use shared::ports::{BoxFuture, FireTarget};
+use shared::ports::BoxFuture;
 use shared::{Id, OrgId, Resource};
 
 /// Marker for generated `org_…` ids.
@@ -29,45 +28,32 @@ pub enum StoreError {
     /// No organization has this id.
     #[error("no organization {0}")]
     NotFound(String),
+    /// The organization still owns rows, in this table among others; nothing was deleted.
+    #[error("organization {0} still owns rows in {1}: nothing was deleted")]
+    NotEmpty(String, String),
     /// The backing store failed (infrastructure error).
     #[error("store backend: {0}")]
     Backend(#[source] shared::BackendError),
 }
 
-/// What an organization delete removed in its transaction, and what lives outside the database.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Removed {
-    /// The organization's workspaces: its `workspaces` rows and the workspaces its keys name.
-    pub workspaces: Vec<String>,
-    /// Rows deleted from each workspace-scoped table, by table.
-    pub rows: Vec<(&'static str, u64)>,
-    /// The secrets of the credentials it deleted.
-    pub secrets: Vec<SecretKey>,
-    /// The blob keys of the files, skill versions and memory versions it deleted.
-    pub blobs: Vec<String>,
-    /// The schedules of the dreams it deleted that were not archived.
-    pub dreams: Vec<FireTarget>,
-}
-
 /// Persistence port for organizations.
 pub trait OrganizationsStore: Send + Sync {
     fn create<'a>(&'a self, org: &'a OrgId) -> BoxFuture<'a, Result<(), StoreError>>;
-    /// Delete `org` and every row it owns in one transaction, writing each removed deployment's
-    /// schedule delete into the outbox.
-    fn delete<'a>(&'a self, org: &'a OrgId) -> BoxFuture<'a, Result<Removed, StoreError>>;
+    /// Delete `org` when it owns no row; otherwise delete nothing and name a table that still names it.
+    fn delete<'a>(&'a self, org: &'a OrgId) -> BoxFuture<'a, Result<(), StoreError>>;
 }
 
 /// What an adapter implements to provide [`OrganizationsStore`]; the methods are documented there.
 pub trait NativeOrganizationsStore: Send + Sync {
     fn create(&self, org: &OrgId) -> impl Future<Output = Result<(), StoreError>> + Send;
-    fn delete(&self, org: &OrgId) -> impl Future<Output = Result<Removed, StoreError>> + Send;
+    fn delete(&self, org: &OrgId) -> impl Future<Output = Result<(), StoreError>> + Send;
 }
 
 impl<T: NativeOrganizationsStore> OrganizationsStore for T {
     fn create<'a>(&'a self, org: &'a OrgId) -> BoxFuture<'a, Result<(), StoreError>> {
         Box::pin(NativeOrganizationsStore::create(self, org))
     }
-    fn delete<'a>(&'a self, org: &'a OrgId) -> BoxFuture<'a, Result<Removed, StoreError>> {
+    fn delete<'a>(&'a self, org: &'a OrgId) -> BoxFuture<'a, Result<(), StoreError>> {
         Box::pin(NativeOrganizationsStore::delete(self, org))
     }
 }

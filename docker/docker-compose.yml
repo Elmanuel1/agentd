@@ -8,12 +8,9 @@
 # port is bound to 127.0.0.1. Tools run on a worker that polls the session's
 # environment (`ant beta:worker poll`), outside this stack.
 #
-#   export POSTGRES_PASSWORD=$(openssl rand -hex 16)
-#   for v in AGENTD_API_KEY_PEPPERS AGENTD_WORK_TOKEN_KEYS AGENTD_SECRET_KEYS; do
-#     export "$v=k1:$(openssl rand -hex 32)"; done
-#   export AGENTD_OPENROUTER_API_KEY=...   # or AGENTD_ANTHROPIC_API_KEY, for the loop
-#   docker compose -f docker/docker-compose.yml up
-#   docker compose -f docker/docker-compose.yml logs keys   # the dev API key, printed once
+#   cp docker/.env.example docker/.env   # then set a model key in it
+#   docker compose -f docker/docker-compose.yml up -d
+#   docker compose -f docker/docker-compose.yml logs keys   # the dev API key, new on each start
 
 x-agentd: &agentd
   build:
@@ -153,7 +150,7 @@ services:
   # debezium/application.properties, from the WAL into Kafka. One instance:
   # a second could not take the replication slot.
   debezium:
-    image: quay.io/debezium/server:3.3.1.Final
+    image: quay.io/debezium/server:3.5.2.Final
     environment:
       DEBEZIUM_SOURCE_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       DEBEZIUM_SOURCE_OFFSET_STORAGE_JDBC_CONNECTION_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}

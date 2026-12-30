@@ -4,6 +4,7 @@ members = [
     "crates/shared",
     "crates/resources/agents",
     "crates/resources/environments",
+    "crates/resources/user-profiles",
     "crates/resources/api-keys",
     "crates/resources/organizations",
     "crates/resources/vaults",
@@ -22,6 +23,7 @@ members = [
     "crates/test-support",
     "crates/adapters/secrets-aws",
     "crates/adapters/aws-common",
+    "crates/adapters/model-bedrock",
     "crates/adapters/signals-valkey",
     "crates/adapters/changes-kafka",
     "crates/adapters/scheduler-temporal",
@@ -39,6 +41,7 @@ license = "UNLICENSED"
 shared = { path = "crates/shared" }
 agents = { path = "crates/resources/agents" }
 environments = { path = "crates/resources/environments" }
+user-profiles = { path = "crates/resources/user-profiles" }
 api-keys = { path = "crates/resources/api-keys" }
 organizations = { path = "crates/resources/organizations" }
 vaults = { path = "crates/resources/vaults" }
@@ -56,6 +59,7 @@ blobs-s3 = { path = "crates/adapters/blobs-s3" }
 test-support = { path = "crates/test-support" }
 secrets-aws = { path = "crates/adapters/secrets-aws" }
 aws-common = { path = "crates/adapters/aws-common" }
+model-bedrock = { path = "crates/adapters/model-bedrock" }
 signals-valkey = { path = "crates/adapters/signals-valkey" }
 changes-kafka = { path = "crates/adapters/changes-kafka" }
 scheduler-temporal = { path = "crates/adapters/scheduler-temporal" }
@@ -76,6 +80,7 @@ hex = "0.4"
 base64 = "0.23"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 tokio = { version = "1", features = ["full"] }
+moka = { version = "0.12", features = ["future"] }
 deadpool = { version = "0.13", default-features = false, features = ["managed", "rt_tokio_1"] }
 axum = { version = "0.8", features = ["macros", "multipart"] }
 tower = { version = "0.5", features = ["util"] }
@@ -105,6 +110,10 @@ aws-sdk-s3 = { version = "1", default-features = false, features = ["default-htt
 aws-sdk-secretsmanager = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-kms = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-ssm = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-sts = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-bedrockruntime = { version = "1.161", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-smithy-http-client = { version = "1.6", features = ["rt-tokio", "rustls-aws-lc"] }
+aws-types = "1.7"
 aws-smithy-runtime-api = "1"
 aws-smithy-async = { version = "1", features = ["test-util"] }
 aws-credential-types = "1"

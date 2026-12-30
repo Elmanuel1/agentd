@@ -7,7 +7,6 @@ use std::sync::Arc;
 use blobs_s3::{BlobError, S3BlobStore};
 
 mod feed;
-pub(crate) mod outside;
 pub(crate) mod postgres;
 mod scheduler;
 mod secrets;
@@ -50,8 +49,6 @@ pub struct Backends {
     /// What delivers fires, started once the handlers are registered; none
     /// in a rig that fires nothing.
     pub fire_sources: Option<FireSources>,
-    /// Model ids agents may name beyond the built-in ones (`AGENTD_MODELS`).
-    pub extra_models: Vec<String>,
     /// The instruments every boundary records into.
     pub metrics: Arc<Metrics>,
     /// How replicas tell each other a session has client events.
@@ -64,8 +61,6 @@ pub struct Backends {
     pub role: Role,
     /// Where agentd itself may connect for a tenant: MCP servers, token endpoints.
     pub guard: shared::net::Guard,
-    /// Each organization's webhook endpoints.
-    pub webhooks: Arc<webhooks::Webhooks>,
 }
 
 /// The deployment's own keys, from its configuration.
@@ -141,12 +136,10 @@ impl Backends {
         let valkey =
             Valkey::open_trusting(&streams.valkey_url, streams.valkey_cluster, streams.valkey_ca.as_deref())
                 .map_err(|e| BootError::Signals(e.to_string()))?;
-        let live: Arc<dyn LiveStreams> =
-            Arc::new(ValkeyLive::connect(&valkey).map_err(|e| BootError::Signals(e.to_string()))?);
+        let live: Arc<dyn LiveStreams> = Arc::new(ValkeyLive::connect(&valkey));
         let (stores, load, keys, fires, sources) = match &config.store {
             store @ StoreConfig::Postgres { .. } => {
                 let retention = config.streams.retention.filter(|_| role.serves_api());
-                let hooks = config.webhooks.clone();
                 let outside = postgres::Outside { blobs, secrets };
                 let pg = postgres::connect(store, retention, &metrics, outside).await?;
                 let queue = PgFireClaims::new(pg.backend.clone());
@@ -156,25 +149,30 @@ impl Backends {
                 let registry = FireRegistry::new(Arc::new(queue.clone()));
                 let fires = Arc::new(registry.counting_enqueued(move |n| delivered.enqueued(n)));
                 let sink = scheduler::Sink::connect(&config.scheduler, &pg.backend).await?;
-                let feed =
-                    feed::start(streams, &valkey, &pg.backend, sink.port(), hooks, live.clone(), &meter)
-                        .await?;
+                let feed = feed::start(
+                    streams,
+                    &valkey,
+                    &pg.backend,
+                    sink.port(),
+                    &config.webhooks,
+                    live.clone(),
+                    &meter,
+                )
+                .await?;
                 let keys = ApiKeysService::new(pg.stores.api_keys.clone(), peppers.clone());
                 let keys: Arc<dyn KeySource> = Arc::new(Observed::new(Arc::new(keys), metrics.clone()));
                 (pg.stores, pg.load, keys, fires, FireSources::new(sink, feed, queue, scheduling))
             }
         };
-        let signals: Arc<dyn Signals> =
-            Arc::new(ValkeySignals::connect(&valkey).map_err(|e| BootError::Signals(e.to_string()))?);
+        let signals: Arc<dyn Signals> = Arc::new(ValkeySignals::connect(&valkey));
         let admin = Arc::new(AdminKeysService::new(stores.admin_keys.clone(), peppers.clone()));
         let admin_keys: Arc<dyn AdminKeySource> = Arc::new(Observed::new(admin, metrics.clone()));
         let environment_keys = EnvironmentKeysService::new(stores.environment_keys.clone(), peppers)
             .with_runtime_keys(&config.keys.runtime);
         let system = SystemKeys::from(&config.work);
         if role.runs_loop() {
-            drop(crate::agent_loop::spawn(config, &stores, signals.clone(), &system).await?);
+            drop(crate::agent_loop::spawn(config, &stores, &valkey, signals.clone(), &system).await?);
         }
-        let extra_models = config.extra_models.clone();
         let environment_keys: Arc<dyn EnvironmentKeySource> = Arc::new(environment_keys);
         Ok(Self {
             stores,
@@ -184,14 +182,12 @@ impl Backends {
             system,
             fires,
             fire_sources: Some(sources),
-            extra_models,
             metrics,
             signals,
             live,
             load,
             role,
             guard: shared::net::Guard::default(),
-            webhooks: config.webhooks.clone(),
         })
     }
 }

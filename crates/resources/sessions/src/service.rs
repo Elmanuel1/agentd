@@ -15,7 +15,7 @@ use shared::ApiError;
 use shared::limits::ModelCatalog;
 
 use crate::store::{SessionEventLog, SessionEventReads, SessionsStore, StoreError};
-use crate::types::SessionId;
+use crate::types::{SessionId, not_found};
 
 mod egress;
 mod events;
@@ -46,8 +46,6 @@ pub struct SessionsService {
     catalog: ModelCatalog,
     /// Queues and stops each session's work item; `None` queues none.
     work: Option<Arc<dyn SessionWork>>,
-    /// The endpoints an archive's termination is sent to.
-    webhooks: Arc<webhooks::Webhooks>,
 }
 
 impl std::fmt::Debug for SessionsService {
@@ -66,16 +64,7 @@ impl SessionsService {
         catalog: ModelCatalog,
     ) -> Self {
         let list_reads = events.clone();
-        Self {
-            store,
-            events,
-            list_reads,
-            deps,
-            catalog,
-            streams: Streams::default(),
-            work: None,
-            webhooks: Arc::default(),
-        }
+        Self { store, events, list_reads, deps, catalog, streams: Streams::default(), work: None }
     }
 
     /// Stream through `streams`, for every replica.
@@ -98,22 +87,15 @@ impl SessionsService {
         self.work = Some(work);
         self
     }
-
-    /// Send an archive's `session.status_terminated` to `webhooks`' endpoints.
-    #[must_use]
-    pub fn with_webhooks(mut self, webhooks: Arc<webhooks::Webhooks>) -> Self {
-        self.webhooks = webhooks;
-        self
-    }
 }
 
 fn parse_id(raw: &str) -> Result<SessionId, ApiError> {
     SessionId::parse(raw).map_err(|e| ApiError::invalid_request(e.to_string()))
 }
 
-fn map_store(e: StoreError) -> ApiError {
-    match e {
-        StoreError::NotFound => ApiError::not_found("session not found"),
+fn map_store(id: &SessionId) -> impl Fn(StoreError) -> ApiError + '_ {
+    move |e| match e {
+        StoreError::NotFound => not_found(id.as_str()),
         StoreError::Conflict => {
             ApiError::conflict_invalid_request("the session changed while this request ran; retry it")
         }

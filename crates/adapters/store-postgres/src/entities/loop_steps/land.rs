@@ -34,9 +34,14 @@ pub(super) async fn land(
     for (doc, event) in docs.iter_mut().zip(write.events) {
         let kept = write.engine.iter().find(|(e, _)| *e == event.id).map(|(_, kept)| kept.clone());
         let (Some(kept), Some(doc)) = (kept, doc.as_object_mut()) else { continue };
-        // A checkpoint's covered seq at the path V11's unique index reads.
-        let seq = kept.get("checkpoint").and_then(|c| c.get("through_seq")).cloned();
-        doc.extend(seq.map(|seq| ("checkpoint".to_owned(), serde_json::json!({ "through_seq": seq }))));
+        // A checkpoint's covered seq at the path V11's unique index reads, and
+        // where the next read starts.
+        let cp = kept.get("checkpoint");
+        let from = cp.and_then(|c| c.get("from_seq")).cloned();
+        let at = |seq| serde_json::json!({ "through_seq": seq, "from_seq": from });
+        doc.extend(
+            cp.and_then(|c| c.get("through_seq")).cloned().map(|seq| ("checkpoint".to_owned(), at(seq))),
+        );
         doc.insert("engine".into(), kept);
     }
     if insert(c, ws, id, &ids, docs).await? != ids.len() {
@@ -54,8 +59,9 @@ pub(super) async fn land(
     let before = session.status;
     if change(&mut session) {
         session.updated_at = Timestamp::now();
-        let doc = serde_json::to_value(&session)
+        let mut doc = serde_json::to_value(&session)
             .map_err(|e| diesel::result::Error::SerializationError(e.into()))?;
+        crate::replace_nul(&mut doc);
         diesel::sql_query(format!("UPDATE sessions SET status = $3, doc = $4 WHERE {KEY}"))
             .bind::<Text, _>(ws.as_str())
             .bind::<Text, _>(id.as_str())

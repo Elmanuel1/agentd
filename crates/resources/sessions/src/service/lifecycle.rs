@@ -4,7 +4,7 @@ use shared::{ApiError, AuthContext, Pagination, Timestamp, Usage};
 
 use super::egress::{FireRefusal, check_mcp_egress};
 use super::events::{queued, validate_sendable};
-use super::{SessionsService, map_store, parse_id};
+use super::{SessionsService, map_store, not_found, parse_id};
 use crate::events::{EventPayload, UserEvent};
 use crate::store::{SessionFilter, StoreError};
 use crate::types::{
@@ -65,6 +65,7 @@ impl SessionsService {
             agent = overrides.apply(agent, &self.catalog)?;
         }
         if req.budget.is_some() {
+            shared::prices::reads::first().await;
             check_budgetable(&agent)?;
         }
         let environment = self.deps.resolve_environment(ctx, &environment_id).await?;
@@ -72,6 +73,9 @@ impl SessionsService {
             check_mcp_egress(&agent, &environment)?;
         }
         self.deps.check_vaults(ctx, &req.vault_ids).await?;
+        if let Some(id) = &req.user_profile_id {
+            self.deps.check_user_profile(ctx, id).await?;
+        }
         let initial = queued(initial);
         let now = Timestamp::now();
         let session = Session {
@@ -95,6 +99,7 @@ impl SessionsService {
             usage: Usage::default(),
             vault_ids: req.vault_ids,
             deployment_id: req.deployment_id,
+            user_profile_id: req.user_profile_id,
         };
         self.queue_work(ctx, &session, &environment).await?;
         match self.store.insert(&ctx.workspace, session.clone(), &initial).await {
@@ -103,11 +108,11 @@ impl SessionsService {
             // with its initial events: the work item is that session's, so it
             // stays queued (DS-20).
             Err(StoreError::Conflict) if requested => {
-                self.made(ctx, Some(&session.id)).await?.ok_or_else(|| map_store(StoreError::NotFound).into())
+                self.made(ctx, Some(&session.id)).await?.ok_or_else(|| not_found(session.id.as_str()).into())
             }
             Err(e) => {
                 self.end_work(&ctx.workspace, &session.id).await;
-                Err(map_store(e).into())
+                Err(map_store(&session.id)(e).into())
             }
         }
     }
@@ -118,7 +123,7 @@ impl SessionsService {
         match self.store.get(&ctx.workspace, id).await {
             Ok(session) => Ok(Some(session)),
             Err(StoreError::NotFound) => Ok(None),
-            Err(e) => Err(map_store(e)),
+            Err(e) => Err(map_store(id)(e)),
         }
     }
 
@@ -126,7 +131,7 @@ impl SessionsService {
     #[tracing::instrument(skip_all, name = "sessions.service::lifecycle::get", err(Debug, level = "debug"))]
     pub async fn get(&self, ctx: &AuthContext, raw_id: &str) -> Result<Session, ApiError> {
         let id = parse_id(raw_id)?;
-        self.store.get(&ctx.workspace, &id).await.map_err(map_store)
+        self.store.get(&ctx.workspace, &id).await.map_err(map_store(&id))
     }
 
     /// `GET /v1/sessions`.
@@ -137,7 +142,7 @@ impl SessionsService {
         filter: &SessionFilter,
         page: &Pagination,
     ) -> Result<Vec<Session>, ApiError> {
-        self.store.list(&ctx.workspace, filter, page).await.map_err(map_store)
+        self.store.list(&ctx.workspace, filter, page).await.map_err(|e| ApiError::internal(e.to_string()))
     }
 
     /// `POST /v1/sessions/{id}`. A field left out keeps its value; the agent's
@@ -153,8 +158,7 @@ impl SessionsService {
         raw_id: &str,
         req: UpdateSessionRequest,
     ) -> Result<Session, ApiError> {
-        let id = parse_id(raw_id)?;
-        let mut s = self.store.get(&ctx.workspace, &id).await.map_err(map_store)?;
+        let mut s = self.get(ctx, raw_id).await?;
         let read = s.clone();
         s.writable()?;
         if req.vault_ids.is_some() {
@@ -173,7 +177,7 @@ impl SessionsService {
         }
         s.change_budget(req.budget)?;
         s.updated_at = Timestamp::now();
-        self.store.replace(&ctx.workspace, &read, s.clone(), &[]).await.map_err(map_store)?;
+        self.store.replace(&ctx.workspace, &read, s.clone(), &[]).await.map_err(map_store(&read.id))?;
         Ok(s)
     }
 
@@ -184,8 +188,7 @@ impl SessionsService {
         err(Debug, level = "debug")
     )]
     pub async fn archive(&self, ctx: &AuthContext, raw_id: &str) -> Result<Session, ApiError> {
-        let id = parse_id(raw_id)?;
-        let mut s = self.store.get(&ctx.workspace, &id).await.map_err(map_store)?;
+        let mut s = self.get(ctx, raw_id).await?;
         let read = s.clone();
         if s.status == SessionStatus::Running {
             // Documented race: cannot archive while running.
@@ -197,9 +200,11 @@ impl SessionsService {
             s.status = SessionStatus::Terminated;
             s.updated_at = Timestamp::now();
             let kind = webhooks::EventKind::SessionTerminated;
-            let deliveries =
-                self.webhooks.deliveries(ctx.org.as_str(), ctx.workspace.as_str(), kind, s.id.as_str());
-            self.store.replace(&ctx.workspace, &read, s.clone(), &deliveries).await.map_err(map_store)?;
+            let deliveries = [webhooks::event(ctx.org.as_str(), ctx.workspace.as_str(), kind, s.id.as_str())];
+            self.store
+                .replace(&ctx.workspace, &read, s.clone(), &deliveries)
+                .await
+                .map_err(map_store(&read.id))?;
         }
         Ok(s)
     }
@@ -216,7 +221,7 @@ impl SessionsService {
         let id = parse_id(raw_id)?;
         let deleted = self.store.delete(&ctx.workspace, &id).await.map_err(|e| match e {
             StoreError::Conflict => ApiError::conflict_invalid_request("cannot delete a running session"),
-            e => map_store(e),
+            e => map_store(&id)(e),
         })?;
         // The session is gone, so no API reaches events left behind: they
         // are logged, not raised.

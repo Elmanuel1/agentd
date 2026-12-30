@@ -74,7 +74,7 @@ impl Sse {
 fn live_on_valkey() -> Option<Arc<dyn LiveStreams>> {
     let url = std::env::var("AGENTD_VALKEY_URL").ok()?;
     let valkey = signals_valkey::Valkey::open(&url, false).unwrap();
-    Some(Arc::new(ValkeyLive::connect(&valkey).unwrap()))
+    Some(Arc::new(ValkeyLive::connect(&valkey)))
 }
 
 fn streaming(live: &Arc<dyn LiveStreams>) -> Streaming {
@@ -265,6 +265,13 @@ async fn while_overloaded_a_new_stream_gets_529_and_an_open_one_keeps_streaming(
     let (st, refused) = send_to(&app, request("GET", &stream, Auth::Key(KEY), None)).await;
     assert_eq!(st.as_u16(), 529);
     assert_eq!(refused["error"], json!({"type": "overloaded_error", "message": "Overloaded"}), "{refused}");
+    let malformed = "/v1/sessions/sesn_bad/events/stream";
+    let (st, body) = send_to(&app, request("GET", malformed, Auth::Key(KEY), None)).await;
+    assert_eq!(
+        (st.as_u16(), &body["error"]),
+        (529, &json!({"type": "overloaded_error", "message": "Overloaded"})),
+        "the gate refuses before the id is parsed: {body}"
+    );
     let events = format!("/v1/sessions/{session}/events");
     let (_, sent) = send_to(&app, request("POST", &events, Auth::Key(KEY), Some(message("still")))).await;
     take(&live, &rig, &session).await;

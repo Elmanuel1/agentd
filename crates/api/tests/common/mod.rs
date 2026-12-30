@@ -66,8 +66,6 @@ pub struct Streaming {
     pub role: Role,
     /// Where it may connect for a tenant.
     pub guard: shared::net::Guard,
-    /// The webhook endpoints its writes send to.
-    pub webhooks: Arc<webhooks::Webhooks>,
 }
 
 impl Default for Streaming {
@@ -79,7 +77,6 @@ impl Default for Streaming {
             load: Arc::new(Unloaded),
             role: Role::All,
             guard: shared::net::Guard::default(),
-            webhooks: Arc::default(),
         }
     }
 }
@@ -103,14 +100,12 @@ fn app(
         },
         fires: Arc::new(FireRegistry::new(Arc::new(PgFireClaims::new(pg.clone())))),
         fire_sources: None,
-        extra_models: Vec::new(),
         metrics: Arc::new(api::telemetry::Metrics::global()),
         signals: streaming.signals,
         live: streaming.live,
         load: streaming.load,
         role: streaming.role,
         guard: streaming.guard,
-        webhooks: streaming.webhooks,
     };
     build_router(AppState::build(backends).unwrap())
 }
@@ -144,6 +139,7 @@ impl Rig {
         if !enabled() {
             return None;
         }
+        test_support::install_prices();
         let url = std::env::var("DATABASE_URL")
             .unwrap_or_else(|_| "postgres://agentd:agentd@localhost:5432/agentd".into());
         let backend = PgBackend::connect(&url).await.unwrap();
@@ -273,13 +269,25 @@ impl Rig {
         bytes: &str,
         scope_id: Option<&str>,
     ) -> (StatusCode, serde_json::Value) {
+        let fields: Vec<_> = scope_id.map(|s| ("scope_id", s)).into_iter().collect();
+        self.upload_with(auth, name, bytes, &fields).await
+    }
+
+    /// `POST /v1/files` with `fields` beside the file.
+    pub async fn upload_with(
+        &self,
+        auth: Auth<'_>,
+        name: &str,
+        bytes: &str,
+        fields: &[(&str, &str)],
+    ) -> (StatusCode, serde_json::Value) {
         let boundary = "agentdboundary";
         let mut body = format!(
             "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: text/plain\r\n\r\n{bytes}\r\n"
         );
-        if let Some(scope) = scope_id {
+        for (field, value) in fields {
             body += &format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"scope_id\"\r\n\r\n{scope}\r\n"
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n{value}\r\n"
             );
         }
         body += &format!("--{boundary}--\r\n");

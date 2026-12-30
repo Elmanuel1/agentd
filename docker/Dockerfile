@@ -15,8 +15,10 @@ RUN cargo build --release --locked -p api
 FROM debian:trixie-slim AS runtime
 # libssl3t64: librdkafka's TLS links the system OpenSSL, which trusts the same CA store.
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3t64 && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 agentd
-USER agentd
+    && groupadd --system --gid 10001 agentd \
+    && useradd --system --uid 10001 --gid 10001 agentd
+# Numeric, so a pod with runAsNonRoot and no runAsUser can verify the user is not root.
+USER 10001:10001
 COPY --from=builder /build/target/release/agentd /usr/local/bin/agentd
 ENV AGENTD_ADDR=0.0.0.0:8080
 EXPOSE 8080

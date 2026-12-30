@@ -5,7 +5,9 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
 
+mod genai;
 mod json;
+mod list_metrics;
 pub mod mcp;
 mod metrics;
 pub mod model;

@@ -5,7 +5,7 @@ mod replace;
 mod terminate;
 
 use ::sessions::events::Event;
-use ::sessions::store::{NativeSessionsStore, Order, SessionFilter, StoreError, Wake};
+use ::sessions::store::{NativeSessionsStore, SessionFilter, StoreError, Wake};
 use ::sessions::types::{Session, SessionId, SessionStatus};
 use ::work::store::Reach;
 use chrono::{DateTime, Utc};
@@ -13,7 +13,7 @@ use diesel::result::{DatabaseErrorKind, Error::DatabaseError};
 use diesel::sql_types::{Array, BigInt, Bool, Jsonb, Nullable, Text, Timestamptz};
 use diesel::{BoolExpressionMethods, ExpressionMethods, OptionalExtension, QueryDsl};
 use diesel_async::{AsyncConnection, RunQueryDsl};
-use shared::{Pagination, Timestamp, WorkspaceId};
+use shared::{Order, Pagination, Timestamp, WorkspaceId};
 
 use super::loop_steps::{enqueue, forget};
 use super::session_events::{insert as append, lock};
