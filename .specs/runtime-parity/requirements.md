@@ -88,6 +88,8 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | F-6 | When a session is archived, the API shall terminate it in the archive's commit: status `terminated`, `session.status_terminated` appended, and its webhook deliveries written (D61). |
 | F-4 | While a stream waits for a signal, the API shall also read its session's log on a 5 s timer with up to 1 s of random jitter, so that a dropped signal delays an event by at most about 6 s after every transaction holding a transaction id older than the event's, on any database of the server, has ended (F1). |
 | F-5 | While Postgres is overloaded (a connection waits more than 1 s for the pool, or the database's connections pass 90% of `max_connections`), the API shall refuse a new event stream with 529 `overloaded_error` "Overloaded" and keep the streams already open. |
+| F-7 | If a session is missing, deleted, in another workspace or outside the key's environment, then the API shall answer 404 `not_found_error` with the message `Session not found: <id>` (D65). |
+| F-8 | While Postgres is overloaded, when a workspace or environment key opens a session's own event stream, the API shall answer 529 before it checks the id. |
 | E-2 | Where an event retention period is set (`AGENTD_EVENT_RETENTION_DAYS`, unset by default), the API shall delete the events of sessions archived longer ago than that period. |
 | E-4 | When a session is deleted, the API shall delete its events through the event-log port after the commit that deletes the session row. |
 | E-3 | Where a read replica is configured (`AGENTD_PG_READ_URL`), the API shall serve `events.list` from it; steps, streams and every write read the primary. |
@@ -920,7 +922,7 @@ metric of agentd's yet.
 | Component | SLI | Metric | SLO |
 |---|---|---|---|
 | API | non-5xx / all requests | `http.server.request.duration` by status | 99.9% |
-| Step start | steps claimed within 1 s of their wake / all steps | `agentd.loop.step_wait` | 99% |
+| Step start | steps claimed within 5 s of their wake / all steps ([observability D13](../observability-slos/decisions.md)) | `agentd.loop.step_wait` | 99% |
 | Tool-call dispatch | `agent.tool_use` on the worker's stream within the threshold / all built-in calls | none yet | 90% < 250 ms, 99% < 1 s |
 | Event delivery | events on every open stream within 1 s of append | none yet | 99% |
 | Turn success | turns ending `end_turn`, `requires_action` or `budget_reached` / all turns | `agentd.loop.turns` by stop reason | 99% |

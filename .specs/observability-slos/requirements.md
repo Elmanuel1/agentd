@@ -1,0 +1,50 @@
+# Observability and SLOs: requirements
+
+EARS requirements for operation spans, their metric, and the SLO dashboard and alerts ([decisions](decisions.md),
+[ADR 0001](adr/0001-spans-and-slos.md)).
+
+| Pattern | Form |
+|---|---|
+| Ubiquitous | The `<system>` shall `<response>`. |
+| Event-driven | When `<trigger>`, the `<system>` shall `<response>`. |
+| Unwanted | If `<condition>`, then the `<system>` shall `<response>`. |
+
+**Systems:** agentd; the local stack (`docker/observability`); CI. **Terms** are in [decisions](decisions.md).
+
+**Build order:** one code PR.
+
+| ID | Requirement |
+|---|---|
+| OB-1 | When an operation runs, agentd shall record one span named `<area>.<module>::<function>`. |
+| OB-2 | agentd shall record no operation span for a route, a helper, a command-line tool or a store method. |
+| OB-3 | When an agent step runs, agentd shall record it as a trace of its own with `session.id`, `thread.id` and `step.attempt`. |
+| OB-4 | If an operation fails with outcome `error`, then agentd shall mark its span as failed. |
+| OB-5 | If an operation is refused with outcome `rejected`, then agentd shall leave its span's status unset. |
+| OB-6 | agentd shall put no error message, request body, prompt, model reply, secret or token on a span. |
+| OB-7 | If an operation is refused, then agentd shall log no text the caller sent. |
+| OB-8 | When an operation ends, agentd shall record its duration on `agentd.operation.duration`. |
+| OB-9 | agentd shall label `agentd.operation.duration` with area and outcome only. |
+| OB-10 | When an operation handles an error and succeeds, agentd shall record its outcome as `ok`. |
+| OB-11 | When agentd calls a service of D9 over HTTP inside a span, agentd shall send that span's `traceparent`. |
+| OB-12 | When a webhook delivery ends, agentd shall count it once on `agentd.webhook.deliveries` as `delivered` or `dropped`. |
+| OB-13 | The local stack shall show the p50, p90, p95 and p99 of each speed target beside its limit. |
+| OB-14 | The local stack shall show each success target's measure, budget left and burn rate. |
+| OB-15 | If a success target's budget burns at a D11 rate in both windows, then the local stack shall fire that target's page or ticket rule. |
+| OB-16 | If a speed target's percentile is over its limit in both D11 windows, then the local stack shall fire that target's page or ticket rule. |
+| OB-17 | When CI runs, it shall fail if an SLO rule stays quiet on data that breaks its target. |
+| OB-18 | When CI runs, it shall fail if an SLO rule fires on data that meets its target. |
+
+## What is left to build
+
+| Part | Requirements |
+|---|---|
+| Mark a failed operation's span as failed | OB-4, OB-5 |
+| Decide the outcome from the error's kind and status, matched exactly | OB-4, OB-5, OB-10 |
+| The rule tests in CI | OB-17, OB-18 |
+
+The rest is on the code PR's branch. After the build: one `perf-smoke` run, and a live check on the local stack.
+
+## Out of scope
+
+A hosted backend, production alarms, automatic instrumentation from outside the process, a coverage check, and
+`traceparent` on AWS SDK, Temporal and Kafka calls.
