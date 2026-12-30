@@ -37,9 +37,9 @@ lasts exactly 4 weeks.
 | D9 | HTTP calls to model providers, MCP servers, webhooks, OAuth token endpoints and the price and model lists carry `traceparent`: a trace id, a span id and the sampled flag. They carry no `tracestate`, which can hold a caller's text. AWS SDK, Temporal and Kafka calls carry neither. | User, 2026-12-05; no `tracestate` decided by Claude (A10) |
 | D10 | Speed targets are reported and alerted as percentiles. | User, 2026-12-05 ("All these are percentiles") |
 | D11 | A success target pages at burn rate 14.4 (1 h and 5 min) or 6 (6 h and 30 min), and opens a ticket at 3 (1 day and 2 h) or 1 (3 days and 6 h). A speed target pages or opens a ticket when its percentile is over the limit in both windows of 1 h and 5 min, or 6 h and 30 min. | User, 2026-12-05, on the written design |
-| D12 | The targets are the table below. A turn that fails because the model provider is down counts as failed. | User, 2026-12-05 |
+| D12 | The targets are the table below. A turn that fails because the model provider is down counts as failed. Turns are counted per thread, so another thread's end never hides a failed one. | User, 2026-12-05; per thread decided by Claude |
 | D13 | Step start is p99 at most 5 s, here and in runtime-parity, whose SLO table links to this one. | User, 2026-12-05 |
-| D14 | A webhook delivery is counted once: after its end is saved when the first attempt ends it, or when its last retry ends. | Decided by Claude: the feed hands over again a first attempt it could not save, and never a retry |
+| D14 | A webhook delivery is counted once, however often the feed hands it over: when its end is first saved, or when its last retry ends and the save fails. A save that finds an end already there changes nothing and adds no count. A process that stops between the save and the count loses that count. | Decided by Claude: the feed hands a delivery over again when its end was not saved, or was saved and not acknowledged |
 | D15 | The existing seven alert rules stay as they are. | User, 2026-12-05, on the written design |
 | D16 | CI runs every SLO rule's query on made-up data that must fire and data that must not. | User, 2026-12-05, on the written design |
 
@@ -52,9 +52,9 @@ All come from Prometheus on the local stack.
 |---|---|---|---|
 | API availability | responses that are not 5xx, over all responses | `http.server.request.duration`, by status | 99.9% |
 | API speed | response time, without event streams and work polling, which wait on purpose | `http.server.request.duration`, by route | p90 at most 100 ms, p99 at most 500 ms |
-| Agent turns | turns that end `end_turn`, `requires_action` or `budget_reached`, over all turns | `agentd.loop.turns`, by stop reason | 99% |
+| Agent turns | turns that end `end_turn`, `requires_action` or `budget_reached`, over all turns, each thread's counted on its own | `agentd.loop.turns`, by stop reason | 99% |
 | Step start | a due step's wait for a worker | `agentd.loop.step_wait` | p99 at most 5 s |
-| Stream delivery | an event's commit to its send | `agentd.stream.delivery_lag` | p99 at most 1 s |
+| Stream delivery | an event's commit to its send to the session's open streams | `agentd.stream.delivery_lag` | p99 at most 1 s |
 | Fire lag | a scheduled fire's start after its due time | `agentd.scheduler.fire.lag` | p99 at most 60 s |
 | Scheduled fires | fires that ran or were skipped, over those and the dropped ones | `agentd.scheduler.fires`, by outcome | 99% |
 | Webhooks | deliveries answered 2xx within 3 attempts, over all that ended | `agentd.webhook.deliveries`, by outcome | 99% |
@@ -62,7 +62,9 @@ All come from Prometheus on the local stack.
 ## Known limits
 
 - With little traffic one failure spends much of a 99% budget. The rules page no one today, so nothing is done about it.
-- Stream delivery measures events read from the live stream. An event a stream fills in from the log records nothing.
+- Stream delivery measures events read from the live stream, once each, when agentd hands them to the open streams. The
+  way to each client is not measured, nor is a client cut off because it reads too slowly. An event a stream fills in
+  from the log records nothing.
 - No alert is sent to anyone: the rules show as firing in the local Grafana.
 - agentd does not export its version, so the dashboard does not show when a new one started.
 - Targets are first guesses. They are reviewed after 4 weeks of real traffic.

@@ -27,7 +27,7 @@ EARS requirements for operation spans, their metric, and the SLO dashboard and a
 | OB-10 | When an operation handles an error and succeeds, agentd shall record its outcome as `ok`. |
 | OB-11 | When agentd calls a service of D9 over HTTP inside a span, agentd shall send that span's `traceparent`. |
 | OB-19 | agentd shall send no `tracestate` header. |
-| OB-12 | When a webhook delivery ends, agentd shall count it once on `agentd.webhook.deliveries` as `delivered` or `dropped`. |
+| OB-12 | When a webhook delivery ends, agentd shall count it once on `agentd.webhook.deliveries`, however often the feed hands it over. |
 | OB-13 | The local stack shall show the p50, p90, p95 and p99 of each speed target beside its limit. |
 | OB-14 | The local stack shall show each success target's measure, budget left and burn rate. |
 | OB-15 | If a success target's budget burns at a D11 rate in both windows, then the local stack shall fire that target's page or ticket rule. |
@@ -42,6 +42,7 @@ EARS requirements for operation spans, their metric, and the SLO dashboard and a
 | OB-25 | If an operation's deadline passes before it ends, then agentd shall record its outcome as `error`. |
 | OB-26 | If an operation stops because its caller left or interrupted it, then agentd shall record its outcome as `ok`. |
 | OB-27 | If a model call is interrupted, then agentd shall leave its span's status unset. |
+| OB-28 | When a thread's turn ends, agentd shall count it on `agentd.loop.turns` by that thread's stop reason. |
 
 ## What is left to build
 
@@ -53,6 +54,8 @@ EARS requirements for operation spans, their metric, and the SLO dashboard and a
 | The agent step, the webhook send, the MCP probe and the OAuth token request report their own outcome | OB-4, OB-20 |
 | Put the webhook, model call and scheduled fire deadlines inside their operations, so that a timeout is not recorded as `ok` | OB-25 |
 | Stop marking an interrupted model call's span as failed (`cancelled`) | OB-27 |
+| Count turns by each thread's end; today only the session's end counts, and a budget stop hides a failed thread | OB-28 |
+| Save a delivery's end only when none is saved, and count only that save; today a repeated handover counts again | OB-12 |
 | Keep log lines off spans: request, statement, storage and step failures are on them. A failed SQL statement then marks its span itself; today its `error` log line does | OB-6, OB-24 |
 | Log a refused operation by its error's kind, for every error type (`ApiError` already does) | OB-7 |
 | Send `traceparent` alone | OB-19 |
