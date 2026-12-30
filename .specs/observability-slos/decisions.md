@@ -62,9 +62,10 @@ All come from Prometheus on the local stack.
 ## Known limits
 
 - With little traffic one failure spends much of a 99% budget. The rules page no one today, so nothing is done about it.
-- Stream delivery takes one sample for each event on each replica that follows the session, just before the broadcast its
-  open streams share. It takes none per stream: the way from the broadcast to each client is not measured, nor is a
-  client cut off because it reads too slowly. An event a stream fills in from the log records nothing.
+- Stream delivery takes one sample for each event a tail reads (a replica's one reader of a session, shared by its open
+  streams), just before the tail's broadcast to them. It takes none per stream: the way from the broadcast to each
+  client is not measured, nor is a client cut off because it reads too slowly. An event a stream fills in from the log
+  records nothing.
 - A webhook delivery whose end cannot be saved is not counted, nor is a turn or delivery saved just before its process
   stops.
 - A grader that fails does not show in the turns target.
