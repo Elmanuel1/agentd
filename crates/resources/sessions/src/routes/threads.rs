@@ -13,12 +13,11 @@ use axum::{Json, Router};
 use futures::StreamExt;
 use futures::stream::{self, Stream};
 use shared::page::filters::CreatedRange;
-use shared::{AuthContext, ListQuery, ListSpec, Page, RouteError};
+use shared::{AuthContext, ListQuery, ListSpec, Order, Page, RouteError};
 use tokio::sync::broadcast::error::RecvError;
 
-use super::order;
 use crate::service::SessionsService;
-use crate::store::{EventFilter, Order};
+use crate::store::EventFilter;
 
 /// The threads list.
 const LIST: ListSpec = ListSpec::managed(&["statuses", "statuses[]"]);
@@ -79,7 +78,7 @@ async fn events(
     let page = EVENTS.parse(&params)?;
     let filter = EventFilter {
         processed: CreatedRange::from_query(&params)?,
-        order: order(params.get("order").map(String::as_str), Order::Asc)?,
+        order: Order::parse(params.get("order").map(String::as_str), Order::Asc)?,
         types: query.all("types").into_iter().map(str::to_owned).collect(),
         thread: svc.thread_scope(&ctx, &id, &tid).await?,
     };

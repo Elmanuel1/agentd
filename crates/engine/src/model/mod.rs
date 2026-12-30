@@ -83,9 +83,11 @@ pub struct ModelRequest {
     /// Model id: as the agent names it to the router, and as the provider
     /// names it to the provider's client.
     pub model: String,
-    /// The agent's name, sent as the request's user; the scripted model
-    /// plays each agent its own script.
+    /// The agent's name, which no provider is sent; the in-process scripted
+    /// model plays each agent its own script.
     pub agent: String,
+    /// The person the call is for, as the provider is told: an opaque id.
+    pub end_user: String,
     /// System prompt.
     pub system: String,
     /// Conversation.

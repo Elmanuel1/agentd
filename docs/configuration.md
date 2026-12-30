@@ -204,6 +204,16 @@ is kept beside it and never served. Every later call starts with the signed
 block, sent back unmodified, or with the summary. A compaction that returns
 no summary lets the turn run on the whole prompt.
 
+### Who a call is for
+
+Model providers block abuse by the name a call gives its end user. agentd sends that name as `user` to an
+OpenAI-compatible provider and as `metadata.user_id` to the Messages API. Bedrock is sent none.
+
+The name is the id of the session's user profile. Make one profile per person with `POST /v1/user_profiles`, keep
+the `uprof_…` id it returns, and send that id in the `anthropic-user-profile-id` header when you create a session for
+them. agentd refuses an id it does not know. A session with no profile gives its own id as the name, and so does each
+run a deployment starts. The provider sees nothing else of a profile, and its usage reports group calls by this name.
+
 ### MCP servers
 
 The loop connects to an agent's MCP servers itself, over streamable HTTP, and
@@ -491,8 +501,8 @@ cached, so a revoke holds from the next request.
   generated `org_…` one. Every workspace, environment, key and work item names
   an existing organization: a key create for an unknown one fails and names it.
   `agentd organization delete` removes an organization that owns nothing: no
-  workspace, environment, key (revoked ones included), work item or webhook
-  endpoint names it.
+  workspace, environment, key (revoked ones included), work item, webhook
+  endpoint or user profile names it.
   Otherwise it deletes nothing, names a table that still names the
   organization, and exits with failure. Keys are revoked, never deleted, and workspaces are
   archived, so an organization that has had a key or a workspace stays.

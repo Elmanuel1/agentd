@@ -52,7 +52,8 @@ pub use metadata::Metadata;
 pub use module::Module;
 pub use money::MonetaryAmount;
 pub use page::{
-    IdCursor, IdPage, ListQuery, ListSpec, Messages, Page, Pagination, UnknownParams, reject_unknown_params,
+    IdCursor, IdPage, ListQuery, ListSpec, Messages, Order, Page, Pagination, UnknownParams,
+    reject_unknown_params,
 };
 pub use patch::{MetadataPatch, Patch};
 pub use scope::Scope;

@@ -20,6 +20,7 @@ mod checkout;
 mod conninfo;
 pub mod entities;
 mod load;
+mod nul;
 mod pool;
 pub mod schema;
 mod slot;
@@ -31,6 +32,7 @@ mod tracked;
 pub use checkout::{DieselPgPool, PooledConnection};
 pub use conninfo::redacted;
 pub use load::PgLoad;
+pub(crate) use nul::replace_nul;
 pub use pool::{PgObserver, PoolSettings};
 pub use slot::{Slot, read_slot};
 pub use sweep::Sweep;
@@ -56,6 +58,7 @@ pub use entities::session_events::PgSessionEventLog;
 pub use entities::sessions::PgSessionsStore;
 pub use entities::skill_versions::PgSkillVersionsStore;
 pub use entities::skills::PgSkillsStore;
+pub use entities::user_profiles::PgUserProfilesStore;
 pub use entities::vault_secrets::{PgSecretStore, Resealed};
 pub use entities::vaults::PgVaultsStore;
 pub use entities::webhook_deliveries::PgDeliveryMarks;
@@ -134,6 +137,7 @@ from_backend!(
     organizations::registry::StoreError,
     work::store::StoreError,
     webhooks::StoreError,
+    user_profiles::store::StoreError,
 );
 
 /// Serialize a snake_case enum to its wire string for a filter column
@@ -163,23 +167,6 @@ pub(crate) fn to_doc<T: serde::Serialize, E: FromBackend>(v: &T) -> Result<serde
     serde_json::to_value(v).map_err(|e| E::backend(shared::BackendError::new(e)))
 }
 
-/// Postgres `jsonb` cannot hold U+0000 and refuses the whole insert, so a tool
-/// result that printed a NUL byte would fail its session. Each NUL becomes U+FFFD.
-pub(crate) fn replace_nul(v: &mut serde_json::Value) {
-    match v {
-        serde_json::Value::String(s) if s.contains('\0') => *s = s.replace('\0', "\u{FFFD}"),
-        serde_json::Value::Array(items) => items.iter_mut().for_each(replace_nul),
-        serde_json::Value::Object(map) => {
-            if map.keys().any(|k| k.contains('\0')) {
-                *map =
-                    std::mem::take(map).into_iter().map(|(k, v)| (k.replace('\0', "\u{FFFD}"), v)).collect();
-            }
-            map.values_mut().for_each(replace_nul);
-        }
-        _ => {}
-    }
-}
-
 /// Map an object-store error into the entity `Backend` variant.
 pub(crate) fn blob_be<E: FromBackend>(e: shared::ports::blobs::BlobError) -> E {
     E::backend(shared::BackendError::new(e))
@@ -189,28 +176,4 @@ pub(crate) fn blob_be<E: FromBackend>(e: shared::ports::blobs::BlobError) -> E {
 /// `Backend` variant.
 pub(crate) fn secret_be<E: FromBackend, S: std::error::Error + Send + Sync + 'static>(e: S) -> E {
     E::backend(shared::BackendError::new(e))
-}
-
-#[cfg(test)]
-mod nul_tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn nul_characters_become_the_replacement_character_at_any_depth() {
-        let mut doc = json!({"type": "user.tool_result", "content": [{"text": "a\0b"}], "k\0": 1});
-        replace_nul(&mut doc);
-        assert_eq!(
-            doc,
-            json!({"type": "user.tool_result", "content": [{"text": "a\u{FFFD}b"}], "k\u{FFFD}": 1})
-        );
-    }
-
-    #[test]
-    fn a_doc_without_nul_characters_is_unchanged() {
-        let mut doc = json!({"type": "agent.message", "n": 3, "ok": true, "x": null});
-        let before = doc.clone();
-        replace_nul(&mut doc);
-        assert_eq!(doc, before);
-    }
 }

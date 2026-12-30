@@ -299,6 +299,9 @@ async fn deployment_create_and_internal_fire_through_http() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(runs["data"].as_array().unwrap().len(), 1);
     let sid = fired["run"]["session_id"].as_str().unwrap();
+    let (st, session) = call(&app, "GET", &format!("/v1/sessions/{sid}"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(session.get("user_profile_id").is_none(), "a schedule names no person: {session}");
     let (_, events) = call(&app, "GET", &format!("/v1/sessions/{sid}/events"), None).await;
     assert_eq!(events["data"][0]["type"], "user.message");
 

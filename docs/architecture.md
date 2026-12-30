@@ -7,6 +7,7 @@ header and writes Anthropic's response and error envelopes, to the crate of the 
 SDK / ant CLI -> api (auth, beta gate, envelopes)
    |- crates/resources (one crate per resource):
    |    agents, environments, vaults (+ credentials), memory (+ versions)
+   |    user-profiles (the end users of an application)
    |    files, skills, sessions (+ events, SSE), deployments (+ runs), dreams (+ runs)
    |    api-keys (workspace and environment keys), organizations (Admin API: me, workspaces; admin keys only)
    |    webhooks (deliveries to each organization's endpoints)
@@ -59,6 +60,9 @@ differs, agentd follows the live API:
 4. Environment names are not unique: a second create with the same name answers `200`.
 5. A session's `metadata` has no entry limit; an agent's has 16.
 6. `DELETE /v1/environments/{id}` answers `200`, not `204`.
+
+One thing goes past the live API: a session create reads the `anthropic-user-profile-id` header, which live reads on
+model requests only. agentd makes the session's model calls itself, so the session is where it learns the person.
 
 ## Code rules
 

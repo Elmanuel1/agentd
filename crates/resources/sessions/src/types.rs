@@ -4,14 +4,16 @@ use agents::AgentSnapshot;
 use serde::{Deserialize, Serialize};
 use shared::{Id, Metadata, Resource, Timestamp, Usage};
 
+mod agent_ref;
 mod budget;
 mod outcomes;
 mod requests;
 mod resources;
 mod threads;
 
+pub use agent_ref::{AgentOverrides, AgentRefInput, AgentUpdate};
 pub use budget::{Budget, MonetaryAmount, check_budgetable};
-pub use requests::{AgentOverrides, AgentRefInput, AgentUpdate, CreateSessionRequest, UpdateSessionRequest};
+pub use requests::{CreateSessionRequest, UpdateSessionRequest};
 
 pub use threads::{SessionThread, ThreadId, ThreadStats, ThreadStatus, ThreadTag, primary_thread_id};
 
@@ -102,9 +104,20 @@ pub struct Session {
     /// The deployment whose fire created the session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deployment_id: Option<String>,
+    /// The user profile the session was created for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_profile_id: Option<String>,
 }
 
 impl Session {
+    /// The name a model provider knows the person behind the session by. It
+    /// blocks abuse by this name, so a session with no user profile has its
+    /// own, and one block never stops the rest.
+    #[must_use]
+    pub fn end_user(&self) -> &str {
+        self.user_profile_id.as_deref().unwrap_or(self.id.as_str())
+    }
+
     /// The session as an environment key of `environment` sees it: any
     /// session of another environment does not exist for that key.
     pub fn seen_from(self, environment: Option<&str>) -> Result<Self, shared::ApiError> {

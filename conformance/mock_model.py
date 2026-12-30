@@ -1,6 +1,5 @@
-"""A scripted model for agentd's loop: each request gets the next reply of the script named by
-the request's agent (`user` on a chat completion, `metadata.user_id` on an Anthropic message), or
-of `default`.
+"""A scripted model for agentd's loop: each request gets the next reply of the script whose name is
+in the request's system prompt, or of `default`.
 
 Scripts are Anthropic-shaped replies (`content` blocks with `text` and `tool_use`, `stop`, and
 `usage`). `POST …/chat/completions` answers them as chat completions with `tool_calls`; a reply's
@@ -28,9 +27,9 @@ class Script:
         self.next = {}
         self.lock = threading.Lock()
 
-    def reply(self, name):
+    def reply(self, system):
         with self.lock:
-            key = name if name in self.replies else "default"
+            key = next((name for name in self.replies if name != "default" and name in system), "default")
             replies = self.replies.get(key) or [{"content": [{"type": "text", "text": "ok"}]}]
             i = self.next.get(key, 0)
             self.next[key] = i + 1
@@ -39,6 +38,12 @@ class Script:
     def default(self):
         replies = self.replies.get("default") or [{"content": [{"type": "text", "text": "ok"}]}]
         return replies[-1]
+
+
+def system_prompt(body):
+    """The system prompt: a chat completion's `system` message, or an Anthropic message's `system`."""
+    said = [m.get("content") for m in body.get("messages", []) if m.get("role") == "system"] + [body.get("system")]
+    return "\n".join(c if isinstance(c, str) else "\n".join(b.get("text", "") for b in c or []) for c in said)
 
 
 def completion(reply):
@@ -90,10 +95,10 @@ def handler(script, models, window):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
             if self.path.split("?")[0].endswith("/v1/messages"):
-                return self._send(message(script.reply((body.get("metadata") or {}).get("user_id", "default"))))
+                return self._send(message(script.reply(system_prompt(body))))
             if not self.path.endswith("/chat/completions"):
                 return self._send({"error": {"message": "not found"}}, 404)
-            self._send(completion(script.reply(body.get("user", "default"))))
+            self._send(completion(script.reply(system_prompt(body))))
 
         def log_message(self, *args):
             pass
