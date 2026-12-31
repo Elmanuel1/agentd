@@ -102,6 +102,6 @@ fn input(e: &Event) -> bool {
 }
 
 /// Whether the rebuild counts `e` yet: a client event once processed.
-fn read(e: &Event) -> bool {
+pub(super) fn read(e: &Event) -> bool {
     !matches!(e.payload, EventPayload::User(_)) || e.processed_at.is_some()
 }

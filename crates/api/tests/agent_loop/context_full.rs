@@ -2,7 +2,9 @@
 //! the turn goes on (D31), or fails when a compaction does not help.
 
 use std::sync::LazyLock;
+use std::time::Duration;
 
+use axum::http::StatusCode;
 use opentelemetry::KeyValue;
 use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData};
 use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
@@ -155,6 +157,16 @@ async fn e98_e143_a_compaction_the_provider_refuses_runs_again_at_once_as_a_hand
 
 #[tokio::test]
 async fn a_compaction_refused_after_an_interrupt_is_not_run_again() {
+    refused_after_an_interrupt(false).await;
+}
+
+#[tokio::test]
+async fn a_compaction_refused_after_its_session_is_deleted_is_not_run_again() {
+    refused_after_an_interrupt(true).await;
+}
+
+/// The provider refuses a compaction once the client interrupted the session and, when `deleted`, deleted it.
+async fn refused_after_an_interrupt(deleted: bool) {
     let Some(rig) = Rig::new().await else { return };
     let script = vec![Say::Text("one"), Say::Text("two"), Say::Full("a")];
     let model = std::sync::Arc::new(Scripted {
@@ -162,6 +174,7 @@ async fn a_compaction_refused_after_an_interrupt_is_not_run_again() {
         refusal: Some(tokio::sync::Notify::new()),
         ..std::sync::Arc::into_inner(Scripted::new(script)).unwrap()
     });
+    let (lines, _guard) = LogLines::capture();
     let (app, _worker) = on_loop(&rig, model.clone()).await;
     let env = rig.environment("cloud").await;
     let s = session(&app, &env, json!([])).await;
@@ -174,10 +187,29 @@ async fn a_compaction_refused_after_an_interrupt_is_not_run_again() {
     send(&app, &s, json!({"events": [{"type": "user.interrupt"}]})).await;
     // The session's own step takes the interrupt while the provider still works.
     events_until(&app, &s, "session.status_idle", 3).await;
+    if deleted {
+        let (st, _) =
+            send_to(&app, request("DELETE", &format!("/v1/sessions/{s}"), Auth::Key(KEY), None)).await;
+        assert_eq!(st, StatusCode::OK);
+    }
     model.refusal.as_ref().unwrap().notify_one();
-    let events = events_until(&app, &s, "span.model_request_end", 4).await;
-    let idle = events.iter().rfind(|e| e["type"] == "session.status_idle").unwrap();
-    assert_eq!(idle["stop_reason"], json!({"type": "end_turn"}));
+    if deleted {
+        // Its log is gone, so the step's own line says that it ended.
+        let ended = || {
+            let of = |line: &str| lines.holding(line).iter().any(|l| l["session"] == s);
+            of("loop: the step failed") || of("loop: the step's claim is gone")
+        };
+        let wait = async {
+            while !ended() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), wait).await.expect("the step ends");
+    } else {
+        let events = events_until(&app, &s, "span.model_request_end", 4).await;
+        let idle = events.iter().rfind(|e| e["type"] == "session.status_idle").unwrap();
+        assert_eq!(idle["stop_reason"], json!({"type": "end_turn"}));
+    }
     let asked = model.asked.lock();
     let modes: Vec<_> = asked.iter().filter_map(|r| r.compact.as_ref().map(|c| c.mode)).collect();
     assert_eq!(modes, [CompactionMode::Provider], "no handoff follows the interrupt");

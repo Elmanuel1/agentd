@@ -53,3 +53,28 @@ fn a_call_made_after_the_client_resumed_waits_as_any_other() {
     let h = build(&log);
     assert_eq!(h.unanswered.len(), 1, "it came after the interrupt was over");
 }
+
+#[test]
+fn a_late_answer_ahead_of_the_result_that_closed_the_call_is_not_read() {
+    let call = ev(AgentEvent::CustomToolUse { name: "lookup".into(), input: json!({}) });
+    let answer = |text: &str, processed_at: Option<Timestamp>| {
+        let payload = UserEvent::CustomToolResult {
+            custom_tool_use_id: call.id.clone(),
+            content: vec![ContentBlock::text(text)],
+            is_error: false,
+        };
+        Event { processed_at, ..ev(payload) }
+    };
+    let closed = Timestamp::now();
+    let later = Timestamp::from_datetime(closed.as_datetime() + chrono::Duration::milliseconds(1));
+    // Sent with the interrupt, so ahead of its result; taken by the step after.
+    for taken in [None, Some(later)] {
+        let sent = [user("go"), start(), call.clone(), stop(), answer("late", taken)];
+        let h = build(&[&sent[..], &[answer("closed", Some(closed)), user("again")]].concat());
+        let last = &h.messages.last().unwrap().content;
+        assert!(
+            matches!(&last[..], [Block::ToolResult { content, .. }, Block::Text { .. }] if content == "closed"),
+            "{last:?}"
+        );
+    }
+}

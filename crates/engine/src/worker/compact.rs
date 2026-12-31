@@ -6,7 +6,7 @@
 use agents::types::ModelSpeed;
 use sessions::events::{AgentEvent, EventId, SpanEvent, SpanModelUsage, StopReason};
 use sessions::steps::{Claim, StepEnd};
-use sessions::types::Session;
+use sessions::types::{Session, SessionStatus};
 use shared::BackendError;
 use shared::prices::lists;
 use shared::route::route;
@@ -34,7 +34,7 @@ impl Loop {
     /// holds, and commit its call's end and the thread's checkpoint. A call
     /// that fails or leaves no summary is ended as it came; the next step
     /// takes the turn with the whole prompt. A refused one runs again as a
-    /// handoff, unless the client interrupted the session meanwhile.
+    /// handoff, unless the client stopped or deleted the session meanwhile.
     pub(super) async fn compact(
         &self,
         claim: &Claim,
@@ -55,7 +55,7 @@ impl Loop {
         let mut answer = retry.call(client, request.clone()).await;
         let refused =
             mode == CompactionMode::Provider && answer.as_ref().is_err_and(ModelError::refuses_request);
-        if refused && !watch.stopped().await.map_err(BackendError::new)? {
+        if refused && self.hands_off(claim, watch).await? {
             mode = CompactionMode::Handoff;
             let handoff = ModelRequest { compact: Some(c.handoff), compaction_blocks: false, ..request };
             answer = retry.call(client, handoff).await;
@@ -105,6 +105,14 @@ impl Loop {
         done.engine = engine;
         self.commit(claim, StepEnd::Again, &done, None).await?;
         Ok(())
+    }
+
+    /// Whether a refused compaction runs again: the client neither stopped
+    /// `claim`'s session nor deleted it, which leaves no interrupt to read.
+    async fn hands_off(&self, claim: &Claim, watch: &Watch) -> Result<bool, BackendError> {
+        let stopped = watch.stopped().await.map_err(BackendError::new)?;
+        let session = self.stores.sessions.get(&claim.workspace, &claim.session).await;
+        Ok(!stopped && session.map_err(BackendError::new)?.status == SessionStatus::Running)
     }
 
     /// A call that cannot start, because its model has no window or the

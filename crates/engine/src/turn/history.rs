@@ -20,6 +20,7 @@ pub use unanswered::Unanswered;
 
 use super::delegation;
 pub use super::delegation::SEND_TO_AGENT;
+use super::sent::read;
 
 /// What the loop keeps beside a call's `span.model_request_end` when the
 /// call stopped at the output cap and the next call continues it.
@@ -68,13 +69,32 @@ fn texts(content: &[ContentBlock]) -> String {
 /// What the loop kept beside events (their `engine` object), by event id.
 pub type Kept = HashMap<EventId, serde_json::Value>;
 
+/// The result each call reads: of two, the one processed first. A client's
+/// late answer can sit ahead of the result that closed the call.
+fn closing<'a>(events: &[&'a Event]) -> HashMap<&'a EventId, &'a Event> {
+    let mut by: HashMap<&EventId, &Event> = HashMap::new();
+    for &ev in events.iter().filter(|e| read(e)) {
+        let Some((call, _)) = ev.payload.answered_call() else { continue };
+        let first = by.entry(call).or_insert(ev);
+        if ev.processed_at < first.processed_at {
+            *first = ev;
+        }
+    }
+    by
+}
+
 /// Rebuild `events` (one thread's, oldest first) into its conversation.
 /// `rubrics` holds the text of rubric files by file id. A tool call with no
 /// result that the client does not owe gets an error result, so the
 /// conversation stays valid after an interrupted step.
 pub fn rebuild(events: &[&Event], rubrics: &HashMap<String, String>, kept: &Kept) -> History {
     let mut b = Builder::default();
-    for ev in events {
+    let closing = closing(events);
+    let late = |ev: &Event| {
+        let call = ev.payload.answered_call().and_then(|(call, _)| closing.get(call));
+        call.is_some_and(|by| by.id != ev.id)
+    };
+    for ev in events.iter().filter(|ev| !late(ev)) {
         let id = ev.id.as_str().to_owned();
         match &ev.payload {
             EventPayload::Span(SpanEvent::ModelRequestStart {}) => b.step(),
