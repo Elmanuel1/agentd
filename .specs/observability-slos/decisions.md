@@ -71,8 +71,8 @@ All come from Prometheus on the local stack.
 - agentd exports its counts every 60 seconds unless `OTEL_METRIC_EXPORT_INTERVAL` says otherwise (A15). An outcome's count
   that leaves 0 before the backend receives its first export has no earlier 0 to compare with (A16), so those first
   turns, fires or deliveries do not show in a target. agentd does not wait for a metrics backend before it takes work.
-- The first 5xx of each method, route and status does not show in API availability, because agentd records no 0 for those:
-  a 0 for every route and status would add many series.
+- API availability does not show the 5xx answers of a method, route and status that come before the backend receives that
+  series' first export (A16). agentd records no 0 for those: a 0 for every route and status would add many series.
 - A grader that fails does not show in the turns target.
 - No alert is sent to anyone: the rules show as firing in the local Grafana.
 - agentd does not export its version, so the dashboard does not show when a new one started.
