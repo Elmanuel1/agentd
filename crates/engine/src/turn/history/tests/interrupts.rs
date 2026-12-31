@@ -26,6 +26,7 @@ fn a_call_an_interrupt_left_open_is_over_once_the_client_sends_more() {
     let log = [&stopped[..], &[user("again")]].concat();
     let h = build(&log);
     assert!(h.unanswered.is_empty() && h.awaits_model(), "the message is answered next");
+    assert_eq!(h.lapsed.len(), 1, "the call still has no result in the log");
     let last = &h.messages.last().unwrap().content;
     assert!(
         matches!(&last[..], [Block::ToolResult { tool_use_id, is_error: true, .. }, Block::Text { text }]
@@ -34,6 +35,7 @@ fn a_call_an_interrupt_left_open_is_over_once_the_client_sends_more() {
     );
     // The call's own result, when there is one, is what the model reads.
     let h = build(&[&log[..], &[result(&call, "ran")]].concat());
+    assert!(h.lapsed.is_empty());
     let last = &h.messages.last().unwrap().content;
     assert!(matches!(&last[0], Block::ToolResult { content, .. } if content == "ran"), "{last:?}");
 }

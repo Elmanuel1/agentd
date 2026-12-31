@@ -7,14 +7,15 @@ use std::sync::Arc;
 
 use sessions::events::{Event, EventId};
 use sessions::signals::Signal;
-use sessions::steps::Claim;
-use sessions::store::{EventFilter, SessionEventLog, StoreError};
+use sessions::steps::{Claim, StepEnd};
+use sessions::store::{SessionEventLog, StoreError};
 use sessions::types::SessionId;
-use shared::{Order, Pagination, WorkspaceId};
+use shared::{BackendError, WorkspaceId};
 use tokio::sync::broadcast::{self, error::RecvError};
 
 use super::Loop;
 use super::take::is_interrupt;
+use super::turn::batch;
 
 /// A session's interrupts since a step read its log.
 pub(super) struct Watch {
@@ -37,38 +38,31 @@ impl Loop {
             known: log.iter().filter(|e| is_interrupt(e)).map(|e| e.id.clone()).collect(),
         }
     }
+
+    /// End the step of a thread the client stopped: the session's own step
+    /// answers its open calls, and this thread's next one runs none.
+    pub(super) async fn stand_down(&self, claim: &Claim) -> Result<(), BackendError> {
+        self.commit(claim, StepEnd::Again, &batch(Vec::new(), Vec::new(), Vec::new()), None).await?;
+        Ok(())
+    }
 }
 
 impl Watch {
-    /// Whether an interrupt is queued, or the session's own step took one
-    /// since. The queue is read first, so one taken between the reads shows in
-    /// the second.
+    /// Whether the client interrupted since the step read the log.
     pub(super) async fn stopped(&self) -> Result<bool, StoreError> {
-        if self.log.unprocessed_events(&self.ws, &self.id).await?.iter().any(is_interrupt) {
-            return Ok(true);
-        }
-        let filter = EventFilter {
-            order: Order::Desc,
-            types: vec!["user.interrupt".into()],
-            ..EventFilter::default()
-        };
-        let page = Pagination { limit: 1, offset: 0 };
-        let last = self.log.events_page(&self.ws, &self.id, &filter, &page).await?;
-        Ok(last.first().is_some_and(|e| !self.known.contains(&e.id)))
+        let last = self.log.last_interrupt(&self.ws, &self.id).await?;
+        Ok(last.is_some_and(|id| !self.known.contains(&id)))
     }
 
     /// Resolve once the client interrupts; until then, pend. The log is read
-    /// first, for an interrupt sent before the watch subscribed, and again on
-    /// each signal or missed signal.
+    /// on each signal or missed signal since the watch began, so
+    /// [`Self::stopped`] is asked first.
     pub(super) async fn interrupted(&mut self) {
-        let mut heard = false;
         loop {
-            if std::mem::replace(&mut heard, true) {
-                match self.rx.recv().await {
-                    Ok(s) if s.session != self.id => continue,
-                    Ok(_) | Err(RecvError::Lagged(_)) => {}
-                    Err(RecvError::Closed) => return std::future::pending().await,
-                }
+            match self.rx.recv().await {
+                Ok(s) if s.session != self.id => continue,
+                Ok(_) | Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => return std::future::pending().await,
             }
             match self.stopped().await {
                 Ok(true) => return,

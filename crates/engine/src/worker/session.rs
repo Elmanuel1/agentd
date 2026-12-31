@@ -12,9 +12,9 @@ use shared::BackendError;
 use super::Loop;
 use super::settle::{quiet, round};
 use super::status::{busy, held, run_open, unfinished};
-use super::take::{Interrupt, Taken, cut_off};
+use super::take::{Interrupt, Taken, cut_off, lapsed, stop};
 use super::team::Thread;
-use super::turn::{batch, opening, thread_idle};
+use super::turn::{batch, opening};
 use super::usage::tally;
 
 impl Loop {
@@ -41,12 +41,9 @@ impl Loop {
             session.status = SessionStatus::Idle;
             tally(&mut session, &calls);
             let mut events = answers;
-            events.extend(all.iter().flat_map(|(t, h)| cut_off(&t.turn(), h, log)));
-            let working = all.iter().filter(|(t, _)| !t.primary && unfinished(&read, &t.id));
-            events.extend(working.map(|(t, _)| {
-                let turn = t.turn();
-                turn.lifecycle(thread_idle(&turn, StopReason::EndTurn {}))
-            }));
+            events.extend(
+                all.iter().flat_map(|(t, h)| stop(t, cut_off(&t.turn(), h, log), unfinished(&read, &t.id))),
+            );
             events.extend(primary.idle(&session, StopReason::EndTurn {}));
             let end = match more {
                 true => StepEnd::Again,
@@ -55,6 +52,8 @@ impl Loop {
             self.settled(claim, end, &batch(taken, Vec::new(), events), &session, &[]).await?;
             return Ok(());
         }
+        let mut answers = answers;
+        answers.extend(all.iter().flat_map(|(t, h)| stop(t, lapsed(&t.turn(), h, log), false)));
         let seen: Vec<Event> = read.iter().chain(&answers).cloned().collect();
         // A thread's step checks the budget itself and stops on it.
         let due: Vec<_> = due

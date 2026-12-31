@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use sessions::events::{AgentEvent, Event, EventId, EventPayload, SessionEvent, StopReason, UserEvent};
 use sessions::types::ThreadId;
 
+use super::late::late;
 use super::take::is_interrupt;
 use super::team::Thread;
 use crate::turn::history::thread_events;
@@ -41,7 +42,7 @@ pub(super) fn stopped<'a>(log: &'a [Event], thread: &ThreadId) -> Option<&'a Sto
 }
 
 /// Where the last interrupt the agent took is in `log`.
-fn last_interrupt(log: &[Event]) -> Option<usize> {
+pub(super) fn last_interrupt(log: &[Event]) -> Option<usize> {
     log.iter().rposition(|e| e.processed_at.is_some() && is_interrupt(e))
 }
 
@@ -86,7 +87,7 @@ pub(super) fn held(log: &[Event], thread: &Thread) -> bool {
     };
     let from = last_interrupt(log).filter(|_| cut).unwrap_or(at);
     let meanwhile = log.get(from..at).unwrap_or_default().iter().filter(asks);
-    let later = log.get(at + 1..).unwrap_or_default().iter().filter(|e| !answered_before(log, e));
+    let later = log.get(at + 1..).unwrap_or_default().iter().filter(|e| !late(log, e));
     let after: HashSet<&EventId> = meanwhile.chain(later).map(|e| &e.id).collect();
     let input = |e: &&Event| {
         after.contains(&e.id)
@@ -97,13 +98,6 @@ pub(super) fn held(log: &[Event], thread: &Thread) -> bool {
             )
     };
     !thread_events(log, scope.as_ref()).iter().any(input)
-}
-
-/// Whether `e` answers a call that a result before it in `log` closed.
-fn answered_before(log: &[Event], e: &Event) -> bool {
-    let Some((call, _)) = e.payload.answered_call() else { return false };
-    let mut before = log.iter().take_while(|r| r.id != e.id);
-    before.any(|r| r.payload.answered_call().is_some_and(|(answered, _)| answered == call))
 }
 
 /// A thread is at work: its last status in `log` is running.
@@ -153,14 +147,14 @@ pub(super) fn is_send(e: &Event) -> bool {
 }
 
 /// Of `later`, the events not in `read`, one is `thread`'s: its client's
-/// message, or a result for one of its calls. Events for other threads do
-/// not keep its turn from ending.
+/// message, or a result for one of its open calls. Events for other threads
+/// do not keep its turn from ending.
 pub(super) fn arrived_for(thread: &Thread, read: &[Event], later: &[Event]) -> bool {
     let known: HashSet<&EventId> = read.iter().map(|e| &e.id).collect();
     let fresh: Vec<Event> = later.iter().filter(|e| !known.contains(&e.id)).cloned().collect();
     let all: Vec<Event> = read.iter().cloned().chain(fresh.iter().cloned()).collect();
     let scope = (!thread.primary).then(|| thread.id.clone());
-    thread_events(&all, scope.as_ref()).iter().any(|e| fresh.iter().any(|f| f.id == e.id))
+    thread_events(&all, scope.as_ref()).iter().any(|e| fresh.iter().any(|f| f.id == e.id) && !late(&all, e))
 }
 
 #[cfg(test)]

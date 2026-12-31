@@ -3,11 +3,34 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{History, Unanswered};
+use super::Unanswered;
 use crate::model::{Block, Message, Role};
 
 /// What the model reads for an input with no text.
 const NO_TEXT: &str = "(no text)";
+
+/// What a thread's log says.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct History {
+    /// The conversation.
+    pub messages: Vec<Message>,
+    /// Tool calls awaiting the client, oldest first.
+    pub unanswered: Vec<Unanswered>,
+    /// Tool calls an interrupt left with no result before the client sent
+    /// more: the conversation reads them as interrupted.
+    pub lapsed: Vec<Unanswered>,
+    /// The client interrupted the turn and has sent nothing since.
+    pub halted: bool,
+}
+
+impl History {
+    /// Whether the conversation ends on input the model has not answered.
+    pub fn awaits_model(&self) -> bool {
+        !self.halted
+            && self.unanswered.is_empty()
+            && self.messages.last().is_some_and(|m| m.role == Role::User)
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Builder {
@@ -88,10 +111,7 @@ impl Builder {
     /// session's worker (a built-in tool), so the model is not called. Nothing
     /// waits once the client sent more after an interrupt.
     pub(super) fn finish(mut self) -> History {
-        if self.resumed {
-            self.close();
-        }
-        let unanswered = self
+        let open: Vec<Unanswered> = self
             .calls
             .iter()
             .filter(|(id, ..)| !self.answered.contains(id))
@@ -104,7 +124,14 @@ impl Builder {
                 mcp: self.mcp.get(id).cloned(),
             })
             .collect();
+        let (unanswered, lapsed) = match self.resumed {
+            true => (Vec::new(), open),
+            false => (open, Vec::new()),
+        };
+        if self.resumed {
+            self.close();
+        }
         self.flush();
-        History { messages: self.messages, unanswered, halted: self.halted }
+        History { messages: self.messages, unanswered, lapsed, halted: self.halted }
     }
 }

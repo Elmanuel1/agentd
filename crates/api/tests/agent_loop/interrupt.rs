@@ -1,17 +1,20 @@
 //! A client that stops the agent and then writes again gets an answer.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
 use axum::http::StatusCode;
 use engine::model::Block;
+use engine::model::budget::{Admit, NativeModelBudget};
+use parking_lot::Mutex;
 use serde_json::{Value, json};
 use sessions::events::{
     AgentEvent, Event, EventPayload, SessionEvent, SpanEvent, SpanModelUsage, StopReason, UserEvent,
 };
-use sessions::store::Wake;
+use sessions::store::{SessionEventLog, Wake};
 use sessions::types::{SessionId, ThreadId, primary_thread_id};
-use shared::{ContentBlock, Timestamp};
+use shared::{BackendError, ContentBlock, Timestamp, WorkspaceId};
 
 use super::common::Rig;
 use super::mcp::{calls_reach, mcp_session, serve};
@@ -89,6 +92,49 @@ async fn a_message_after_a_stop_while_the_model_works_is_answered() {
     answered(&app, &s, "a short one", 2, "sure").await;
 }
 
+/// Admits every request, and has the client stop session `stop` just before the first.
+struct StopsFirst {
+    log: Arc<dyn SessionEventLog>,
+    ws: WorkspaceId,
+    stop: Mutex<Option<SessionId>>,
+}
+
+impl NativeModelBudget for StopsFirst {
+    async fn admit(&self, _: &str) -> Result<Admit, BackendError> {
+        let stop = self.stop.lock().take();
+        if let Some(id) = stop {
+            let interrupt = [Event::new(UserEvent::Interrupt {}.into())];
+            self.log.append_events(&self.ws, &id, &interrupt, Wake::Step).await.unwrap();
+        }
+        Ok(Admit::Yes)
+    }
+
+    async fn spend(&self, _: &str, _: u64) -> Result<(), BackendError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_stop_before_the_model_call_starts_none() {
+    let Some(rig) = Rig::new().await else { return };
+    let budget = Arc::new(StopsFirst {
+        log: rig.stores.session_events.clone(),
+        ws: rig.ctx().workspace.clone(),
+        stop: Mutex::new(None),
+    });
+    let model = Scripted::new(vec![Say::Text("sure")]);
+    let tune = Tune { budget: budget.clone(), ..Tune::default() };
+    let (app, _worker) = worker(&rig, model.clone(), tune).await;
+    let env = rig.environment("cloud").await;
+    let s = session(&app, &env, json!([])).await;
+    *budget.stop.lock() = Some(SessionId::parse(&s).unwrap());
+    send(&app, &s, message("write a long story")).await;
+    let events = events_until(&app, &s, "session.status_idle", 1).await;
+    assert!(!types(&events).contains(&"span.model_request_start"), "{:?}", types(&events));
+    assert!(model.asked.lock().is_empty());
+    answered(&app, &s, "a short one", 2, "sure").await;
+}
+
 #[tokio::test]
 async fn a_message_sent_with_the_interrupt_starts_the_next_turn() {
     // Live's documented redirect.
@@ -124,7 +170,9 @@ async fn a_stop_between_mcp_calls_sends_no_more_of_them_and_the_next_message_is_
     send(&app, &s, interrupt()).await;
     events_until(&app, &s, "session.status_idle", 1).await;
     // Sent while the first call still runs.
-    answered(&app, &s, "never mind", 2, "sure").await;
+    let events = answered(&app, &s, "never mind", 2, "sure").await;
+    let results = types(&events).iter().filter(|t| **t == "agent.mcp_tool_result").count();
+    assert_eq!(results, 2, "one result for each call, the one that ran included");
     assert_eq!(server.count("tools/call"), 1, "the second call never goes out");
     assert_eq!(model.asked.lock().len(), 2);
 }
@@ -164,7 +212,12 @@ async fn a_session_stopped_with_its_call_left_open_answers_its_next_message() {
     let lost = done(UserEvent::Message { content: vec![ContentBlock::text("hello?")] });
     let log = [&[done(UserEvent::Interrupt {})][..], &idle(&thread), &[lost]].concat();
     write(&rig, &s, &log).await;
-    answered(&app, &s, "anyone?", 3, "sure").await;
+    let events = answered(&app, &s, "anyone?", 3, "sure").await;
+    let t = types(&events);
+    let results: Vec<usize> =
+        t.iter().enumerate().filter(|(_, k)| **k == "agent.tool_result").map(|(i, _)| i).collect();
+    assert_eq!(results.len(), 1, "the call has its result in the log: {t:?}");
+    assert!(results[0] < t.iter().rposition(|k| *k == "span.model_request_start").unwrap(), "{t:?}");
 }
 
 #[tokio::test]

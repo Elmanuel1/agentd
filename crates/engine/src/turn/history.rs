@@ -12,8 +12,9 @@ use sessions::types::ThreadId;
 use shared::ContentBlock;
 
 pub use super::prompt::{feedback_prompt, outcome_prompt};
-use crate::model::{Block, Message, Role};
+use crate::model::Block;
 use builder::Builder;
+pub use builder::History;
 pub use cutoff::{continuations, continued_text, continues_across_compaction, cut_marker, filled_context};
 pub use unanswered::Unanswered;
 
@@ -34,26 +35,6 @@ Continue from where you left off. A tool call that was cut off did not run: make
 /// Whether the loop marked `id`, a `span.model_request_end`, as continued.
 pub fn continued(kept: &Kept, id: &EventId) -> bool {
     kept.get(id).is_some_and(|k| k[CONTINUED].as_bool() == Some(true))
-}
-
-/// What a thread's log says.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct History {
-    /// The conversation.
-    pub messages: Vec<Message>,
-    /// Tool calls awaiting the client, oldest first.
-    pub unanswered: Vec<Unanswered>,
-    /// The client interrupted the turn and has sent nothing since.
-    pub halted: bool,
-}
-
-impl History {
-    /// Whether the conversation ends on input the model has not answered.
-    pub fn awaits_model(&self) -> bool {
-        !self.halted
-            && self.unanswered.is_empty()
-            && self.messages.last().is_some_and(|m| m.role == Role::User)
-    }
 }
 
 /// The events of one thread: `None` is the primary thread, which owns the

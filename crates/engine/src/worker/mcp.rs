@@ -54,11 +54,8 @@ impl Loop {
             if !done.is_empty() && !self.write(claim, &batch(Vec::new(), Vec::new(), done), None).await? {
                 return Ok(());
             }
-            // The session's own step answers the calls left; this thread's next one runs none.
             if watch.stopped().await.map_err(BackendError::new)? {
-                let nothing = batch(Vec::new(), Vec::new(), Vec::new());
-                self.commit(claim, StepEnd::Again, &nothing, None).await?;
-                return Ok(());
+                return self.stand_down(claim).await;
             }
             let server = call.mcp.as_deref().unwrap_or_default();
             let prefix = model_name(server, "");
@@ -79,6 +76,10 @@ impl Loop {
                     (content, true, error)
                 }
             };
+            // The interrupt gives the call its one result.
+            if watch.stopped().await.map_err(BackendError::new)? {
+                return self.stand_down(claim).await;
+            }
             let error = error.map(|error| turn.event(SessionEvent::Error { error }));
             let result = turn.event(AgentEvent::McpToolResult { mcp_tool_use_id: id, content, is_error });
             finished = error.into_iter().chain([result]).collect();

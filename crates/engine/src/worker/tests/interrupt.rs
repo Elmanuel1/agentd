@@ -5,8 +5,8 @@ use agents::types::{Multiagent, RosterMember};
 use sessions::events::{AgentEvent, ConfirmationResult, SessionEvent, StopReason};
 use shared::ContentBlock;
 
-use super::super::status::held;
-use super::super::take::{Taken, cut_off, take};
+use super::super::status::{arrived_for, held};
+use super::super::take::{Taken, cut_off, lapsed, stop, take};
 use super::super::team::Thread;
 use super::*;
 
@@ -98,12 +98,7 @@ fn an_interrupt_answers_every_open_call_as_its_kind_records_one() {
 
 #[test]
 fn a_delegate_s_open_call_is_answered_on_its_own_thread() {
-    let mut session = session();
-    let mut helper = session.agent.clone();
-    helper.config.name = "helper".into();
-    session.agent.config.multiagent =
-        Some(Multiagent::Coordinator { agents: vec![RosterMember::Snapshot(Box::new(helper))] });
-    let thread = ThreadId::generate();
+    let (session, Thread { id: thread, .. }) = team();
     let log = vec![
         on(&thread, done(SessionEvent::ThreadCreated { agent_name: "helper".into() })),
         on(&thread, start()),
@@ -154,6 +149,27 @@ fn an_answer_to_a_call_that_has_its_result_leads_to_nothing() {
 }
 
 #[test]
+fn of_two_answers_to_a_call_only_the_first_leads_to_a_result() {
+    let session = session();
+    let call = builtin("ask");
+    let open = [done(message("go")), start(), call.clone()];
+    let deny = || confirm(&call, ConfirmationResult::Deny);
+    let sent = || {
+        let content = Vec::new();
+        queued(UserEvent::ToolResult { tool_use_id: call.id.clone(), content, is_error: false })
+    };
+    for both in [[deny(), deny()], [sent(), deny()], [deny(), sent()], [sent(), sent()]] {
+        let step = taken(&session, &[&open[..], &both].concat());
+        assert_eq!(step.answers.len(), 1, "{both:?}");
+    }
+    // On `self_hosted` the worker's result is the call's only one.
+    let result = Event { processed_at: Some(Timestamp::now()), ..sent() };
+    let log = [&open[..], &[result, deny()]].concat();
+    let step = take(&log, &session, false, &Default::default(), &Default::default(), None);
+    assert!(step.answers.is_empty());
+}
+
+#[test]
 fn a_message_that_arrives_while_the_interrupt_is_taken_is_not_held() {
     // The interrupt's step writes its idle after the message is in the log.
     let session = session();
@@ -188,4 +204,75 @@ fn an_answer_to_a_delegate_s_closed_call_does_not_resume_it() {
         on(&helper.id, answer(false)),
     ];
     assert!(held(&log, &helper), "the interrupt closed the call");
+}
+
+/// A session with a `helper` agent, and the thread it opened for it.
+fn team() -> (Session, Thread) {
+    let mut session = session();
+    let mut agent = session.agent.clone();
+    agent.config.name = "helper".into();
+    session.agent.config.multiagent =
+        Some(Multiagent::Coordinator { agents: vec![RosterMember::Snapshot(Box::new(agent))] });
+    let mut helper = Thread::primary(&session);
+    (helper.id, helper.primary) = (ThreadId::generate(), false);
+    (session, helper)
+}
+
+#[test]
+fn a_delegate_whose_call_is_closed_after_its_idle_stays_held() {
+    // Its reply landed after the interrupt had idled it.
+    let (_, helper) = team();
+    let call = on(&helper.id, custom());
+    let mut log = vec![
+        on(&helper.id, running()),
+        done(UserEvent::Interrupt {}),
+        on(&helper.id, idle(StopReason::EndTurn {})),
+        call.clone(),
+    ];
+    let result =
+        UserEvent::CustomToolResult { custom_tool_use_id: call.id, content: Vec::new(), is_error: true };
+    let closed = stop(&helper, vec![on(&helper.id, done(result))], false);
+    assert_eq!(closed.len(), 2, "the result, then the idle");
+    log.extend(closed.into_iter().map(|e| Event { processed_at: Some(Timestamp::now()), ..e }));
+    assert!(held(&log, &helper), "the loop's own result is no input");
+    assert!(stop(&helper, Vec::new(), false).is_empty(), "with nothing closed it stays as it was");
+}
+
+#[test]
+fn a_late_answer_does_not_keep_a_delegate_s_turn_open() {
+    let (_, helper) = team();
+    let call = on(&helper.id, custom());
+    let answer = || UserEvent::CustomToolResult {
+        custom_tool_use_id: call.id.clone(),
+        content: Vec::new(),
+        is_error: false,
+    };
+    let open = [call.clone()];
+    assert!(arrived_for(&helper, &open, &[queued(answer())]), "the answer to an open call");
+    let closed = [call.clone(), on(&helper.id, done(answer()))];
+    assert!(!arrived_for(&helper, &closed, &[queued(answer())]), "the call has its result");
+}
+
+#[test]
+fn a_call_an_earlier_interrupt_left_open_gets_its_result_on_every_thread() {
+    let (session, helper) = team();
+    let stopped = [
+        done(message("go")),
+        start(),
+        mcp("ask"),
+        on(&helper.id, done(SessionEvent::ThreadCreated { agent_name: "helper".into() })),
+        on(&helper.id, start()),
+        on(&helper.id, custom()),
+        done(UserEvent::Interrupt {}),
+    ];
+    let left = |log: &[Event]| -> Vec<Event> {
+        taken(&session, log).all.iter().flat_map(|(t, h)| lapsed(&t.turn(), h, log)).collect()
+    };
+    let log = [&stopped[..], &[queued(message("hello?"))]].concat();
+    let results = left(&log);
+    let kinds: Vec<Value> = wire(&results).iter().map(|e| e["type"].clone()).collect();
+    assert_eq!(kinds, [json!("agent.mcp_tool_result"), json!("user.custom_tool_result")]);
+    assert_eq!(results[1].session_thread_id, Some(helper.id.clone()));
+    assert!(left(&[&stopped[..], &results[..]].concat()).is_empty(), "each call gets one result");
+    assert!(left(&stopped[..6]).is_empty(), "with no interrupt the calls wait");
 }

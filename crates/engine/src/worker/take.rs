@@ -10,13 +10,14 @@ use sessions::types::{Session, ThreadId};
 use shared::Timestamp;
 
 use super::grade::{active, conversation};
+use super::late::late;
 use super::team::{Thread, threads};
 use crate::turn::compact::checkpoint;
 use crate::turn::history::{History, Kept, Unanswered, rebuild, thread_events};
 use crate::turn::sent;
-pub(super) use cut::cut_off;
 use cut::thread_of;
-use mcp::{is_mcp, refusal, too_late};
+pub(super) use cut::{cut_off, lapsed, stop};
+use mcp::{is_mcp, refusal};
 
 mod cut;
 mod mcp;
@@ -104,7 +105,7 @@ pub(super) fn take(
     let mut allowed = false;
     let answers: Vec<Event> = queued
         .iter()
-        .filter(|e| !too_late(log, e))
+        .filter(|e| !late(log, e))
         .filter_map(|e| match &e.payload {
             EventPayload::User(UserEvent::ToolResult { tool_use_id, content, is_error }) if cloud => {
                 Some(turn.event(AgentEvent::ToolResult {

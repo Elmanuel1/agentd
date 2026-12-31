@@ -78,9 +78,16 @@ impl Loop {
         // Nothing for this thread now (its work is done, its turn stopped, or it is gone, as a
         // grader after its round): the session's step decides what follows.
         if !runs || !history.awaits_model() || session.status != SessionStatus::Running {
+            // A reply that landed after the interrupt: its calls do not run.
+            let closed = match mine && stopped && !stopping {
+                true => cut_off(&turn, &history, &read),
+                false => Vec::new(),
+            };
             // A session step that read the log before this thread's last
-            // commit may have started it again: it idles once more.
-            let again = (mine && !stopping && busy(&read, &thread.id)).then(|| {
+            // commit may have started it again: it idles once more, as after
+            // the results that close its calls.
+            let idles = mine && !stopping && (busy(&read, &thread.id) || !closed.is_empty());
+            let again = idles.then(|| {
                 let event_ids: Vec<EventId> =
                     history.unanswered.iter().filter_map(|u| EventId::parse(&u.id).ok()).collect();
                 let stop = match stopped || event_ids.is_empty() {
@@ -90,10 +97,7 @@ impl Loop {
                 turn.lifecycle(thread_idle(&turn, stop))
             });
             let mut events = answers;
-            // A reply that landed after the interrupt: its calls do not run.
-            if mine && stopped && !stopping {
-                events.extend(cut_off(&turn, &history, &read));
-            }
+            events.extend(closed);
             events.extend(again);
             self.commit(claim, StepEnd::Done, &batch(taken, Vec::new(), events), None).await?;
             return Ok(());
@@ -134,10 +138,13 @@ impl Loop {
             _ => sent::beside(&took, model),
         };
         opening.engine.push((start_id.clone(), beside));
+        let mut watch = self.watch(claim, &log);
+        if watch.stopped().await.map_err(BackendError::new)? {
+            return self.stand_down(claim).await;
+        }
         if !self.write(claim, &opening, None).await? {
             return Ok(());
         }
-        let mut watch = self.watch(claim, &log);
         let opened = Opened { turn: &turn, thread: &thread, start: &start_id };
         match fit {
             Err(e) => return self.unfit(claim, opened, &session, &e).await,
