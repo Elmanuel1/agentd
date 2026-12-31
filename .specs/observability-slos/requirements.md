@@ -37,7 +37,7 @@ EARS requirements for operation spans, their metric, and the SLO dashboard and a
 | OB-20 | If a call to an outside service ends in a 4xx or 5xx, then agentd shall record that operation's outcome as `error`. |
 | OB-21 | When a task outlives its caller, agentd shall start it under no span. |
 | OB-22 | agentd shall record no operation span for a function that only waits, sleeps or loops. |
-| OB-23 | When agentd starts, it shall record 0 for each turn, fire and webhook outcome a success target reads, so that the first failure shows. |
+| OB-23 | When agentd starts, it shall record 0 for each turn, fire and webhook outcome a success target reads, so that a failure after its first metric export shows. |
 | OB-24 | If a SQL statement fails for any reason but a unique violation, which refuses the caller, then agentd shall mark its span as failed. |
 | OB-25 | If an operation's deadline passes before it ends, then agentd shall record its outcome as `error`. |
 | OB-26 | If an operation stops because its caller left or interrupted it, then agentd shall record its outcome as `ok`. |
