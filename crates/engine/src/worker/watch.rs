@@ -64,13 +64,21 @@ impl Watch {
                 Ok(_) | Err(RecvError::Lagged(_)) => {}
                 Err(RecvError::Closed) => return std::future::pending().await,
             }
-            match self.stopped().await {
-                Ok(true) => return,
-                Ok(false) => {}
-                Err(e) => {
-                    tracing::warn!(session = %self.id, error = %e, "loop: could not read the log for interrupts");
-                }
+            if self.stopped_since().await {
+                return;
             }
         }
     }
+
+    /// [`Self::stopped`] for a call already sent: a read that fails says no,
+    /// since the call would run twice if its step failed.
+    pub(super) async fn stopped_since(&self) -> bool {
+        self.stopped().await.unwrap_or_else(|e| {
+            tracing::warn!(session = %self.id, error = %e, "loop: could not read the log for interrupts");
+            false
+        })
+    }
 }
+
+#[cfg(test)]
+mod tests;

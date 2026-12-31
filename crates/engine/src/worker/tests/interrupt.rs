@@ -151,8 +151,10 @@ fn an_answer_to_a_call_that_has_its_result_leads_to_nothing() {
         assert!(step.answers.is_empty() && !step.allowed && step.due.is_empty());
     }
     let deny = confirm(&call, ConfirmationResult::Deny);
-    let step = taken(&session, &[&open[..], &[deny]].concat());
+    let step = taken(&session, &[&open[..], &[deny.clone()]].concat());
     assert_eq!(step.answers.len(), 1, "a deny in time answers the call");
+    let step = taken(&session, &[done(message("go")), deny]);
+    assert!(step.answers.is_empty(), "a compaction covered the call and its result");
 }
 
 #[test]

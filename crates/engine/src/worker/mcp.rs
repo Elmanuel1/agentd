@@ -77,7 +77,7 @@ impl Loop {
                 }
             };
             // The interrupt gives the call its one result.
-            if watch.stopped().await.map_err(BackendError::new)? {
+            if watch.stopped_since().await {
                 return self.stand_down(claim).await;
             }
             let error = error.map(|error| turn.event(SessionEvent::Error { error }));

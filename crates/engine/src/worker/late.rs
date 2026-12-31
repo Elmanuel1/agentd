@@ -1,4 +1,5 @@
-//! Answers that come too late: their call already has its result.
+//! Answers that come too late: their call already has its result, or a
+//! compaction covered it.
 
 use sessions::events::{ConfirmationResult, Event, EventId, EventPayload, UserEvent};
 
@@ -11,9 +12,13 @@ fn call_of(e: &Event) -> Option<&EventId> {
 }
 
 /// Whether `e` answers a call that a result or a denial in `log` closed
-/// before the agent read `e`: it has no effect, as on live.
+/// before the agent read `e`: it has no effect, as on live. A call that is
+/// not in `log` is behind a compaction, which waits for every result.
 pub(super) fn late(log: &[Event], e: &Event) -> bool {
     let Some(call) = call_of(e) else { return false };
+    if !log.iter().any(|r| r.id == *call) {
+        return true;
+    }
     let at = log.iter().position(|r| r.id == e.id).unwrap_or(log.len());
     let first = |i: usize, r: &Event| i < at || (e.processed_at.is_none() && r.processed_at.is_some());
     let closes = |r: &Event| match &r.payload {
