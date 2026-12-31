@@ -71,6 +71,7 @@ docker compose -f docker/docker-compose.yml exec agentd \
 | Resource | Served |
 |---|---|
 | Agents, environments, vaults and credentials, files, skills | Yes |
+| User profiles (`/v1/user_profiles`), one per end user, named to the model provider on their sessions | Yes |
 | Sessions, their events and event streams (server-sent events) | Yes |
 | Environment work: the routes a worker polls, acknowledges and heartbeats | Yes |
 | Memory stores (`/v1/memory_stores`), with immutable versions | Yes |

@@ -1,10 +1,12 @@
 use super::*;
+use crate::model::{Compact, CompactionMode};
 
 #[test]
 fn tool_results_become_tool_messages_and_text_follows_them() {
     let req = ModelRequest {
         model: "openai/gpt-6-luna".into(),
         agent: "a".into(),
+        end_user: "u".into(),
         system: "sys".into(),
         messages: vec![
             Message {
@@ -36,6 +38,7 @@ fn tool_results_become_tool_messages_and_text_follows_them() {
     assert_eq!(m[2]["content"], "Error: boom");
     assert_eq!(m[3]["role"], "user");
     assert_eq!(b["reasoning"]["effort"], "high");
+    assert_eq!(b["user"], "u");
 }
 
 #[test]
@@ -94,4 +97,20 @@ fn e130_a_checkpoint_from_another_provider_goes_as_the_user_s_text() {
         ..ModelRequest::default()
     };
     assert_eq!(body(&req)["messages"][1], json!({"role": "user", "content": "so far"}));
+}
+
+#[test]
+fn naming_scenarios() {
+    // The whole loop's own test gives each kind of call its name.
+    let rows: Vec<_> = test_support::user_profile_scenarios("naming")
+        .into_iter()
+        .filter(|r| r["provider"] == "openai-compatible")
+        .collect();
+    assert_eq!(rows.len(), 24);
+    for row in rows {
+        let compact = (row["call"] == "compaction")
+            .then(|| Compact { mode: CompactionMode::Handoff, instructions: "sum up".into() });
+        let request = ModelRequest { end_user: "uprof_1".into(), compact, ..ModelRequest::default() };
+        assert_eq!(body(&request)["user"], "uprof_1", "{}", row["ID"]);
+    }
 }

@@ -4,6 +4,7 @@ members = [
     "crates/shared",
     "crates/resources/agents",
     "crates/resources/environments",
+    "crates/resources/user-profiles",
     "crates/resources/api-keys",
     "crates/resources/organizations",
     "crates/resources/vaults",
@@ -40,6 +41,7 @@ license = "UNLICENSED"
 shared = { path = "crates/shared" }
 agents = { path = "crates/resources/agents" }
 environments = { path = "crates/resources/environments" }
+user-profiles = { path = "crates/resources/user-profiles" }
 api-keys = { path = "crates/resources/api-keys" }
 organizations = { path = "crates/resources/organizations" }
 vaults = { path = "crates/resources/vaults" }

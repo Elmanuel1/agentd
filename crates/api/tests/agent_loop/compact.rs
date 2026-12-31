@@ -48,6 +48,7 @@ async fn a_crowded_thread_compacts_and_its_next_call_starts_with_the_block() {
     );
     assert_eq!(summary.tools, next.tools, "the same tools, so the cache holds");
     assert_eq!(summary.system, next.system);
+    assert_eq!((&summary.end_user, &next.end_user), (&s, &s), "the summary call names the session too");
     assert_eq!(
         next.messages[0].content,
         [Block::Compaction { content: "the summary".into(), signature: "sig".into() }]

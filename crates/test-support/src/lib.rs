@@ -4,7 +4,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+mod scenarios;
 mod tls;
+pub use scenarios::{Scenario, user_profile_scenarios};
 pub use tls::TlsFront;
 
 use async_trait::async_trait;

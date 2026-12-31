@@ -53,3 +53,12 @@ fn debezium_keys_session_events_by_session_with_records_up_to_72_mib() {
     assert_eq!(value("debezium.sink.kafka.producer.max.request.size"), Some("75497472"));
     assert_eq!(value("debezium.sink.kafka.producer.buffer.memory"), Some("75497472"));
 }
+
+#[test]
+fn the_change_feed_and_the_history_leave_user_profiles_out() {
+    // UP-22.
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docker/debezium/application.properties");
+    let properties = std::fs::read_to_string(path).unwrap();
+    assert!(!properties.contains("user_profiles"));
+    assert!(!tracked_tables().contains(&"user_profiles".to_owned()));
+}

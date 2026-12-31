@@ -17,7 +17,7 @@ use super::stall::abandoned;
 use super::team::Thread;
 use super::turn::{Turn, batch};
 use super::usage::{kept, provider, spent};
-use super::watch::interrupts;
+use super::watch::Watch;
 use crate::mcp::McpTool;
 use crate::model::{CompactionMode, ModelError, ModelRequest};
 use crate::turn::compact::summary;
@@ -34,7 +34,7 @@ impl Loop {
     /// holds, and commit its call's end and the thread's checkpoint. A call
     /// that fails or leaves no summary is ended as it came; the next step
     /// takes the turn with the whole prompt. A refused one runs again as a
-    /// handoff, unless the client interrupted the session meanwhile.
+    /// handoff, unless the client stopped or deleted the session meanwhile.
     pub(super) async fn compact(
         &self,
         claim: &Claim,
@@ -42,6 +42,7 @@ impl Loop {
         opened: Opened<'_>,
         c: Compacting,
         mcp: &[McpTool],
+        watch: &Watch,
     ) -> Result<(), BackendError> {
         let Opened { turn, thread, start } = opened;
         let (_, mut request) = self.request(&claim.workspace, &session, thread, c.messages, mcp).await;
@@ -54,7 +55,7 @@ impl Loop {
         let mut answer = retry.call(client, request.clone()).await;
         let refused =
             mode == CompactionMode::Provider && answer.as_ref().is_err_and(ModelError::refuses_request);
-        if refused && !self.interrupted(claim).await? {
+        if refused && self.hands_off(claim, watch).await? {
             mode = CompactionMode::Handoff;
             let handoff = ModelRequest { compact: Some(c.handoff), compaction_blocks: false, ..request };
             answer = retry.call(client, handoff).await;
@@ -106,14 +107,12 @@ impl Loop {
         Ok(())
     }
 
-    /// Whether the client interrupted `claim`'s session. The session's own
-    /// step takes an interrupt and idles the session in one write, so the log
-    /// is read first: an interrupt it no longer queues shows in the status.
-    async fn interrupted(&self, claim: &Claim) -> Result<bool, BackendError> {
-        let (ws, id) = (&claim.workspace, &claim.session);
-        let queued = interrupts(self.stores.log.as_ref(), ws, id).await.map_err(BackendError::new)?;
-        let session = self.stores.sessions.get(ws, id).await.map_err(BackendError::new)?;
-        Ok(!queued.is_empty() || session.status != SessionStatus::Running)
+    /// Whether a refused compaction runs again: the client neither stopped
+    /// `claim`'s session nor deleted it, which leaves no interrupt to read.
+    async fn hands_off(&self, claim: &Claim, watch: &Watch) -> Result<bool, BackendError> {
+        let stopped = watch.stopped().await.map_err(BackendError::new)?;
+        let session = self.stores.sessions.get(&claim.workspace, &claim.session).await;
+        Ok(!stopped && session.map_err(BackendError::new)?.status == SessionStatus::Running)
     }
 
     /// A call that cannot start, because its model has no window or the

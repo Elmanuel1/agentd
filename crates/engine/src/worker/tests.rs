@@ -12,6 +12,8 @@ use crate::turn::history::Kept;
 use crate::turn::policy::{Disposition, LIST_AGENTS, Toolbox};
 use sessions::steps::StepEnd;
 
+mod interrupt;
+
 const SESSION: &str = include_str!("../../../../conformance/fixtures/session.create.json");
 
 fn session() -> Session {

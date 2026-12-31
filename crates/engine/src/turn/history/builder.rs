@@ -3,11 +3,34 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{History, Unanswered};
+use super::Unanswered;
 use crate::model::{Block, Message, Role};
 
 /// What the model reads for an input with no text.
 const NO_TEXT: &str = "(no text)";
+
+/// What a thread's log says.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct History {
+    /// The conversation.
+    pub messages: Vec<Message>,
+    /// Tool calls awaiting the client, oldest first.
+    pub unanswered: Vec<Unanswered>,
+    /// Tool calls an interrupt left with no result before the client sent
+    /// more: the conversation reads them as interrupted.
+    pub lapsed: Vec<Unanswered>,
+    /// The client interrupted the turn and has sent nothing since.
+    pub halted: bool,
+}
+
+impl History {
+    /// Whether the conversation ends on input the model has not answered.
+    pub fn awaits_model(&self) -> bool {
+        !self.halted
+            && self.unanswered.is_empty()
+            && self.messages.last().is_some_and(|m| m.role == Role::User)
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Builder {
@@ -21,6 +44,8 @@ pub(super) struct Builder {
     pub(super) custom: HashSet<String>,
     pub(super) mcp: HashMap<String, String>,
     pub(super) halted: bool,
+    /// The client sent more after an interrupt, so the step's open calls are over.
+    resumed: bool,
 }
 
 impl Builder {
@@ -42,9 +67,21 @@ impl Builder {
         self.texts.push(Block::Text { text });
     }
 
+    /// The client sent more: an interrupted turn is over.
+    pub(super) fn resume(&mut self) {
+        self.resumed |= std::mem::take(&mut self.halted);
+    }
+
     /// Close the current step: its assistant message, then the user-side
     /// inputs that followed it.
     pub(super) fn step(&mut self) {
+        self.close();
+        self.flush();
+        self.resumed = false;
+    }
+
+    /// Answer the calls of the current step that have no result.
+    fn close(&mut self) {
         let unanswered: Vec<String> = self
             .calls
             .iter()
@@ -54,7 +91,6 @@ impl Builder {
         for id in unanswered {
             self.result(id, "The tool did not run: the turn was interrupted.".into(), true);
         }
-        self.flush();
     }
 
     fn flush(&mut self) {
@@ -72,9 +108,10 @@ impl Builder {
 
     /// The conversation so far. A call of the last step with no result yet
     /// is waiting: on the client (a confirmation or a custom tool) or on the
-    /// session's worker (a built-in tool), so the model is not called.
+    /// session's worker (a built-in tool), so the model is not called. Nothing
+    /// waits once the client sent more after an interrupt.
     pub(super) fn finish(mut self) -> History {
-        let unanswered = self
+        let open: Vec<Unanswered> = self
             .calls
             .iter()
             .filter(|(id, ..)| !self.answered.contains(id))
@@ -87,7 +124,14 @@ impl Builder {
                 mcp: self.mcp.get(id).cloned(),
             })
             .collect();
+        let (unanswered, lapsed) = match self.resumed {
+            true => (Vec::new(), open),
+            false => (open, Vec::new()),
+        };
+        if self.resumed {
+            self.close();
+        }
         self.flush();
-        History { messages: self.messages, unanswered, halted: self.halted }
+        History { messages: self.messages, unanswered, lapsed, halted: self.halted }
     }
 }

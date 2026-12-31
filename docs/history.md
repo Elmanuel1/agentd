@@ -11,6 +11,8 @@ The tracked tables are `agents`, `deployments`, `deployment_runs`, `files`, `vau
 `workspaces`, `environment_keys`, `admin_keys`, `environments`, `organizations`, `webhook_endpoints` and
 `webhook_endpoint_secrets`.
 
+`user_profiles` is not tracked, on purpose. A profile holds a person's details, and a copy here would outlive its delete.
+
 Each tracked table's `history_stamp()` trigger sets `actor` and `request_id` on every insert and update from the
 writing connection (`agentd.actor`, `agentd.request_id`, which every write sets). `actor` is the key behind the
 request (`apikey_…`, `adminkey_…`, an environment key id), `runtime`, a work token's session (`sesn_…`), `operator`

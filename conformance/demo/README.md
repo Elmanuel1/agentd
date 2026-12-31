@@ -16,8 +16,8 @@ model key; the session's tools run on a worker in a sandbox (`agentd-worker`),
 which mounts the documents and skills and saves the outputs. The script uses
 only the official Python SDK, with its base URL changed.
 
-Scripted (CI): `mock-model.json` scripts every model reply, served by
-`conformance/mock_model.py`; `fixture/` is the slice of the demo data it needs
+Scripted (CI): `mock-model.json` scripts every model reply, each script under
+text from its agent's system prompt, served by `conformance/mock_model.py`; `fixture/` is the slice of the demo data it needs
 (`make_fixture.py` rebuilds it; each document keeps its first three pages).
 
 ```bash

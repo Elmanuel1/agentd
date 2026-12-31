@@ -45,6 +45,8 @@ fn a_work_token_reaches_its_own_item_session_and_the_worker_s_routes() {
         (&get, "/v1/memory_stores/memstore_1"),
         (&post, "/v1/memory_stores"),
         (&get, "/v1/agents"),
+        (&get, "/v1/user_profiles"),
+        (&get, "/v1/user_profiles/uprof_1"),
         (&get, "/v1/sessions"),
     ] {
         assert!(!work_route(method, path, &claims()), "{method} {path}");
