@@ -6,7 +6,7 @@ use sessions::events::{AgentEvent, ConfirmationResult, SessionEvent, StopReason}
 use shared::ContentBlock;
 
 use super::super::status::{arrived_for, held};
-use super::super::take::{Taken, cut_off, lapsed, stop, take};
+use super::super::take::{Taken, lapse, stop, take};
 use super::super::team::Thread;
 use super::*;
 
@@ -70,7 +70,14 @@ fn taken(session: &Session, log: &[Event]) -> Taken {
 
 /// The results the interrupt in `log` posts.
 fn closed(session: &Session, log: &[Event]) -> Vec<Event> {
-    taken(session, log).all.iter().flat_map(|(t, h)| cut_off(&t.turn(), h, log)).collect()
+    let step = taken(session, log);
+    step.all.iter().flat_map(|(t, h)| stop(t, h, &step.read)).collect()
+}
+
+/// The results a later step posts for the calls the interrupt in `log` left open.
+fn left(session: &Session, log: &[Event]) -> Vec<Event> {
+    let step = taken(session, log);
+    step.all.iter().flat_map(|(t, h)| lapse(t, h, &step.read)).collect()
 }
 
 #[test]
@@ -106,8 +113,8 @@ fn a_delegate_s_open_call_is_answered_on_its_own_thread() {
         queued(UserEvent::Interrupt {}),
     ];
     let results = closed(&session, &log);
-    assert_eq!(results.len(), 1);
-    assert_eq!(results[0].session_thread_id, Some(thread));
+    assert_eq!(results.len(), 2, "the result, then the idle");
+    assert!(results.iter().all(|e| e.session_thread_id.as_ref() == Some(&thread)));
 }
 
 #[test]
@@ -221,21 +228,22 @@ fn team() -> (Session, Thread) {
 #[test]
 fn a_delegate_whose_call_is_closed_after_its_idle_stays_held() {
     // Its reply landed after the interrupt had idled it.
-    let (_, helper) = team();
-    let call = on(&helper.id, custom());
+    let (session, helper) = team();
     let mut log = vec![
+        on(&helper.id, done(SessionEvent::ThreadCreated { agent_name: "helper".into() })),
         on(&helper.id, running()),
+        on(&helper.id, start()),
         done(UserEvent::Interrupt {}),
         on(&helper.id, idle(StopReason::EndTurn {})),
-        call.clone(),
+        on(&helper.id, custom()),
     ];
-    let result =
-        UserEvent::CustomToolResult { custom_tool_use_id: call.id, content: Vec::new(), is_error: true };
-    let closed = stop(&helper, vec![on(&helper.id, done(result))], false);
+    let step = taken(&session, &log);
+    let (thread, history) = step.all.iter().find(|(t, _)| t.id == helper.id).unwrap();
+    let closed = lapse(thread, history, &step.read);
     assert_eq!(closed.len(), 2, "the result, then the idle");
     log.extend(closed.into_iter().map(|e| Event { processed_at: Some(Timestamp::now()), ..e }));
     assert!(held(&log, &helper), "the loop's own result is no input");
-    assert!(stop(&helper, Vec::new(), false).is_empty(), "with nothing closed it stays as it was");
+    assert!(left(&session, &log).is_empty(), "with nothing to close it stays as it was");
 }
 
 #[test]
@@ -265,14 +273,36 @@ fn a_call_an_earlier_interrupt_left_open_gets_its_result_on_every_thread() {
         on(&helper.id, custom()),
         done(UserEvent::Interrupt {}),
     ];
-    let left = |log: &[Event]| -> Vec<Event> {
-        taken(&session, log).all.iter().flat_map(|(t, h)| lapsed(&t.turn(), h, log)).collect()
-    };
     let log = [&stopped[..], &[queued(message("hello?"))]].concat();
-    let results = left(&log);
+    let results = left(&session, &log);
     let kinds: Vec<Value> = wire(&results).iter().map(|e| e["type"].clone()).collect();
-    assert_eq!(kinds, [json!("agent.mcp_tool_result"), json!("user.custom_tool_result")]);
+    let want = ["agent.mcp_tool_result", "user.custom_tool_result", "session.thread_status_idle"];
+    assert_eq!(kinds, want.map(|k| json!(k)));
     assert_eq!(results[1].session_thread_id, Some(helper.id.clone()));
-    assert!(left(&[&stopped[..], &results[..]].concat()).is_empty(), "each call gets one result");
-    assert!(left(&stopped[..6]).is_empty(), "with no interrupt the calls wait");
+    assert!(left(&session, &[&stopped[..], &results[..]].concat()).is_empty(), "each call gets one result");
+    assert!(left(&session, &stopped[..6]).is_empty(), "with no interrupt the calls wait");
+}
+
+#[test]
+fn a_call_that_lands_after_the_interrupt_is_closed_by_the_session_s_step_alone() {
+    let session = session();
+    let primary = Thread::primary(&session).id;
+    let goes_on = |log: &[Event]| {
+        take(log, &session, true, &Default::default(), &Default::default(), Some(&primary)).goes_on()
+    };
+    let stopped = [done(message("go")), start(), done(UserEvent::Interrupt {})];
+    let call = mcp("allow");
+    // The message is taken before the call lands, still queued, or not sent.
+    let taken_first = [&stopped[..], &[done(message("hello?")), call.clone()]].concat();
+    let queued_after = [&stopped[..], &[call.clone(), queued(message("hello?"))]].concat();
+    let alone = [&stopped[..], std::slice::from_ref(&call)].concat();
+    for (log, resumes) in [(taken_first, true), (queued_after, false), (alone, false)] {
+        assert!(!goes_on(&log), "the thread's step runs nothing and leaves the call");
+        let results = left(&session, &log);
+        let of_call = wire(&results).iter().filter(|e| e["type"] == "agent.mcp_tool_result").count();
+        assert_eq!(of_call, 1);
+        let answered = [&log[..], &results[..]].concat();
+        assert!(left(&session, &answered).is_empty(), "the call gets one result");
+        assert_eq!(goes_on(&answered), resumes, "it goes on once the client's message is taken");
+    }
 }

@@ -221,6 +221,34 @@ async fn a_session_stopped_with_its_call_left_open_answers_its_next_message() {
 }
 
 #[tokio::test]
+async fn a_call_that_landed_after_the_message_gets_its_result_before_the_answer() {
+    // A log in which a reply was saved after both the interrupt and the
+    // message sent after it.
+    let Some(rig) = Rig::new().await else { return };
+    let (app, _worker) = on_loop(&rig, Scripted::new(vec![Say::Text("one"), Say::Text("sure")])).await;
+    let env = rig.environment("self_hosted").await;
+    let s = session(&app, &env, toolset("always_ask")).await;
+    send(&app, &s, message("go")).await;
+    events_until(&app, &s, "session.status_idle", 1).await;
+    let lost = done(UserEvent::Message { content: vec![ContentBlock::text("hello?")] });
+    let call = done(AgentEvent::ToolUse {
+        name: "bash".into(),
+        input: json!({"command": "rm x"}),
+        evaluated_permission: Some("ask".into()),
+        evaluation: None,
+    });
+    let thread = primary_thread_id(&SessionId::parse(&s).unwrap());
+    let stopped = [done(SpanEvent::ModelRequestStart {}), done(UserEvent::Interrupt {})];
+    write(&rig, &s, &[&stopped[..], &idle(&thread), &[lost, call]].concat()).await;
+    let events = answered(&app, &s, "anyone?", 3, "sure").await;
+    let t = types(&events);
+    let results = t.iter().filter(|k| **k == "agent.tool_result").count();
+    assert_eq!(results, 1, "{t:?}");
+    let at = |kind: &str| t.iter().rposition(|k| *k == kind).unwrap();
+    assert!(at("agent.tool_result") < at("span.model_request_start"), "{t:?}");
+}
+
+#[tokio::test]
 async fn a_session_whose_call_missed_the_interrupt_answers_its_next_message() {
     // A log that holds a call the loop started after the interrupt, without
     // having read it.

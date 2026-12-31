@@ -19,8 +19,8 @@ use super::reply::{Call, Prior, led};
 use super::rubrics;
 use super::settle::settle;
 use super::stall::abandoned;
-use super::status::{arrived_for, busy, held};
-use super::take::{Taken, cut_off, is_interrupt, take};
+use super::status::{arrived_for, busy};
+use super::take::{Taken, is_interrupt, take};
 use super::turn::{batch, opening, thread_idle};
 use super::usage::{over_budget, provider, spent};
 use crate::model::{ModelError, StopKind};
@@ -65,10 +65,10 @@ impl Loop {
             return self.session_step(claim, session, &log, step).await;
         }
         let mine = claim.thread.as_ref() == Some(&step.thread.id);
-        // An interrupt the session's step has still to take, which answers the open calls, or one
-        // it took: the thread runs nothing until the client sends more.
+        // An interrupt the session's step has still to take, or one it took: the thread runs
+        // nothing until the client sends more and that step has answered the open calls.
         let stopping = log.iter().any(|e| e.processed_at.is_none() && is_interrupt(e));
-        let stopped = step.history.halted || held(&step.read, &step.thread);
+        let stopped = !step.goes_on();
         let runs = mine && !stopping && !stopped;
         if runs && step.history.unanswered.iter().any(Unanswered::for_loop) {
             return self.call_mcp(claim, session, step).await;
@@ -78,15 +78,10 @@ impl Loop {
         // Nothing for this thread now (its work is done, its turn stopped, or it is gone, as a
         // grader after its round): the session's step decides what follows.
         if !runs || !history.awaits_model() || session.status != SessionStatus::Running {
-            // A reply that landed after the interrupt: its calls do not run.
-            let closed = match mine && stopped && !stopping {
-                true => cut_off(&turn, &history, &read),
-                false => Vec::new(),
-            };
             // A session step that read the log before this thread's last
-            // commit may have started it again: it idles once more, as after
-            // the results that close its calls.
-            let idles = mine && !stopping && (busy(&read, &thread.id) || !closed.is_empty());
+            // commit may have started it again: it idles once more, unless it
+            // goes on once that step has answered its open calls.
+            let idles = mine && !stopping && history.lapsed.is_empty() && busy(&read, &thread.id);
             let again = idles.then(|| {
                 let event_ids: Vec<EventId> =
                     history.unanswered.iter().filter_map(|u| EventId::parse(&u.id).ok()).collect();
@@ -97,7 +92,6 @@ impl Loop {
                 turn.lifecycle(thread_idle(&turn, stop))
             });
             let mut events = answers;
-            events.extend(closed);
             events.extend(again);
             self.commit(claim, StepEnd::Done, &batch(taken, Vec::new(), events), None).await?;
             return Ok(());

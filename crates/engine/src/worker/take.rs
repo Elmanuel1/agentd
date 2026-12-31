@@ -16,7 +16,7 @@ use crate::turn::compact::checkpoint;
 use crate::turn::history::{History, Kept, Unanswered, rebuild, thread_events};
 use crate::turn::sent;
 use cut::thread_of;
-pub(super) use cut::{cut_off, lapsed, stop};
+pub(super) use cut::{lapse, stop};
 use mcp::{is_mcp, refusal};
 
 mod cut;
