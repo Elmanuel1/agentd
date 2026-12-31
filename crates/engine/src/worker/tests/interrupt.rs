@@ -140,7 +140,7 @@ fn an_answer_to_a_call_that_has_its_result_leads_to_nothing() {
         content: vec![ContentBlock::text(INTERRUPTED)],
         is_error: true,
     });
-    let open = vec![done(message("go")), start(), call.clone()];
+    let open = [done(message("go")), start(), call.clone()];
     let shut = [&open[..], &[done(UserEvent::Interrupt {}), result]].concat();
     let sent = UserEvent::ToolResult { tool_use_id: call.id.clone(), content: Vec::new(), is_error: false };
     let late =
@@ -151,7 +151,7 @@ fn an_answer_to_a_call_that_has_its_result_leads_to_nothing() {
         assert!(step.answers.is_empty() && !step.allowed && step.due.is_empty());
     }
     let deny = confirm(&call, ConfirmationResult::Deny);
-    let step = taken(&session, &[&open[..], &[deny.clone()]].concat());
+    let step = taken(&session, &[&open[..], std::slice::from_ref(&deny)].concat());
     assert_eq!(step.answers.len(), 1, "a deny in time answers the call");
     let step = taken(&session, &[done(message("go")), deny]);
     assert!(step.answers.is_empty(), "a compaction covered the call and its result");
