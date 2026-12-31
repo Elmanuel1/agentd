@@ -11,10 +11,10 @@ use shared::BackendError;
 
 use super::Loop;
 use super::settle::{quiet, round};
-use super::status::{busy, held, run_open, unfinished};
-use super::take::{Interrupt, Taken, cut_off};
+use super::status::{busy, held, run_open};
+use super::take::{Interrupt, Taken, lapse, stop};
 use super::team::Thread;
-use super::turn::{batch, opening, thread_idle};
+use super::turn::{batch, opening};
 use super::usage::tally;
 
 impl Loop {
@@ -26,7 +26,7 @@ impl Loop {
         step: Taken,
     ) -> Result<(), BackendError> {
         let calls = self.calls(claim).await?;
-        let Taken { taken, arrived, answers, allowed, read, interrupt, due, all, .. } = step;
+        let Taken { taken, more, arrived, answers, allowed, read, interrupt, due, all, .. } = step;
         let primary = Thread::primary(&session).turn();
         if interrupt == Interrupt::Second {
             self.stores
@@ -36,20 +36,22 @@ impl Loop {
                 .map_err(BackendError::new)?;
         }
         // An interrupt stops every thread: each call it cut off is answered,
-        // and the session idles.
+        // and the session idles. A message sent after it runs in the next step.
         if interrupt != Interrupt::None {
             session.status = SessionStatus::Idle;
             tally(&mut session, &calls);
-            let mut events: Vec<Event> = all.iter().flat_map(|(t, h)| cut_off(&t.turn(), h, log)).collect();
-            let working = all.iter().filter(|(t, _)| !t.primary && unfinished(&read, &t.id));
-            events.extend(working.map(|(t, _)| {
-                let turn = t.turn();
-                turn.lifecycle(thread_idle(&turn, StopReason::EndTurn {}))
-            }));
+            let mut events = answers;
+            events.extend(all.iter().flat_map(|(t, h)| stop(t, h, &read)));
             events.extend(primary.idle(&session, StopReason::EndTurn {}));
-            self.settled(claim, StepEnd::Done, &batch(taken, Vec::new(), events), &session, &[]).await?;
+            let end = match more {
+                true => StepEnd::Again,
+                false => StepEnd::Done,
+            };
+            self.settled(claim, end, &batch(taken, Vec::new(), events), &session, &[]).await?;
             return Ok(());
         }
+        let mut answers = answers;
+        answers.extend(all.iter().flat_map(|(t, h)| lapse(t, h, &read)));
         let seen: Vec<Event> = read.iter().chain(&answers).cloned().collect();
         // A thread's step checks the budget itself and stops on it.
         let due: Vec<_> = due

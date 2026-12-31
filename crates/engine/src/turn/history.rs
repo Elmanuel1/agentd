@@ -12,13 +12,15 @@ use sessions::types::ThreadId;
 use shared::ContentBlock;
 
 pub use super::prompt::{feedback_prompt, outcome_prompt};
-use crate::model::{Block, Message, Role};
+use crate::model::Block;
 use builder::Builder;
+pub use builder::History;
 pub use cutoff::{continuations, continued_text, continues_across_compaction, cut_marker, filled_context};
 pub use unanswered::Unanswered;
 
 use super::delegation;
 pub use super::delegation::SEND_TO_AGENT;
+use super::sent::read;
 
 /// What the loop keeps beside a call's `span.model_request_end` when the
 /// call stopped at the output cap and the next call continues it.
@@ -34,26 +36,6 @@ Continue from where you left off. A tool call that was cut off did not run: make
 /// Whether the loop marked `id`, a `span.model_request_end`, as continued.
 pub fn continued(kept: &Kept, id: &EventId) -> bool {
     kept.get(id).is_some_and(|k| k[CONTINUED].as_bool() == Some(true))
-}
-
-/// What a thread's log says.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct History {
-    /// The conversation.
-    pub messages: Vec<Message>,
-    /// Tool calls awaiting the client, oldest first.
-    pub unanswered: Vec<Unanswered>,
-    /// The client interrupted the turn and has sent nothing since.
-    pub halted: bool,
-}
-
-impl History {
-    /// Whether the conversation ends on input the model has not answered.
-    pub fn awaits_model(&self) -> bool {
-        !self.halted
-            && self.unanswered.is_empty()
-            && self.messages.last().is_some_and(|m| m.role == Role::User)
-    }
 }
 
 /// The events of one thread: `None` is the primary thread, which owns the
@@ -87,13 +69,32 @@ fn texts(content: &[ContentBlock]) -> String {
 /// What the loop kept beside events (their `engine` object), by event id.
 pub type Kept = HashMap<EventId, serde_json::Value>;
 
+/// The result each call reads: of two, the one processed first. A client's
+/// late answer can sit ahead of the result that closed the call.
+fn closing<'a>(events: &[&'a Event]) -> HashMap<&'a EventId, &'a Event> {
+    let mut by: HashMap<&EventId, &Event> = HashMap::new();
+    for &ev in events.iter().filter(|e| read(e)) {
+        let Some((call, _)) = ev.payload.answered_call() else { continue };
+        let first = by.entry(call).or_insert(ev);
+        if ev.processed_at < first.processed_at {
+            *first = ev;
+        }
+    }
+    by
+}
+
 /// Rebuild `events` (one thread's, oldest first) into its conversation.
 /// `rubrics` holds the text of rubric files by file id. A tool call with no
 /// result that the client does not owe gets an error result, so the
 /// conversation stays valid after an interrupted step.
 pub fn rebuild(events: &[&Event], rubrics: &HashMap<String, String>, kept: &Kept) -> History {
     let mut b = Builder::default();
-    for ev in events {
+    let closing = closing(events);
+    let late = |ev: &Event| {
+        let call = ev.payload.answered_call().and_then(|(call, _)| closing.get(call));
+        call.is_some_and(|by| by.id != ev.id)
+    };
+    for ev in events.iter().filter(|ev| !late(ev)) {
         let id = ev.id.as_str().to_owned();
         match &ev.payload {
             EventPayload::Span(SpanEvent::ModelRequestStart {}) => b.step(),
@@ -182,15 +183,15 @@ pub fn rebuild(events: &[&Event], rubrics: &HashMap<String, String>, kept: &Kept
             EventPayload::User(UserEvent::Interrupt {}) if ev.processed_at.is_some() => b.halted = true,
             EventPayload::User(u) if ev.processed_at.is_some() => match u {
                 UserEvent::Message { content } => {
-                    b.halted = false;
+                    b.resume();
                     b.text(texts(content));
                 }
                 UserEvent::SystemMessage { content } => {
-                    b.halted = false;
+                    b.resume();
                     b.text(format!("<system>{}</system>", texts(content)))
                 }
                 UserEvent::DefineOutcome { description, rubric, .. } => {
-                    b.halted = false;
+                    b.resume();
                     let rubric = match rubric {
                         Rubric::Text { content } => content.clone(),
                         Rubric::File { file_id } => rubrics.get(file_id).cloned().unwrap_or_default(),

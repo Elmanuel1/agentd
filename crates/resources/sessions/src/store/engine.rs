@@ -7,7 +7,7 @@ use shared::ports::BoxFuture;
 use std::future::Future;
 
 use super::{NativeSessionEventReads, StoreError};
-use crate::events::{Event, EventPayload, SpanEvent};
+use crate::events::{Event, EventId, EventPayload, SpanEvent, UserEvent};
 use crate::types::{SessionId, ThreadId};
 
 /// Each event with the `engine` object the loop stored beside it.
@@ -66,6 +66,13 @@ pub trait EngineReads: Send + Sync {
         session: &'a SessionId,
         cost: &'a str,
     ) -> BoxFuture<'a, Result<Calls, StoreError>>;
+    /// The session's last `user.interrupt`, taken or still queued, as soon as
+    /// it is committed.
+    fn last_interrupt<'a>(
+        &'a self,
+        ws: &'a WorkspaceId,
+        session: &'a SessionId,
+    ) -> BoxFuture<'a, Result<Option<EventId>, StoreError>>;
 }
 
 /// What an adapter implements to provide [`EngineReads`]; the methods are
@@ -126,6 +133,17 @@ pub trait NativeEngineReads: NativeSessionEventReads {
             }))
         }
     }
+    fn last_interrupt(
+        &self,
+        ws: &WorkspaceId,
+        session: &SessionId,
+    ) -> impl Future<Output = Result<Option<EventId>, StoreError>> + Send {
+        async move {
+            let events = NativeEngineReads::engine_events(self, ws, session).await?;
+            let is_interrupt = |e: &Event| matches!(e.payload, EventPayload::User(UserEvent::Interrupt {}));
+            Ok(events.into_iter().rev().map(|(e, _)| e).find(is_interrupt).map(|e| e.id))
+        }
+    }
 }
 
 impl<T: NativeEngineReads> EngineReads for T {
@@ -152,5 +170,12 @@ impl<T: NativeEngineReads> EngineReads for T {
         cost: &'a str,
     ) -> BoxFuture<'a, Result<Calls, StoreError>> {
         Box::pin(NativeEngineReads::calls(self, ws, session, cost))
+    }
+    fn last_interrupt<'a>(
+        &'a self,
+        ws: &'a WorkspaceId,
+        session: &'a SessionId,
+    ) -> BoxFuture<'a, Result<Option<EventId>, StoreError>> {
+        Box::pin(NativeEngineReads::last_interrupt(self, ws, session))
     }
 }

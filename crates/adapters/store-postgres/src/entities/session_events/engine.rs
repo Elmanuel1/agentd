@@ -1,6 +1,7 @@
 //! The loop's reads of the event log, each event with the `engine` object
 //! stored beside it.
 
+use ::sessions::events::EventId;
 use ::sessions::store::{Calls, EngineEvents, NativeEngineReads, StoreError, ThreadRead};
 use ::sessions::types::{SessionId, ThreadId};
 use diesel::sql_types::{Bool, Nullable, Text};
@@ -148,5 +149,20 @@ impl NativeEngineReads for PgSessionEventLog {
             unpriced: n(row.unpriced),
             cost: n(row.cost),
         })
+    }
+
+    async fn last_interrupt(&self, ws: &WorkspaceId, id: &SessionId) -> Result<Option<EventId>, StoreError> {
+        let mut conn = self.backend.diesel.get().await.map_err(pool_be)?;
+        let rows: Vec<SeqDoc> = diesel::sql_query(
+            "SELECT seq, doc FROM session_events
+             WHERE workspace_id = $1 AND session_id = $2 AND event_type = 'user.interrupt'
+             ORDER BY seq DESC LIMIT 1",
+        )
+        .bind::<Text, _>(ws.as_str())
+        .bind::<Text, _>(id.as_str())
+        .load(&mut conn)
+        .await
+        .map_err(diesel_be)?;
+        Ok(engine(rows)?.pop().map(|(e, _)| e.id))
     }
 }

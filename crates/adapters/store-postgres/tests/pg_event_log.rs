@@ -14,7 +14,8 @@ use serde_json::json;
 use sessions::events::{Event, EventPayload, SessionEvent, StopReason, UserEvent};
 use sessions::retention::{ArchivedCursor, ArchivedSessions, Retention, RunLock};
 use sessions::store::{
-    DatabaseLoad, SessionEventLog, SessionEventReads, SessionReplace, SessionsStore, StoreError, Wake,
+    DatabaseLoad, EngineReads, SessionEventLog, SessionEventReads, SessionReplace, SessionsStore, StoreError,
+    Wake,
 };
 use sessions::types::{Session, SessionId, SessionStatus};
 use shared::{OrgId, Timestamp, WorkspaceId};
@@ -182,6 +183,30 @@ async fn a_stamp_takes_only_the_unprocessed_events_it_names_once() {
     assert_eq!(logged[2], status, "a processed status event is not stamped again");
     assert_eq!(logged[3], unread, "an event not named stays queued");
     assert!(logged[..2].iter().all(|e| e.processed_at == Some(t1) || e.processed_at == Some(t2)));
+}
+
+#[tokio::test]
+async fn the_last_interrupt_shows_while_an_older_transaction_is_open() {
+    // The events list waits for that transaction; a step must not.
+    use diesel_async::RunQueryDsl;
+    if !enabled() {
+        return;
+    }
+    let pg = backend().await;
+    let (store, log) = (PgSessionsStore::new(pg.clone()), PgSessionEventLog::new(pg.clone()));
+    let ws = uniq_ws("stop");
+    let s = session(&store, &ws, None).await;
+    assert_eq!(log.last_interrupt(&ws, &s.id).await, Ok(None));
+    let mut holder = pg.diesel.write().await.unwrap();
+    for begin in ["BEGIN", "SELECT pg_current_xact_id()"] {
+        diesel::sql_query(begin).execute(&mut holder).await.unwrap();
+    }
+    let (first, last) = (message(), message());
+    log.append_events(&ws, &s.id, &[first, last.clone(), idle()], Wake::No).await.unwrap();
+    assert_eq!(log.last_interrupt(&ws, &s.id).await, Ok(Some(last.id.clone())), "a queued one");
+    log.update_processed_at(&ws, &s.id, std::slice::from_ref(&last.id), now()).await.unwrap();
+    assert_eq!(log.last_interrupt(&ws, &s.id).await, Ok(Some(last.id)), "one the agent took");
+    diesel::sql_query("ROLLBACK").execute(&mut holder).await.unwrap();
 }
 
 #[tokio::test]
