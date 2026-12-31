@@ -136,7 +136,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | L-28 | While no `user.message`, `system.message` or `user.define_outcome` has arrived since the last `user.interrupt`, the loop shall start no model call (D67, B37). |
 | L-29 | While no `user.message`, `system.message` or `user.define_outcome` has arrived since the last `user.interrupt`, the loop shall start no MCP call, except one whose started mark was committed before the interrupt (D67, B36; the accepted risk in agent-gaps). |
 | L-30 | If a denial or a result arrives for a call that an interrupt closed, then the loop shall post no second result for it (B36). |
-| L-31 | If the primary thread's log holds a call that an interrupt left with no result, then the loop shall post L-6's error result for it before the model call that answers the client's next message (D67). |
+| L-31 | If a thread's log holds a call that an interrupt left with no result, then the loop shall post the error result that L-6, L-24 or L-25 gives that kind of call, before the model call that answers the client's next message (D67). |
 | L-32 | If a model call did not read an interrupt sent before it ended, then the loop shall keep that interrupt ahead of every input sent after it in the thread's later prompts (D67). |
 | L-8 | When a step needs a worker, the loop shall queue the session's work only when its item is `stopped` or not yet queued: `self_hosted` work on its environment's queue, `cloud` work on the runtime queue. |
 | L-9 | If a work token posts anything but `user.tool_result` or `user.custom_tool_result` for its session's unanswered calls, then the API shall refuse it. |
