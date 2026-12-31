@@ -129,6 +129,15 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | L-23 | The loop shall compact a grader's thread as it compacts any thread (CP-1 to CP-12), with the grader's task right after the compaction block (D60). |
 | L-6 | When the first `user.interrupt` arrives with an unanswered built-in call, the loop shall post `agent.tool_result` `is_error: true` "Tool execution was interrupted before completion. Please retry." and idle `end_turn`. |
 | L-7 | When a second `user.interrupt` arrives, the loop shall force-stop the session's work. |
+| L-24 | When a `user.interrupt` arrives with an unanswered MCP call that carries no started mark, the loop shall post `agent.mcp_tool_result` with L-6's error for it, also where the call waits for a person's approval (D67, B36, B37). A call that carries the mark is AG-27's. |
+| L-25 | When a `user.interrupt` arrives with an unanswered custom tool call, the loop shall post `user.custom_tool_result` with L-6's error for it (D67, B36, B37). |
+| L-26 | When a `user.message` arrives after an interrupt, the loop shall start a turn that answers it (D67, B36). |
+| L-27 | When the loop reads an interrupt together with a `user.message`, `system.message` or `user.define_outcome` sent after it, the loop shall take that event in a new turn, after the interrupted turn idles `end_turn` (D67, B36). |
+| L-28 | When a `user.interrupt` arrives, the loop shall start no model call before the new turn that takes a `user.message`, `system.message` or `user.define_outcome` sent after it (L-27, D67, B37). |
+| L-29 | When a `user.interrupt` arrives, the loop shall start no MCP call before the new turn that takes a `user.message`, `system.message` or `user.define_outcome` sent after it, except one whose started mark was committed before the interrupt (L-27, D67, B36; the accepted risk in agent-gaps). |
+| L-30 | If a denial or a result arrives for a call that an interrupt closed, then the loop shall post no second result for it (B36). |
+| L-31 | If a thread's log holds a call that an interrupt left with no result, then the loop shall post the error result that L-6, L-24 or L-25 gives that kind of call, before the model call that answers the client's next message (D67). |
+| L-32 | If a model call did not read an interrupt sent before it ended, then the loop shall keep that interrupt ahead of every input sent after it in the thread's later prompts (D67). |
 | L-8 | When a step needs a worker, the loop shall queue the session's work only when its item is `stopped` or not yet queued: `self_hosted` work on its environment's queue, `cloud` work on the runtime queue. |
 | L-9 | If a work token posts anything but `user.tool_result` or `user.custom_tool_result` for its session's unanswered calls, then the API shall refuse it. |
 | L-10 | If a work token reads a file, skill or memory store other than its session's files, its agent's skills and its session's memory stores, then the API shall refuse it. |
