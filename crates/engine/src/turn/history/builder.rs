@@ -21,6 +21,8 @@ pub(super) struct Builder {
     pub(super) custom: HashSet<String>,
     pub(super) mcp: HashMap<String, String>,
     pub(super) halted: bool,
+    /// The client sent more after an interrupt, so the step's open calls are over.
+    resumed: bool,
 }
 
 impl Builder {
@@ -42,9 +44,21 @@ impl Builder {
         self.texts.push(Block::Text { text });
     }
 
+    /// The client sent more: an interrupted turn is over.
+    pub(super) fn resume(&mut self) {
+        self.resumed |= std::mem::take(&mut self.halted);
+    }
+
     /// Close the current step: its assistant message, then the user-side
     /// inputs that followed it.
     pub(super) fn step(&mut self) {
+        self.close();
+        self.flush();
+        self.resumed = false;
+    }
+
+    /// Answer the calls of the current step that have no result.
+    fn close(&mut self) {
         let unanswered: Vec<String> = self
             .calls
             .iter()
@@ -54,7 +68,6 @@ impl Builder {
         for id in unanswered {
             self.result(id, "The tool did not run: the turn was interrupted.".into(), true);
         }
-        self.flush();
     }
 
     fn flush(&mut self) {
@@ -72,8 +85,12 @@ impl Builder {
 
     /// The conversation so far. A call of the last step with no result yet
     /// is waiting: on the client (a confirmation or a custom tool) or on the
-    /// session's worker (a built-in tool), so the model is not called.
+    /// session's worker (a built-in tool), so the model is not called. Nothing
+    /// waits once the client sent more after an interrupt.
     pub(super) fn finish(mut self) -> History {
+        if self.resumed {
+            self.close();
+        }
         let unanswered = self
             .calls
             .iter()

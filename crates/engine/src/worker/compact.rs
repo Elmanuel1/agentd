@@ -6,7 +6,7 @@
 use agents::types::ModelSpeed;
 use sessions::events::{AgentEvent, EventId, SpanEvent, SpanModelUsage, StopReason};
 use sessions::steps::{Claim, StepEnd};
-use sessions::types::{Session, SessionStatus};
+use sessions::types::Session;
 use shared::BackendError;
 use shared::prices::lists;
 use shared::route::route;
@@ -17,7 +17,7 @@ use super::stall::abandoned;
 use super::team::Thread;
 use super::turn::{Turn, batch};
 use super::usage::{kept, provider, spent};
-use super::watch::interrupts;
+use super::watch::Watch;
 use crate::mcp::McpTool;
 use crate::model::{CompactionMode, ModelError, ModelRequest};
 use crate::turn::compact::summary;
@@ -42,6 +42,7 @@ impl Loop {
         opened: Opened<'_>,
         c: Compacting,
         mcp: &[McpTool],
+        watch: &Watch,
     ) -> Result<(), BackendError> {
         let Opened { turn, thread, start } = opened;
         let (_, mut request) = self.request(&claim.workspace, &session, thread, c.messages, mcp).await;
@@ -54,7 +55,7 @@ impl Loop {
         let mut answer = retry.call(client, request.clone()).await;
         let refused =
             mode == CompactionMode::Provider && answer.as_ref().is_err_and(ModelError::refuses_request);
-        if refused && !self.interrupted(claim).await? {
+        if refused && !watch.stopped().await.map_err(BackendError::new)? {
             mode = CompactionMode::Handoff;
             let handoff = ModelRequest { compact: Some(c.handoff), compaction_blocks: false, ..request };
             answer = retry.call(client, handoff).await;
@@ -104,16 +105,6 @@ impl Loop {
         done.engine = engine;
         self.commit(claim, StepEnd::Again, &done, None).await?;
         Ok(())
-    }
-
-    /// Whether the client interrupted `claim`'s session. The session's own
-    /// step takes an interrupt and idles the session in one write, so the log
-    /// is read first: an interrupt it no longer queues shows in the status.
-    async fn interrupted(&self, claim: &Claim) -> Result<bool, BackendError> {
-        let (ws, id) = (&claim.workspace, &claim.session);
-        let queued = interrupts(self.stores.log.as_ref(), ws, id).await.map_err(BackendError::new)?;
-        let session = self.stores.sessions.get(ws, id).await.map_err(BackendError::new)?;
-        Ok(!queued.is_empty() || session.status != SessionStatus::Running)
     }
 
     /// A call that cannot start, because its model has no window or the

@@ -26,7 +26,7 @@ impl Loop {
         step: Taken,
     ) -> Result<(), BackendError> {
         let calls = self.calls(claim).await?;
-        let Taken { taken, arrived, answers, allowed, read, interrupt, due, all, .. } = step;
+        let Taken { taken, more, arrived, answers, allowed, read, interrupt, due, all, .. } = step;
         let primary = Thread::primary(&session).turn();
         if interrupt == Interrupt::Second {
             self.stores
@@ -36,18 +36,23 @@ impl Loop {
                 .map_err(BackendError::new)?;
         }
         // An interrupt stops every thread: each call it cut off is answered,
-        // and the session idles.
+        // and the session idles. A message sent after it runs in the next step.
         if interrupt != Interrupt::None {
             session.status = SessionStatus::Idle;
             tally(&mut session, &calls);
-            let mut events: Vec<Event> = all.iter().flat_map(|(t, h)| cut_off(&t.turn(), h, log)).collect();
+            let mut events = answers;
+            events.extend(all.iter().flat_map(|(t, h)| cut_off(&t.turn(), h, log)));
             let working = all.iter().filter(|(t, _)| !t.primary && unfinished(&read, &t.id));
             events.extend(working.map(|(t, _)| {
                 let turn = t.turn();
                 turn.lifecycle(thread_idle(&turn, StopReason::EndTurn {}))
             }));
             events.extend(primary.idle(&session, StopReason::EndTurn {}));
-            self.settled(claim, StepEnd::Done, &batch(taken, Vec::new(), events), &session, &[]).await?;
+            let end = match more {
+                true => StepEnd::Again,
+                false => StepEnd::Done,
+            };
+            self.settled(claim, end, &batch(taken, Vec::new(), events), &session, &[]).await?;
             return Ok(());
         }
         let seen: Vec<Event> = read.iter().chain(&answers).cloned().collect();

@@ -17,7 +17,8 @@ impl Loop {
     /// Call each allowed MCP call the step's thread has unanswered and write
     /// its result before the next call goes out. A session idle when the
     /// step starts (a confirmation allowed the call) runs again, and its
-    /// servers connect again as at any turn's start.
+    /// servers connect again as at any turn's start. Once the client stops the
+    /// session, no further call goes out.
     pub(super) async fn call_mcp(
         &self,
         claim: &Claim,
@@ -45,11 +46,18 @@ impl Loop {
         if !empty && !self.write(claim, &opening, Some(SessionStatus::Running)).await? {
             return Ok(());
         }
+        let watch = self.watch(claim, &read);
         let mut finished: Vec<Event> = Vec::new();
         for call in history.unanswered.iter().filter(|u| u.for_loop()) {
             let Ok(id) = EventId::parse(&call.id) else { continue };
             let done = std::mem::take(&mut finished);
             if !done.is_empty() && !self.write(claim, &batch(Vec::new(), Vec::new(), done), None).await? {
+                return Ok(());
+            }
+            // The session's own step answers the calls left; this thread's next one runs none.
+            if watch.stopped().await.map_err(BackendError::new)? {
+                let nothing = batch(Vec::new(), Vec::new(), Vec::new());
+                self.commit(claim, StepEnd::Again, &nothing, None).await?;
                 return Ok(());
             }
             let server = call.mcp.as_deref().unwrap_or_default();

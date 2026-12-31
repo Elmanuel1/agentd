@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use sessions::events::{AgentEvent, Event, EventId, EventPayload, SessionEvent, StopReason, UserEvent};
 use sessions::types::ThreadId;
 
+use super::take::is_interrupt;
 use super::team::Thread;
 use crate::turn::history::thread_events;
 
@@ -39,13 +40,15 @@ pub(super) fn stopped<'a>(log: &'a [Event], thread: &ThreadId) -> Option<&'a Sto
     status(log, thread).flatten()
 }
 
+/// Where the last interrupt the agent took is in `log`.
+fn last_interrupt(log: &[Event]) -> Option<usize> {
+    log.iter().rposition(|e| e.processed_at.is_some() && is_interrupt(e))
+}
+
 /// The last interrupt the agent took came during `thread`'s turn that ran up
 /// to `end`, an index into `log`: after that turn began and before `end`.
 pub(super) fn interrupted(log: &[Event], thread: &ThreadId, end: usize) -> bool {
-    let last = log.iter().rposition(|e| {
-        e.processed_at.is_some() && matches!(e.payload, EventPayload::User(UserEvent::Interrupt {}))
-    });
-    let Some(i) = last.filter(|i| *i < end) else { return false };
+    let Some(i) = last_interrupt(log).filter(|i| *i < end) else { return false };
     let began = log.get(..end).unwrap_or_default().iter().rposition(|e| {
         e.session_thread_id.as_ref() == Some(thread)
             && matches!(&e.payload, EventPayload::Session(SessionEvent::ThreadStatusRunning { .. }))
@@ -70,8 +73,21 @@ pub(super) fn held(log: &[Event], thread: &Thread) -> bool {
     let (Some(at), true) = (stop, cut || over(stopped(log, &thread.id))) else { return false };
     let scope = (!thread.primary).then(|| thread.id.clone());
     // Answers are matched to the thread's calls over the whole log, then
-    // counted only when they came after the stop.
-    let after: HashSet<&EventId> = log.get(at + 1..).unwrap_or_default().iter().map(|e| &e.id).collect();
+    // counted only when they came after the stop, for a call still open. What
+    // the client asks after the interrupt counts before the idle too: it can
+    // arrive while the step that takes the interrupt runs.
+    let asks = |e: &&Event| {
+        matches!(
+            e.payload,
+            EventPayload::User(
+                UserEvent::Message { .. } | UserEvent::SystemMessage { .. } | UserEvent::DefineOutcome { .. }
+            )
+        )
+    };
+    let from = last_interrupt(log).filter(|_| cut).unwrap_or(at);
+    let meanwhile = log.get(from..at).unwrap_or_default().iter().filter(asks);
+    let later = log.get(at + 1..).unwrap_or_default().iter().filter(|e| !answered_before(log, e));
+    let after: HashSet<&EventId> = meanwhile.chain(later).map(|e| &e.id).collect();
     let input = |e: &&Event| {
         after.contains(&e.id)
             && e.processed_at.is_some()
@@ -81,6 +97,13 @@ pub(super) fn held(log: &[Event], thread: &Thread) -> bool {
             )
     };
     !thread_events(log, scope.as_ref()).iter().any(input)
+}
+
+/// Whether `e` answers a call that a result before it in `log` closed.
+fn answered_before(log: &[Event], e: &Event) -> bool {
+    let Some((call, _)) = e.payload.answered_call() else { return false };
+    let mut before = log.iter().take_while(|r| r.id != e.id);
+    before.any(|r| r.payload.answered_call().is_some_and(|(answered, _)| answered == call))
 }
 
 /// A thread is at work: its last status in `log` is running.

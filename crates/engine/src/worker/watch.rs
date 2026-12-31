@@ -1,40 +1,66 @@
-//! While a step's model call runs, its session's signals are heard: a
-//! `user.interrupt` in the log cancels the call, as live does.
+//! Whether the client stopped the session while a step runs. While its model
+//! call runs, the session's signals are heard: a `user.interrupt` in the log
+//! cancels the call, as live does.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
-use sessions::events::{EventId, EventPayload, UserEvent};
+use sessions::events::{Event, EventId};
 use sessions::signals::Signal;
-use sessions::store::{SessionEventLog, StoreError};
-use shared::WorkspaceId;
+use sessions::steps::Claim;
+use sessions::store::{EventFilter, SessionEventLog, StoreError};
+use sessions::types::SessionId;
+use shared::{Order, Pagination, WorkspaceId};
 use tokio::sync::broadcast::{self, error::RecvError};
 
-use sessions::types::SessionId;
+use super::Loop;
+use super::take::is_interrupt;
 
-/// A session's signals during one model call.
+/// A session's interrupts since a step read its log.
 pub(super) struct Watch {
-    pub(super) rx: broadcast::Receiver<Signal>,
-    pub(super) log: Arc<dyn SessionEventLog>,
-    pub(super) ws: WorkspaceId,
-    pub(super) id: SessionId,
+    rx: broadcast::Receiver<Signal>,
+    log: Arc<dyn SessionEventLog>,
+    ws: WorkspaceId,
+    id: SessionId,
+    /// The interrupts the step read.
+    known: HashSet<EventId>,
 }
 
-/// The interrupts the client sent `id` that no step has taken yet.
-pub(super) async fn interrupts(
-    log: &dyn SessionEventLog,
-    ws: &WorkspaceId,
-    id: &SessionId,
-) -> Result<Vec<EventId>, StoreError> {
-    let queued = log.unprocessed_events(ws, id).await?.into_iter();
-    let sent = queued.filter(|e| matches!(e.payload, EventPayload::User(UserEvent::Interrupt {})));
-    Ok(sent.map(|e| e.id).collect())
+impl Loop {
+    /// Watch `claim`'s session, whose step read `log`.
+    pub(super) fn watch(&self, claim: &Claim, log: &[Event]) -> Watch {
+        Watch {
+            rx: self.signals.subscribe(),
+            log: self.stores.log.clone(),
+            ws: claim.workspace.clone(),
+            id: claim.session.clone(),
+            known: log.iter().filter(|e| is_interrupt(e)).map(|e| e.id.clone()).collect(),
+        }
+    }
 }
 
 impl Watch {
-    /// Resolve with the interrupts the client sent once there is one; until
-    /// then, pend. The log is read first, for an interrupt sent before the
-    /// watch subscribed, and again on each signal or missed signal.
-    pub(super) async fn interrupted(&mut self) -> Vec<EventId> {
+    /// Whether an interrupt is queued, or the session's own step took one
+    /// since. The queue is read first, so one taken between the reads shows in
+    /// the second.
+    pub(super) async fn stopped(&self) -> Result<bool, StoreError> {
+        if self.log.unprocessed_events(&self.ws, &self.id).await?.iter().any(is_interrupt) {
+            return Ok(true);
+        }
+        let filter = EventFilter {
+            order: Order::Desc,
+            types: vec!["user.interrupt".into()],
+            ..EventFilter::default()
+        };
+        let page = Pagination { limit: 1, offset: 0 };
+        let last = self.log.events_page(&self.ws, &self.id, &filter, &page).await?;
+        Ok(last.first().is_some_and(|e| !self.known.contains(&e.id)))
+    }
+
+    /// Resolve once the client interrupts; until then, pend. The log is read
+    /// first, for an interrupt sent before the watch subscribed, and again on
+    /// each signal or missed signal.
+    pub(super) async fn interrupted(&mut self) {
         let mut heard = false;
         loop {
             if std::mem::replace(&mut heard, true) {
@@ -44,15 +70,12 @@ impl Watch {
                     Err(RecvError::Closed) => return std::future::pending().await,
                 }
             }
-            let interrupts = match interrupts(self.log.as_ref(), &self.ws, &self.id).await {
-                Ok(interrupts) => interrupts,
+            match self.stopped().await {
+                Ok(true) => return,
+                Ok(false) => {}
                 Err(e) => {
                     tracing::warn!(session = %self.id, error = %e, "loop: could not read the log for interrupts");
-                    continue;
                 }
-            };
-            if !interrupts.is_empty() {
-                return interrupts;
             }
         }
     }

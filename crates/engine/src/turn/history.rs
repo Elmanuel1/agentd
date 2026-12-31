@@ -182,15 +182,15 @@ pub fn rebuild(events: &[&Event], rubrics: &HashMap<String, String>, kept: &Kept
             EventPayload::User(UserEvent::Interrupt {}) if ev.processed_at.is_some() => b.halted = true,
             EventPayload::User(u) if ev.processed_at.is_some() => match u {
                 UserEvent::Message { content } => {
-                    b.halted = false;
+                    b.resume();
                     b.text(texts(content));
                 }
                 UserEvent::SystemMessage { content } => {
-                    b.halted = false;
+                    b.resume();
                     b.text(format!("<system>{}</system>", texts(content)))
                 }
                 UserEvent::DefineOutcome { description, rubric, .. } => {
-                    b.halted = false;
+                    b.resume();
                     let rubric = match rubric {
                         Rubric::Text { content } => content.clone(),
                         Rubric::File { file_id } => rubrics.get(file_id).cloned().unwrap_or_default(),

@@ -1,7 +1,7 @@
 //! How the client's answers reach an MCP call: its result is an
 //! `agent.mcp_tool_result`, and the loop, not the worker, runs it.
 
-use sessions::events::{AgentEvent, Event, EventId, EventPayload};
+use sessions::events::{AgentEvent, Event, EventId, EventPayload, UserEvent};
 use shared::ContentBlock;
 
 use super::super::turn::Turn;
@@ -31,4 +31,16 @@ pub(super) fn answered(e: &Event) -> Option<&EventId> {
         }
         _ => None,
     }
+}
+
+/// Whether `e` is the client's or the worker's answer to a call that already
+/// has its result in `log`: it has no effect, as on live.
+pub(super) fn too_late(log: &[Event], e: &Event) -> bool {
+    let EventPayload::User(
+        UserEvent::ToolResult { tool_use_id, .. } | UserEvent::ToolConfirmation { tool_use_id, .. },
+    ) = &e.payload
+    else {
+        return false;
+    };
+    log.iter().any(|r| answered(r) == Some(tool_use_id))
 }
