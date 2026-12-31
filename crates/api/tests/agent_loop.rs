@@ -13,6 +13,8 @@ mod context_full;
 mod created;
 #[path = "agent_loop/cutoff.rs"]
 mod cutoff;
+#[path = "agent_loop/interrupt.rs"]
+mod interrupt;
 #[path = "agent_loop/mcp.rs"]
 mod mcp;
 #[path = "agent_loop/naming.rs"]
