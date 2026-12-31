@@ -133,8 +133,8 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | L-25 | When a `user.interrupt` arrives with an unanswered custom tool call, the loop shall post `user.custom_tool_result` with L-6's error for it (D67, B36, B37). |
 | L-26 | When a `user.message` arrives after an interrupt, the loop shall start a turn that answers it (D67, B36). |
 | L-27 | When the loop reads an interrupt together with a `user.message`, `system.message` or `user.define_outcome` sent after it, the loop shall take that event in a new turn, after the interrupted turn idles `end_turn` (D67, B36). |
-| L-28 | While no `user.message`, `system.message` or `user.define_outcome` has arrived since the last `user.interrupt`, the loop shall start no model call (D67, B37). |
-| L-29 | While no `user.message`, `system.message` or `user.define_outcome` has arrived since the last `user.interrupt`, the loop shall start no MCP call, except one whose started mark was committed before the interrupt (D67, B36; the accepted risk in agent-gaps). |
+| L-28 | When a `user.interrupt` arrives, the loop shall start no model call before the new turn that takes a `user.message`, `system.message` or `user.define_outcome` sent after it (L-27, D67, B37). |
+| L-29 | When a `user.interrupt` arrives, the loop shall start no MCP call before the new turn that takes a `user.message`, `system.message` or `user.define_outcome` sent after it, except one whose started mark was committed before the interrupt (L-27, D67, B36; the accepted risk in agent-gaps). |
 | L-30 | If a denial or a result arrives for a call that an interrupt closed, then the loop shall post no second result for it (B36). |
 | L-31 | If a thread's log holds a call that an interrupt left with no result, then the loop shall post the error result that L-6, L-24 or L-25 gives that kind of call, before the model call that answers the client's next message (D67). |
 | L-32 | If a model call did not read an interrupt sent before it ended, then the loop shall keep that interrupt ahead of every input sent after it in the thread's later prompts (D67). |
