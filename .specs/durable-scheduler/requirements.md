@@ -32,7 +32,7 @@ Server reading Postgres's WAL, and agentd's consumers of it).
 **Build order:** deployment writes and fired creates (DS-14, DS-20, DS-21) → fire queue columns → fire queue and workers (DS-3 to DS-7, DS-18,
 DS-19) →
 tick and feed on the queue (DS-1, DS-2, DS-8 to DS-10, DS-12) → schedule changes (DS-11) → Kafka (DS-13) → metrics
-and retention (DS-15, DS-16) → Temporal (DS-17).
+and retention (DS-15, DS-16, DS-22, DS-23) → Temporal (DS-17).
 
 Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](dependencies.md). The decision record:
 [ADR 0001](adr/0001-durable-fire-queue.md). These rows supersede runtime-parity K-6, K-8 and K-9 and narrow K-4
@@ -76,7 +76,9 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | ID | Requirement |
 |---|---|
 | DS-15 | The scheduler shall delete, every hour, the `fire_claims` rows whose occurrence is more than 30 days old and that are done (D12). |
-| DS-16 | The scheduler shall export the fires by outcome (`enqueued`, `ran`, `session_failed` for a run whose session could not be created, `retried`, `skipped`, `dropped`), the fire lag (a run's start minus its occurrence's due time, worked out from the spec, not from `due_at`) and the count of due fires not done (D10). |
+| DS-16 | The scheduler shall export the fires by outcome (`enqueued`, `ran`, `session_failed` for a run whose session could not be created, `retried`, `skipped`, `dropped`) (D10). |
+| DS-22 | When a fire starts a run, the scheduler shall export the fire lag: the run's start minus its occurrence's due time, worked out from the spec, not from `due_at` (D10). |
+| DS-23 | The scheduler shall export the count of due fires not done (D10). |
 | DS-17 | Where `AGENTD_SCHEDULER` is `temporal`, agentd shall apply schedule changes to Temporal Schedules, not run its built-in tick, and write each Temporal action's occurrence to `fire_claims` as DS-9 does, with a catch-up window of ten years, longer than any gap between a cron's occurrences (D2). |
 
 ## Industry practice
@@ -104,7 +106,7 @@ it. The PR touches 63 files, under CodeRabbit's 100-file review limit.
 | 4 | The tick and the feed on the queue | DS-1, DS-2, DS-8, DS-9, DS-10, DS-12 |
 | 5 | An invalid schedule change is passed over | DS-11 |
 | 6 | A Kafka consumer keeps its group while it retries | DS-13 |
-| 7 | Metrics, retention and docs | DS-15, DS-16 |
+| 7 | Metrics, retention and docs | DS-15, DS-16, DS-22, DS-23 |
 | 8 | Temporal as a scheduler sink | DS-17 |
 
 ### Commit 1: a deployment write never overwrites a newer one
@@ -175,7 +177,7 @@ The PR's build opens with probes B33 and B34.
   - `finish`: 1 `UPDATE fire_claims SET done = true, outcome = $5` on the key `AND attempts = $4`. `retry`: 1
     `UPDATE fire_claims SET due_at = $5, claimed_at = '-infinity'` on the key `AND attempts = $4 AND NOT done`. Zero
     rows means another worker took the lease: the row stays as it is and the lost lease is logged (DS-19).
-  - The lag of DS-16 is measured from the due time worked out again from the spec (DS-3), so a retry that moves
+  - The lag of DS-22 is measured from the due time worked out again from the spec (DS-3), so a retry that moves
     `due_at` does not shorten it.
 - Tests: `pg_fire_queue` (new) "an enqueued occurrence is claimed once across two workers", "a claim whose worker
   stopped is taken again after its lease", "a retried fire waits for its backoff", "enqueuing an occurrence twice
