@@ -36,7 +36,7 @@ struct Got {
 /// `locked` answers 401, `hang` never answers, `forget` makes it end every
 /// session it gave, and `refuse` answers 401 to everything.
 #[derive(Default)]
-struct Server {
+pub(super) struct Server {
     got: Mutex<Vec<Got>>,
     sessions: AtomicUsize,
     forget: AtomicBool,
@@ -51,7 +51,7 @@ impl Server {
         self.got.lock().iter().map(|g| g.method.clone()).collect()
     }
 
-    fn count(&self, method: &str) -> usize {
+    pub(super) fn count(&self, method: &str) -> usize {
         self.got.lock().iter().filter(|g| g.method == method).count()
     }
 
@@ -125,7 +125,7 @@ async fn token(State(s): State<Arc<Server>>) -> Json<Value> {
 }
 
 /// Start a server; its URL and the guard that lets the loop reach it.
-async fn serve() -> (Arc<Server>, String, Guard) {
+pub(super) async fn serve() -> (Arc<Server>, String, Guard) {
     let server = Arc::new(Server::default());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr: SocketAddr = listener.local_addr().unwrap();
@@ -150,7 +150,13 @@ fn mcp_toolset(policy: Option<&str>) -> Value {
 }
 
 /// A session of an agent with the server `url` as `docs`.
-async fn mcp_session(app: &Router, env: &str, url: &str, policy: Option<&str>, vaults: Value) -> String {
+pub(super) async fn mcp_session(
+    app: &Router,
+    env: &str,
+    url: &str,
+    policy: Option<&str>,
+    vaults: Value,
+) -> String {
     let agent = json!({"name": format!("mcp-{}", super::common::stamp()), "model": "claude-haiku-5-5",
         "mcp_servers": [{"type": "url", "name": "docs", "url": url}], "tools": [mcp_toolset(policy)]});
     let (st, agent) = send_to(app, request("POST", "/v1/agents", Auth::Key(KEY), Some(agent))).await;
@@ -815,7 +821,7 @@ async fn a_renewal_that_fails_is_tried_again_and_the_step_goes_on() {
 }
 
 /// Wait up to 10 s for the server to get `n` calls.
-async fn calls_reach(server: &Server, n: usize) {
+pub(super) async fn calls_reach(server: &Server, n: usize) {
     let reached = async {
         while server.calls().len() < n {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;

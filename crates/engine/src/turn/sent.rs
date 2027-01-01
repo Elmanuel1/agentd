@@ -5,8 +5,9 @@
 //! Replayed there it would change a message the model already answered, which
 //! the Messages API refuses once that answer carries signed thinking. So each
 //! call keeps beside its start the inputs it took, and the prompt places any
-//! other input of its window just before the next call, where it was first
-//! read: the conversation only ever grows at its end.
+//! other input of its window before the next call, where it was first read,
+//! ahead of the inputs that came after it: the conversation only ever grows
+//! at its end, and a message still follows the interrupt it was sent after.
 
 use serde_json::{Value, json};
 use sessions::events::{AgentEvent, Event, EventId, EventPayload, SpanEvent, UserEvent};
@@ -31,7 +32,7 @@ pub fn took(prompt: &[&Event]) -> Vec<EventId> {
 }
 
 /// `events` (one thread's, oldest first) with each input a call did not take
-/// moved to just before the next call. A start with nothing kept moves nothing.
+/// moved to the next call's inputs. A start with nothing kept moves nothing.
 pub fn as_sent<'a>(events: &[&'a Event], kept: &Kept) -> Vec<&'a Event> {
     let mut out: Vec<&'a Event> = Vec::with_capacity(events.len());
     let mut window = 0;
@@ -41,20 +42,39 @@ pub fn as_sent<'a>(events: &[&'a Event], kept: &Kept) -> Vec<&'a Event> {
             out.push(ev);
             continue;
         }
-        let took = taken(kept, &ev.id);
-        let mut between = out.split_off(window);
-        between.append(&mut late);
-        for e in between {
-            match &took {
-                Some(t) if input(e) && !t.contains(&e.id.as_str()) => late.push(e),
-                _ => out.push(e),
+        let between = out.split_off(window);
+        let earlier = std::mem::take(&mut late);
+        match taken(kept, &ev.id) {
+            Some(order) => {
+                let took = |e: &&Event| order.contains(&e.id.as_str());
+                let (moved, still): (Vec<_>, Vec<_>) = earlier.into_iter().partition(took);
+                let (own, skipped): (Vec<_>, Vec<_>) =
+                    between.into_iter().partition(|e| !input(e) || took(e));
+                late.extend(still.into_iter().chain(skipped));
+                out.extend(placed(own, moved, &order));
             }
+            None => out.extend(placed(between, earlier, &[])),
         }
         out.push(ev);
         window = out.len();
     }
-    out.append(&mut late);
+    let open = out.split_off(window);
+    let fresh = open.iter().copied().filter(|e| input(e) && read(e));
+    let order: Vec<&str> = late.iter().copied().chain(fresh).map(|e| e.id.as_str()).collect();
+    out.extend(placed(open, late, &order));
     out
+}
+
+/// `window` with the `late` inputs in it as `order` lists them: each before
+/// the first input of the window listed after it, else at the end.
+fn placed<'a>(mut window: Vec<&'a Event>, mut late: Vec<&'a Event>, order: &[&str]) -> Vec<&'a Event> {
+    let at = |e: &Event| order.iter().position(|id| *id == e.id.as_str());
+    late.sort_by_key(|e| at(e));
+    for l in late {
+        let i = window.iter().position(|e| input(e) && at(e) > at(l)).unwrap_or(window.len());
+        window.insert(i, l);
+    }
+    window
 }
 
 fn taken<'k>(kept: &'k Kept, start: &EventId) -> Option<Vec<&'k str>> {
@@ -82,6 +102,6 @@ fn input(e: &Event) -> bool {
 }
 
 /// Whether the rebuild counts `e` yet: a client event once processed.
-fn read(e: &Event) -> bool {
+pub(super) fn read(e: &Event) -> bool {
     !matches!(e.payload, EventPayload::User(_)) || e.processed_at.is_some()
 }

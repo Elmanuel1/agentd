@@ -112,7 +112,10 @@ impl EventPayload {
     pub fn answered_call(&self) -> Option<(&EventId, bool)> {
         match self {
             Self::User(UserEvent::ToolResult { tool_use_id, .. })
-            | Self::Agent(AgentEvent::ToolResult { tool_use_id, .. }) => Some((tool_use_id, false)),
+            | Self::Agent(AgentEvent::ToolResult { tool_use_id, .. })
+            | Self::Agent(AgentEvent::McpToolResult { mcp_tool_use_id: tool_use_id, .. }) => {
+                Some((tool_use_id, false))
+            }
             Self::User(UserEvent::CustomToolResult { custom_tool_use_id, .. }) => {
                 Some((custom_tool_use_id, true))
             }
