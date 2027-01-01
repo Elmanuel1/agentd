@@ -70,8 +70,8 @@ agentd sends each one over OTLP. The team that runs agentd picks the ones it nee
   count that leaves 0 before the backend receives its first export has no earlier 0 to compare with (A16), so those
   first turns, fires or deliveries do not show in a rate. agentd does not wait for a metrics backend before it takes
   work.
-- A rate of API availability does not show the 5xx answers of a method, route and status that come before the backend
-  receives that series' first export (A16). agentd records no 0 for those: a 0 for every route and status would add
-  many series.
+- A rate of API availability leaves out the answers of a method, route and status, good or 5xx, that come before the
+  backend receives that series' first export (A16). agentd records no 0 for those: a 0 for every route and status would
+  add many series.
 - A grader that fails is not in the turns SLI.
 - agentd does not export its version, so a dashboard cannot show when a new one started.
