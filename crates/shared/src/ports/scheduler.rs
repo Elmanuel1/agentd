@@ -91,7 +91,7 @@ pub struct ScheduleState {
 }
 
 /// Errors from the scheduler backend.
-#[derive(Debug, Clone, thiserror::Error)]
+#[derive(Clone, thiserror::Error)]
 pub enum SchedulerError {
     /// The spec is invalid (bad cron/timezone).
     #[error("invalid schedule: {0}")]
@@ -102,6 +102,17 @@ pub enum SchedulerError {
     /// Backend unavailable.
     #[error("scheduler unavailable: {0}")]
     Unavailable(String),
+}
+
+/// An invalid spec's kind alone: its text quotes the caller, and this is what a log line gets.
+impl std::fmt::Debug for SchedulerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidSpec(_) => f.write_str("InvalidSpec"),
+            Self::Unknown(id) => f.debug_tuple("Unknown").field(id).finish(),
+            Self::Unavailable(why) => f.debug_tuple("Unavailable").field(why).finish(),
+        }
+    }
 }
 
 /// Durable timer backend. Implementations MUST honor the fire contract

@@ -179,7 +179,6 @@ fn reasoning(msg: &Value) -> Option<String> {
 }
 
 impl NativeModelClient for OpenAiCompatModel {
-    #[tracing::instrument(skip_all, name = "engine.model::openai::complete", err(Debug, level = "debug"))]
     async fn complete(&self, req: ModelRequest) -> Result<ModelResponse, ModelError> {
         let url = format!("{}/chat/completions", self.base_url.trim_end_matches('/'));
         let v = send(self.http.post(url).bearer_auth(&self.api_key).json(&body(&req))).await?;

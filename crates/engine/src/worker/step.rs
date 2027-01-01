@@ -44,6 +44,7 @@ impl Loop {
         if let Err(e) = self.stores.steps.defer(&claim, 5).await {
             tracing::warn!(session = %claim.session, error = %e, "loop: could not release the step");
         }
+        shared::trace::failed("step_failed");
     }
 
     async fn run(&self, claim: &Claim) -> Result<(), BackendError> {

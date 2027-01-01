@@ -35,7 +35,7 @@ use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::metrics::SdkMeterProvider;
 use opentelemetry_sdk::trace::SdkTracerProvider;
 use tracing_subscriber::filter::{LevelFilter, filter_fn};
-use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::layer::{Identity, SubscriberExt};
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, Layer};
 
@@ -163,18 +163,17 @@ pub fn init(config: &TelemetryConfig) -> Result<Telemetry, String> {
             .with_filter(filter_fn(operation::wanted));
         let layer = spans.and_then(records).and_then(operations);
         telemetry = Telemetry { tracer: Some(tracer), meter: Some(meter), logger: Some(logger) };
-        Some(layer)
+        layer.boxed()
     } else {
-        None
+        Identity::new().with_filter(LevelFilter::OFF).boxed()
     };
     tracing_subscriber::registry().with(fmt).with(otel).try_init().map_err(|e| e.to_string())?;
     Ok(telemetry)
 }
 
-/// What a trace holds: not the exporters' own logs, nor a line that can hold a model's reply, which stays in
-/// the logs.
+/// What a trace holds: spans, and no log line, so no error text reaches one.
 pub(crate) fn on_spans(m: &tracing::Metadata<'_>) -> bool {
-    !exporter_internal(m) && !m.target().ends_with("::reply")
+    m.is_span() && !exporter_internal(m)
 }
 
 /// The exporters' own transport logs, which must not feed back into the log

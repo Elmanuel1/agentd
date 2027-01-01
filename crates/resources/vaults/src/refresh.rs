@@ -81,6 +81,14 @@ struct TokenBody {
 /// stored method sends it, and no scope.
 #[tracing::instrument(skip_all, name = "vaults.refresh::request_token")]
 pub async fn request_token(guard: &Guard, refresh: &OauthRefreshInput, caller: &Caller) -> Refreshed {
+    let refreshed = ask(guard, refresh, caller).await;
+    if matches!(refreshed, Refreshed::Failed(_)) {
+        shared::trace::failed("no_token");
+    }
+    refreshed
+}
+
+async fn ask(guard: &Guard, refresh: &OauthRefreshInput, caller: &Caller) -> Refreshed {
     let Ok(url) = refresh.token_endpoint.parse::<reqwest::Url>() else { return Refreshed::Failed(None) };
     let Ok(client) = guard.client(&url, TOKEN_TIMEOUT, caller).await else { return Refreshed::Failed(None) };
     let mut form = vec![("grant_type", "refresh_token"), ("refresh_token", refresh.refresh_token.expose())];

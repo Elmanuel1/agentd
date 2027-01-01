@@ -55,7 +55,6 @@ impl std::fmt::Debug for BedrockModel {
 }
 
 impl NativeModelClient for BedrockModel {
-    #[tracing::instrument(skip_all, name = "model.bedrock.complete", err(Debug, level = "debug"))]
     async fn complete(&self, mut req: ModelRequest) -> Result<ModelResponse, ModelError> {
         let unserved = || ModelError::fatal("not_served", format!("no Bedrock API serves `{}`", req.model));
         let api = APIS.into_iter().find(|api| api.serves(&req.model)).ok_or_else(unserved)?;
@@ -69,7 +68,6 @@ impl NativeModelClient for BedrockModel {
         api.call(&self.client, &req).await
     }
 
-    #[tracing::instrument(skip_all, name = "model.bedrock.limits", err(Debug, level = "debug"))]
     async fn limits(&self, model: &str) -> Result<Limits, ModelError> {
         let mut listed = lists();
         if listed.models.is_none() {

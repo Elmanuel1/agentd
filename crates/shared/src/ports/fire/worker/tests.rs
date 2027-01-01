@@ -205,3 +205,34 @@ async fn a_settlement_write_that_stalls_is_left_for_the_lease() {
     assert_eq!(ran.expect("the write is bounded"), 1);
     assert!(reported.lock().unwrap().is_empty(), "nothing is reported for an unwritten ending");
 }
+
+/// Writes a subscriber's lines to memory.
+#[derive(Clone, Default)]
+struct Lines(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Lines {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_fire_cut_at_its_limit_ends_its_operation_as_failed() {
+    let lines = Lines::default();
+    let writer = lines.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let (worker, _) = worker(Arc::new(Queue::default()));
+    let slow = claimed("deployment", "depl_slow", "0 * * * *", hourly_now());
+    worker.run(slow.spec.as_ref().unwrap(), slow.key.scheduled_at).await.unwrap_err();
+    let logged = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
+    assert!(logged.contains("scheduler.fires::run") && logged.contains("past its limit"), "{logged}");
+}

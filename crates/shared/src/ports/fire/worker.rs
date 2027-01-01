@@ -6,11 +6,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use rand::RngExt;
 use tokio::task::{JoinHandle, JoinSet};
 
 use super::{Claimed, FireError, FireRegistry, Outcome, jitter};
+use crate::ports::ScheduleSpec;
 
 /// Fires one replica runs at once.
 const CONCURRENT: usize = 16;
@@ -111,23 +112,26 @@ impl FireWorker {
             return self.end(c, Ending::Done(Outcome::Skipped), None).await;
         }
         let lag = (now - jitter::due_at(spec, at)).to_std().unwrap_or_default();
-        let ending = match tokio::time::timeout(RUN_LIMIT, self.registry.run(spec, at)).await {
-            Ok(Ok(())) => Ending::Done(Outcome::Ran),
-            Ok(Err(FireError::NoHandler(kind))) => {
+        let ending = match self.run(spec, at).await {
+            Ok(()) => Ending::Done(Outcome::Ran),
+            Err(FireError::NoHandler(kind)) => {
                 tracing::error!(%target, %at, %kind, "fires: no handler for the fire's kind; dropped");
                 Ending::Done(Outcome::Dropped)
             }
-            Ok(Err(e)) => {
+            Err(e) => {
                 tracing::warn!(%target, %at, attempt = c.token, error = %e, "fires: a fire failed; it runs again after its backoff");
-                Ending::Retried
-            }
-            Err(_) => {
-                tracing::warn!(%target, %at, attempt = c.token, "fires: a fire ran past its limit; it runs again after its backoff");
                 Ending::Retried
             }
         };
         let started = (ending != Ending::Done(Outcome::Dropped)).then_some(lag);
         self.end(c, ending, started).await
+    }
+
+    /// The fire, cut at its limit inside its span, which then says it failed.
+    #[tracing::instrument(skip_all, name = "scheduler.fires::run", err(Debug, level = "debug"))]
+    async fn run(&self, spec: &ScheduleSpec, at: DateTime<Utc>) -> Result<(), FireError> {
+        let late = |_| Err(FireError::Failed("it ran past its limit".into()));
+        tokio::time::timeout(RUN_LIMIT, self.registry.run(spec, at)).await.unwrap_or_else(late)
     }
 
     async fn end(&self, c: &Claimed, ending: Ending, lag: Option<Duration>) {

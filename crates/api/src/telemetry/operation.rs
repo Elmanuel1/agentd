@@ -3,27 +3,45 @@
 //! metric is labelled by area and outcome only, so the function and any id
 //! stay in the trace. Outcome is `ok`, `rejected` (the caller's request was
 //! refused: a 4xx, a missing or existing resource) or `error` (agentd or a
-//! dependency failed).
+//! dependency failed), which alone marks the span as failed.
 
+use std::sync::OnceLock;
 use std::time::Instant;
 
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Histogram, Meter};
+use opentelemetry::trace::{Status, TraceContextExt};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id};
-use tracing::{Event, Subscriber};
+use tracing::{Dispatch, Event, Subscriber, dispatcher::WeakDispatch};
+use tracing_opentelemetry::get_otel_context;
 use tracing_subscriber::Layer;
 use tracing_subscriber::layer::Context;
 use tracing_subscriber::registry::LookupSpan;
 
-/// Edges at the SLO latency thresholds (0.1 s, 0.5 s, 1 s, 5 s).
+/// Seconds, from a memory read to a model call.
 const SECONDS: [f64; 12] = [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0];
 
 /// Boundary spans with metrics of their own.
 const BOUNDARIES: [&str; 3] = ["http.", "db.", "port."];
 
+/// The kinds of the errors that refuse the caller: a blocked MCP host (`FireRefusal`), what an endpoint
+/// operation refuses (`EndpointError`) and a schedule that does not parse (`SchedulerError`).
+const REFUSALS: [&str; 8] = [
+    "EgressBlocked",
+    "InvalidUrl",
+    "InvalidId",
+    "TooManySecrets",
+    "LastSecret",
+    "Store(Exists)",
+    "Store(NotFound)",
+    "InvalidSpec",
+];
+
 pub(crate) struct OperationLayer {
     duration: Histogram<f64>,
+    /// The subscriber this layer is part of, through which it reaches a span's trace.
+    subscriber: OnceLock<WeakDispatch>,
 }
 
 struct Started {
@@ -39,7 +57,7 @@ impl OperationLayer {
             .with_description("Time each operation took, by area and outcome")
             .with_boundaries(SECONDS.to_vec())
             .build();
-        Self { duration }
+        Self { duration, subscriber: OnceLock::new() }
     }
 }
 
@@ -54,10 +72,12 @@ pub(crate) fn area(name: &str) -> &str {
 }
 
 /// The outcome an `#[instrument(err)]` error records: `rejected` for a refusal
-/// the caller can fix, `error` for anything else.
+/// the caller can fix, `error` for anything else. An `ApiError` says which by
+/// its status; any other error by its kind, matched whole.
 pub(crate) fn classify(error: &str) -> &'static str {
-    let rejected = error.contains("status: 4")
-        || ["NotFound", "AlreadyExists", "Exists(", "Conflict"].iter().any(|v| error.starts_with(v));
+    let api = error.strip_prefix("Api(").unwrap_or(error).strip_prefix("ApiError { status: ");
+    let status = api.and_then(|rest| rest.split(',').next()?.parse::<u16>().ok());
+    let rejected = status.map_or_else(|| REFUSALS.contains(&error), |s| (400..500).contains(&s));
     if rejected { "rejected" } else { "error" }
 }
 
@@ -83,6 +103,10 @@ impl<S> Layer<S> for OperationLayer
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
+    fn on_register_dispatch(&self, subscriber: &Dispatch) {
+        let _ = self.subscriber.set(subscriber.downgrade());
+    }
+
     fn on_new_span(&self, attrs: &Attributes<'_>, id: &Id, ctx: Context<'_, S>) {
         if !is_operation(attrs.metadata().name()) {
             return;
@@ -95,10 +119,16 @@ where
     fn on_event(&self, event: &Event<'_>, ctx: Context<'_, S>) {
         let mut text = ErrorText::default();
         event.record(&mut text);
-        if let Some(span) = ctx.event_span(event)
-            && let Some(started) = span.extensions_mut().get_mut::<Started>()
+        let outcome = classify(text.0.as_deref().unwrap_or_default());
+        let Some(span) = ctx.event_span(event) else { return };
+        // The lock on the extensions ends here: reaching the span's trace takes it again.
+        let operation = span.extensions_mut().get_mut::<Started>().map(|s| s.outcome = outcome).is_some();
+        if operation
+            && outcome == "error"
+            && let Some(subscriber) = self.subscriber.get().and_then(WeakDispatch::upgrade)
+            && let Some(trace) = get_otel_context(&span.id(), &subscriber)
         {
-            started.outcome = classify(text.0.as_deref().unwrap_or_default());
+            trace.span().set_status(Status::error(""));
         }
     }
 
@@ -117,6 +147,11 @@ where
 
 #[cfg(test)]
 mod tests {
+    use sessions::service::FireRefusal;
+    use shared::ApiError;
+    use shared::ports::SchedulerError;
+    use webhooks::{EndpointError, StoreError};
+
     use super::*;
 
     #[test]
@@ -133,8 +168,31 @@ mod tests {
     fn caller_refusals_are_rejected_not_errors() {
         assert_eq!(classify("ApiError { status: 404, error_type: NotFound, .. }"), "rejected");
         assert_eq!(classify("ApiError { status: 409, error_type: InvalidRequest, .. }"), "rejected");
-        assert_eq!(classify("NotFound"), "rejected");
-        assert_eq!(classify("NotFound(\"org_x\")"), "rejected");
+        let egress = FireRefusal::Api(ApiError::not_found("gone"));
+        assert_eq!(classify(&format!("{egress:?}")), "rejected");
+        assert_eq!(classify(&format!("{:?}", FireRefusal::EgressBlocked)), "rejected");
+        let text = || "caller's text".to_owned();
+        for refused in [
+            EndpointError::InvalidUrl(text()),
+            EndpointError::InvalidId(text()),
+            EndpointError::TooManySecrets,
+            EndpointError::LastSecret,
+            EndpointError::Store(StoreError::Exists(text())),
+            EndpointError::Store(StoreError::NotFound(text())),
+        ] {
+            let kind = format!("{refused:?}");
+            assert_eq!(classify(&kind), "rejected", "{kind}");
+            assert!(!kind.contains("caller's text"), "{kind}");
+        }
+        let schedule = format!("{:?}", SchedulerError::InvalidSpec(text()));
+        assert_eq!((classify(&schedule), schedule.as_str()), ("rejected", "InvalidSpec"));
+    }
+
+    #[test]
+    fn a_failure_whose_text_looks_like_a_refusal_is_an_error() {
+        assert_eq!(classify("Status(404)"), "error", "an outside service's status");
+        assert_eq!(classify("ModelError { kind: \"404\", message: \"status: 404\" }"), "error");
+        assert_eq!(classify("NotFoundElsewhere"), "error");
         assert_eq!(classify("ApiError { status: 500, error_type: ApiError }"), "error");
         assert_eq!(classify("ApiError { status: 529, error_type: OverloadedError }"), "error");
         assert_eq!(classify("Backend(BackendError(\"connection reset\"))"), "error");

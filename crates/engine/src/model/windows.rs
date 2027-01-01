@@ -8,6 +8,7 @@ use serde_json::Value;
 use super::anthropic::AnthropicModel;
 use super::http::json;
 use super::openai::OpenAiCompatModel;
+use super::retry::LIMITS_READ;
 use super::{Limits, ModelError};
 
 fn missing(model: &str) -> ModelError {
@@ -22,7 +23,7 @@ fn tokens(v: &Value, pointer: &str) -> Option<u32> {
 impl AnthropicModel {
     /// `max_input_tokens` and `max_tokens` of `model`.
     pub(super) async fn read_limits(&self, model: &str) -> Result<Limits, ModelError> {
-        let v = json(self.get(&format!("/v1/models/{model}"))).await?;
+        let v = json(self.get(&format!("/v1/models/{model}")).timeout(LIMITS_READ)).await?;
         let window = v.get("max_input_tokens").and_then(Value::as_u64).ok_or_else(|| missing(model))?;
         Ok(Limits { window, max_output: tokens(&v, "/max_tokens") })
     }
@@ -32,7 +33,7 @@ impl OpenAiCompatModel {
     /// `context_length` and `top_provider.max_completion_tokens` of `model`
     /// in the provider's list.
     pub(super) async fn read_limits(&self, model: &str) -> Result<Limits, ModelError> {
-        let v = json(self.get("/models")).await?;
+        let v = json(self.get("/models").timeout(LIMITS_READ)).await?;
         let mut listed = v.get("data").and_then(Value::as_array).into_iter().flatten();
         let m = listed.find(|m| m.get("id").and_then(Value::as_str) == Some(model));
         let window =

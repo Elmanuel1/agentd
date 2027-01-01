@@ -3,6 +3,7 @@
 //! never sooner than the provider's `retry-after`, up to the attempts and
 //! inside the step's deadline.
 
+use std::future::Future;
 use std::time::Duration;
 
 use rand::RngExt;
@@ -15,6 +16,9 @@ use crate::genai::Call;
 
 /// `error.type` of a call the step's deadline cancelled.
 const TIMEOUT: &str = "timeout";
+
+/// How long one read of a model's limits may take.
+pub(super) const LIMITS_READ: Duration = Duration::from_secs(30);
 
 /// What an attempt was for, in its failure's log line.
 const CALL: &str = "a model call";
@@ -54,7 +58,8 @@ impl Retry {
             call.attempt_failed(e);
             log_failed(CALL, &req.model, e);
         };
-        let answer = self.attempts(|| client.complete(req.clone()), failed).instrument(call.span()).await;
+        let tries = self.attempts(|left| attempt(left, client.complete(req.clone())), failed);
+        let answer = tries.instrument(call.span()).await;
         let outcome = if answer.is_ok() { "ok" } else { "error" };
         let provider = route(&req.model).map_or("unknown", |r| r.name());
         crate::metrics::model_call(provider, started.elapsed().as_secs_f64(), outcome);
@@ -65,15 +70,17 @@ impl Retry {
     /// `model`'s limits, read with the same retries as a call, so a
     /// transient failure of the provider's model list does not fail a turn.
     pub async fn limits(&self, client: &dyn ModelClient, model: &str) -> Result<Limits, ModelError> {
-        self.attempts(|| client.limits(model), |e| log_failed(LIMITS, model, e)).await
+        // A read ends by itself first, inside its span; only a wait for a list is cut here.
+        let read = |left: Duration| within(left.max(LIMITS_READ * 2), client.limits(model));
+        self.attempts(read, |e| log_failed(LIMITS, model, e)).await
     }
 
     /// Try until an answer, a fatal error, or the last try; `failed` hears
     /// of each try that failed.
     async fn attempts<T, F, Fut>(&self, try_once: F, failed: impl Fn(&ModelError)) -> Result<T, ModelError>
     where
-        F: Fn() -> Fut,
-        Fut: std::future::Future<Output = Result<T, ModelError>>,
+        F: Fn(Duration) -> Fut,
+        Fut: Future<Output = Result<T, ModelError>>,
     {
         let end = Instant::now() + self.deadline;
         let mut backoff = self.first;
@@ -81,8 +88,7 @@ impl Retry {
         loop {
             tried += 1;
             let left = end.saturating_duration_since(Instant::now());
-            let late = || Err(ModelError::retryable(TIMEOUT, "the step's deadline passed"));
-            let error = match tokio::time::timeout(left, try_once()).await.unwrap_or_else(|_| late()) {
+            let error = match try_once(left).await {
                 Ok(response) => return Ok(response),
                 Err(e) => e,
             };
@@ -99,8 +105,25 @@ impl Retry {
     }
 }
 
+/// One try at a model call. The step's deadline cuts it inside its span, which then says it failed.
+#[tracing::instrument(skip_all, name = "engine.model::retry::attempt", err(Debug, level = "debug"))]
+async fn attempt(
+    left: Duration,
+    reply: impl Future<Output = Result<ModelResponse, ModelError>>,
+) -> Result<ModelResponse, ModelError> {
+    within(left, reply).await
+}
+
+async fn within<T>(
+    left: Duration,
+    answer: impl Future<Output = Result<T, ModelError>>,
+) -> Result<T, ModelError> {
+    let late = |_| Err(ModelError::retryable(TIMEOUT, "the step's deadline passed"));
+    tokio::time::timeout(left, answer).await.unwrap_or_else(late)
+}
+
 /// One line for a failed attempt at `what`, whole, unless the provider's client left one. It can hold the
-/// model's reply, so its target ends in `::reply`, which telemetry keeps off spans.
+/// model's reply.
 pub(crate) fn log_failed(what: &str, model: &str, e: &ModelError) {
     if e.logged {
         return;
@@ -113,7 +136,7 @@ pub(crate) fn log_failed(what: &str, model: &str, e: &ModelError) {
     }
     macro_rules! line {
         ($level:ident) => {
-            tracing::$level!(target: "engine::model::reply", model, api, code, class, wait_ms, error = e.for_log(), "loop: {what} failed")
+            tracing::$level!(model, api, code, class, wait_ms, error = e.for_log(), "loop: {what} failed")
         };
     }
     match (OPERATOR.contains(&code), e.class) {

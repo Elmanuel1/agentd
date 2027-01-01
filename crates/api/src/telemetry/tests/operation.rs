@@ -1,8 +1,14 @@
+use engine::model::retry::Retry;
+use engine::model::{Limits, ModelError, ModelRequest, ModelResponse, NativeModelClient};
+use opentelemetry::trace::Status;
+use opentelemetry_sdk::trace::SpanData;
 use shared::ApiError;
 use tracing_subscriber::Layer;
 use tracing_subscriber::filter::filter_fn;
 
 use super::*;
+use crate::telemetry::db::statement_failed;
+use crate::telemetry::on_spans;
 use crate::telemetry::operation::{OperationLayer, wanted};
 
 #[tracing::instrument(skip_all, name = "sessions.service::create", err(Debug, level = "debug"))]
@@ -48,4 +54,86 @@ fn an_operation_is_one_sample_by_area_and_outcome() {
         .collect();
     samples.sort();
     assert_eq!(samples, [("error".to_owned(), 1), ("ok".to_owned(), 1), ("rejected".to_owned(), 1)]);
+}
+
+/// Traces and times operations as agentd does.
+struct Traced {
+    out: InMemorySpanExporter,
+    h: Harness,
+    _guard: tracing::subscriber::DefaultGuard,
+}
+
+fn traced() -> Traced {
+    let h = harness();
+    let out = InMemorySpanExporter::default();
+    let provider = SdkTracerProvider::builder().with_simple_exporter(out.clone()).build();
+    let spans =
+        tracing_opentelemetry::layer().with_tracer(provider.tracer("t")).with_filter(filter_fn(on_spans));
+    let operations = OperationLayer::new(&h.meters.meter("test")).with_filter(filter_fn(wanted));
+    let subscriber = tracing_subscriber::registry().with(spans.and_then(operations).boxed());
+    Traced { out, h, _guard: tracing::subscriber::set_default(subscriber) }
+}
+
+impl Traced {
+    fn spans(&self) -> Vec<SpanData> {
+        self.out.get_finished_spans().unwrap()
+    }
+}
+
+#[test]
+fn only_an_operation_that_failed_marks_its_span_and_no_error_text_is_on_one() {
+    let t = traced();
+    create(None).unwrap();
+    create(Some(ApiError::not_found("the caller's text"))).unwrap_err();
+    recovers().unwrap();
+    create(Some(ApiError::internal("the store's text"))).unwrap_err();
+    let spans = t.spans();
+    let statuses: Vec<&Status> = spans.iter().map(|s| &s.status).collect();
+    assert_eq!(statuses, [&Status::Unset, &Status::Unset, &Status::Unset, &Status::error("")]);
+    assert!(spans.iter().all(|s| s.events.is_empty()), "{spans:?}");
+    assert!(!format!("{spans:?}").contains("'s text"), "{spans:?}");
+}
+
+#[test]
+fn an_operation_that_returns_no_error_reports_its_own() {
+    let t = traced();
+    tracing::info_span!("engine.step").in_scope(|| shared::trace::failed("step_failed"));
+    assert_eq!(t.spans()[0].status, Status::error(""));
+    let samples = t.h.histogram("agentd.operation.duration");
+    assert_eq!(attr(&samples[0].0, "outcome"), Some(&Value::from("error")));
+}
+
+#[test]
+fn a_statement_that_failed_marks_its_span_and_a_refused_one_does_not() {
+    use diesel::result::{DatabaseErrorKind, Error};
+    let t = traced();
+    let unique = Error::DatabaseError(DatabaseErrorKind::UniqueViolation, Box::new("taken".to_owned()));
+    for error in [unique, Error::RollbackTransaction] {
+        tracing::info_span!("db.statement").in_scope(|| statement_failed("INSERT", &error));
+    }
+    let statuses: Vec<Status> = t.spans().into_iter().map(|s| s.status).collect();
+    assert_eq!(statuses, [Status::Unset, Status::error("")]);
+}
+
+/// Never answers.
+struct Silent;
+
+impl NativeModelClient for Silent {
+    async fn complete(&self, _: ModelRequest) -> Result<ModelResponse, ModelError> {
+        std::future::pending().await
+    }
+    async fn limits(&self, _: &str) -> Result<Limits, ModelError> {
+        std::future::pending().await
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_model_call_cut_by_its_deadline_failed() {
+    let t = traced();
+    let request = ModelRequest { model: "claude-haiku-4-5".into(), ..ModelRequest::default() };
+    Retry::default().call(&Silent, request).await.unwrap_err();
+    let samples = t.h.histogram("agentd.operation.duration");
+    assert_eq!(samples.len(), 1);
+    assert_eq!(attr(&samples[0].0, "agentd.area"), Some(&Value::from("engine")));
+    assert_eq!(attr(&samples[0].0, "outcome"), Some(&Value::from("error")));
 }

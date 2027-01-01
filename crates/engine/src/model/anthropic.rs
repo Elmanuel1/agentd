@@ -76,7 +76,6 @@ pub fn parse(v: &Value) -> Result<ModelResponse, ModelError> {
 }
 
 impl NativeModelClient for AnthropicModel {
-    #[tracing::instrument(skip_all, name = "engine.model::anthropic::complete", err(Debug, level = "debug"))]
     async fn complete(&self, req: ModelRequest) -> Result<ModelResponse, ModelError> {
         let resp = self
             .http

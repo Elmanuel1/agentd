@@ -1,4 +1,4 @@
-use opentelemetry::trace::{SpanKind, TracerProvider};
+use opentelemetry::trace::{SpanKind, Status, TracerProvider};
 use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider, SpanData};
 use sessions::events::ModelUsage;
 use tracing_subscriber::layer::SubscriberExt;
@@ -50,6 +50,8 @@ fn a_failed_call_names_its_last_error_and_a_dropped_one_is_cancelled() {
     let failed = exported(|| Call::start("claude-opus-5-5").end(&Err(error)));
     assert_eq!(attribute(&failed, "error.type").as_deref(), Some("ThrottlingException"));
     assert_eq!(attribute(&failed, "gen_ai.provider.name").as_deref(), Some("anthropic"));
+    assert_eq!(failed.status, Status::error("ThrottlingException"));
     let dropped = exported(|| drop(Call::start("openrouter/openai/gpt-6-luna")));
     assert_eq!(attribute(&dropped, "error.type").as_deref(), Some("cancelled"), "E144");
+    assert_eq!(dropped.status, Status::Unset, "agentd did as it was asked");
 }
