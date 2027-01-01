@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use rand::RngExt;
 use tokio::task::{JoinHandle, JoinSet};
 
-use super::{Claimed, FireError, FireRegistry, Outcome, jitter};
+use super::{Claimed, FireError, FireRegistry, Fired, Outcome, jitter};
 use crate::ports::ScheduleSpec;
 
 /// Fires one replica runs at once.
@@ -29,6 +29,8 @@ const BACKOFF_LAST_MS: u64 = 300_000;
 pub enum Ending {
     /// It is done, for `Outcome`.
     Done(Outcome),
+    /// It recorded a run that failed: done, as [`Outcome::Ran`] in the queue.
+    Failed,
     /// It failed and runs again after its backoff.
     Retried,
 }
@@ -113,7 +115,11 @@ impl FireWorker {
         }
         let lag = (now - jitter::due_at(spec, at)).to_std().unwrap_or_default();
         let ending = match self.run(spec, at).await {
-            Ok(()) => Ending::Done(Outcome::Ran),
+            Ok(Fired::Ran) => Ending::Done(Outcome::Ran),
+            Ok(Fired::Failed) => {
+                tracing::warn!(%target, %at, "fires: a fire's run failed; its error is on the run");
+                Ending::Failed
+            }
             Err(FireError::NoHandler(kind)) => {
                 tracing::error!(%target, %at, %kind, "fires: no handler for the fire's kind; dropped");
                 Ending::Done(Outcome::Dropped)
@@ -129,7 +135,7 @@ impl FireWorker {
 
     /// The fire, cut at its limit inside its span, which then says it failed.
     #[tracing::instrument(skip_all, name = "scheduler.fires::run", err(Debug, level = "debug"))]
-    async fn run(&self, spec: &ScheduleSpec, at: DateTime<Utc>) -> Result<(), FireError> {
+    async fn run(&self, spec: &ScheduleSpec, at: DateTime<Utc>) -> Result<Fired, FireError> {
         let late = |_| Err(FireError::Failed("it ran past its limit".into()));
         tokio::time::timeout(RUN_LIMIT, self.registry.run(spec, at)).await.unwrap_or_else(late)
     }
@@ -137,6 +143,7 @@ impl FireWorker {
     async fn end(&self, c: &Claimed, ending: Ending, lag: Option<Duration>) {
         let write = match ending {
             Ending::Done(outcome) => self.registry.claims.finish(c, outcome),
+            Ending::Failed => self.registry.claims.finish(c, Outcome::Ran),
             Ending::Retried => self.registry.claims.retry(c, Utc::now() + backoff(c.token)),
         };
         let written = tokio::time::timeout(SETTLE_LIMIT, write)

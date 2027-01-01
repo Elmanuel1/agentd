@@ -43,8 +43,8 @@ impl NativeFireClaims for Queue {
     }
 }
 
-/// Handles `deployment` fires: `depl_ok` and `depl_error` (a recorded
-/// business failure) succeed, `depl_down` fails, `depl_slow` outruns the limit.
+/// Handles `deployment` fires: `depl_ok` runs, `depl_error` records a failed
+/// run, `depl_down` fails, `depl_slow` outruns the limit.
 struct Handler;
 
 #[async_trait]
@@ -52,14 +52,15 @@ impl FireHandler for Handler {
     fn kind(&self) -> &'static str {
         "deployment"
     }
-    async fn fire(&self, _: &AuthContext, id: &str, _: DateTime<Utc>) -> Result<(), FireError> {
+    async fn fire(&self, _: &AuthContext, id: &str, _: DateTime<Utc>) -> Result<Fired, FireError> {
         match id {
+            "depl_error" => Ok(Fired::Failed),
             "depl_down" => Err(FireError::Failed("database unavailable".into())),
             "depl_slow" => {
                 tokio::time::sleep(RUN_LIMIT + Duration::from_secs(1)).await;
-                Ok(())
+                Ok(Fired::Ran)
             }
-            _ => Ok(()),
+            _ => Ok(Fired::Ran),
         }
     }
 }
@@ -147,11 +148,10 @@ async fn each_fire_ends_as_its_run_did() {
     );
     let reported = reported.lock().unwrap().clone();
     assert_eq!(reported.iter().filter(|(e, _)| *e == Ending::Retried).count(), 2);
-    assert_eq!(reported.iter().filter(|(e, _)| *e == Ending::Done(Outcome::Ran)).count(), 2);
-    assert!(
-        reported.iter().filter(|(e, _)| *e == Ending::Done(Outcome::Ran)).all(|(_, lag)| lag.is_some()),
-        "a run reports its lag"
-    );
+    for ending in [Ending::Done(Outcome::Ran), Ending::Failed] {
+        let lags: Vec<_> = reported.iter().filter(|(e, _)| *e == ending).map(|(_, lag)| *lag).collect();
+        assert!(matches!(lags[..], [Some(_)]), "one fire, with its lag, ended {ending:?}: {lags:?}");
+    }
     assert!(
         reported
             .iter()

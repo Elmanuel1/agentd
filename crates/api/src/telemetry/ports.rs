@@ -12,7 +12,7 @@ use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use opentelemetry::KeyValue;
 use shared::ports::blobs::{BlobError, BlobStore, NativeBlobStore, Page};
-use shared::ports::fire::{FireError, FireHandler};
+use shared::ports::fire::{FireError, FireHandler, Fired};
 use shared::ports::keys::{AdminKeySource, KeyError, KeySource};
 use shared::ports::secrets::{SecretError, SecretKey, SecretStore, SecretString};
 use shared::{AdminContext, AuthContext};
@@ -129,7 +129,7 @@ impl<T: FireHandler + ?Sized> FireHandler for Observed<T> {
         tenant: &AuthContext,
         id: &str,
         scheduled_at: DateTime<Utc>,
-    ) -> Result<(), FireError> {
+    ) -> Result<Fired, FireError> {
         self.run("fires", self.inner.kind(), self.inner.fire(tenant, id, scheduled_at)).await
     }
 }

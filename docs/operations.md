@@ -66,6 +66,7 @@ A `self_hosted` environment's tools run on the customer's worker (`ant beta:work
 | `agentd.retention.last_success` | older than 15 minutes while retention is set | retention stopped: read its `warn` lines |
 | `agentd.scheduler.fires.due` (max across replicas) | above 0 for 5 minutes | due fires wait: the workers are failing or behind; read the `fires:` log lines and `agentd.scheduler.fires` with outcome `retried` |
 | `agentd.scheduler.fire.lag` p99 | over 60 s | fires start late: check the database's load and the fire handlers' `warn` lines |
+| `agentd.scheduler.fires` with outcome `failed` | any | a scheduled run could not create its session: the `WARN` line `fires: a fire's run failed` names the deployment, and `GET /v1/deployment_runs?deployment_id=<id>&has_error=true` gives the error |
 | `agentd.scheduler.fires` with outcome `skipped` or `dropped` | any | an occurrence did not run: `skipped` ran out of time before its following occurrence; `dropped` has no handler or an unreadable spec (its `ERROR` line names the target) |
 
 ### A refused internal address

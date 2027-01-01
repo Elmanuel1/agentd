@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared::AuthContext;
 use shared::ports::FireTarget;
-use shared::ports::fire::{FireError, FireHandler};
+use shared::ports::fire::{FireError, FireHandler, Fired};
 
 use crate::service::DreamsService;
 use crate::types::DreamId;
@@ -49,7 +49,11 @@ impl FireHandler for DreamFire {
         tenant: &AuthContext,
         id: &str,
         _scheduled_at: DateTime<Utc>,
-    ) -> Result<(), FireError> {
-        self.service.fire(tenant, id, false).await.map(|_| ()).map_err(|e| FireError::Failed(e.to_string()))
+    ) -> Result<Fired, FireError> {
+        self.service
+            .fire(tenant, id, false)
+            .await
+            .map(|_| Fired::Ran)
+            .map_err(|e| FireError::Failed(e.to_string()))
     }
 }

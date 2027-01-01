@@ -15,7 +15,7 @@ use diesel::sql_types::{Bool, Nullable, Text, Timestamptz};
 use diesel_async::RunQueryDsl;
 use shared::AuthContext;
 use shared::ports::changes::{Change, ChangeHandler};
-use shared::ports::fire::{FireError, FireHandler, FireRegistry, FireWorker};
+use shared::ports::fire::{FireError, FireHandler, FireRegistry, FireWorker, Fired};
 use shared::ports::{
     FakeScheduler, FireTarget, ScheduleChange, ScheduleSpec, SchedulerError, SchedulerPort, TenantRef,
 };
@@ -55,7 +55,7 @@ impl FireHandler for Seen {
         "schedtest"
     }
 
-    async fn fire(&self, _: &AuthContext, id: &str, at: DateTime<Utc>) -> Result<(), FireError> {
+    async fn fire(&self, _: &AuthContext, id: &str, at: DateTime<Utc>) -> Result<Fired, FireError> {
         self.fires.lock().unwrap().push((id.to_owned(), at));
         let mut failing = self.failing.lock().unwrap();
         match failing.get_mut(id) {
@@ -63,7 +63,7 @@ impl FireHandler for Seen {
                 *left -= 1;
                 Err(FireError::Failed("down".into()))
             }
-            _ => Ok(()),
+            _ => Ok(Fired::Ran),
         }
     }
 }

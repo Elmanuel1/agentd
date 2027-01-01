@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, DurationRound, Utc};
 use scheduler_temporal::{TemporalConfig, TemporalScheduler, spawn_worker};
 use shared::AuthContext;
-use shared::ports::fire::{FireError, FireHandler, FireRegistry, FireWorker};
+use shared::ports::fire::{FireError, FireHandler, FireRegistry, FireWorker, Fired};
 use shared::ports::{FireTarget, ScheduleSpec, SchedulerError, SchedulerPort, TenantRef};
 use store_postgres::{PgBackend, PgFireClaims};
 use tokio::task::JoinSet;
@@ -107,9 +107,9 @@ impl FireHandler for Seen {
         "temporaltest"
     }
 
-    async fn fire(&self, _: &AuthContext, id: &str, at: DateTime<Utc>) -> Result<(), FireError> {
+    async fn fire(&self, _: &AuthContext, id: &str, at: DateTime<Utc>) -> Result<Fired, FireError> {
         self.0.lock().unwrap().push((id.to_owned(), at));
-        Ok(())
+        Ok(Fired::Ran)
     }
 }
 
