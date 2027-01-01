@@ -6,11 +6,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use rand::RngExt;
 use tokio::task::{JoinHandle, JoinSet};
 
-use super::{Claimed, FireError, FireRegistry, Outcome, jitter};
+use super::{Claimed, FireError, FireRegistry, Fired, Outcome, jitter};
+use crate::ports::ScheduleSpec;
 
 /// Fires one replica runs at once.
 const CONCURRENT: usize = 16;
@@ -28,6 +29,8 @@ const BACKOFF_LAST_MS: u64 = 300_000;
 pub enum Ending {
     /// It is done, for `Outcome`.
     Done(Outcome),
+    /// It ran and could not create its session: done, as [`Outcome::Ran`] in the queue.
+    SessionFailed,
     /// It failed and runs again after its backoff.
     Retried,
 }
@@ -111,18 +114,18 @@ impl FireWorker {
             return self.end(c, Ending::Done(Outcome::Skipped), None).await;
         }
         let lag = (now - jitter::due_at(spec, at)).to_std().unwrap_or_default();
-        let ending = match tokio::time::timeout(RUN_LIMIT, self.registry.run(spec, at)).await {
-            Ok(Ok(())) => Ending::Done(Outcome::Ran),
-            Ok(Err(FireError::NoHandler(kind))) => {
+        let ending = match self.run(spec, at).await {
+            Ok(Fired::Ran) => Ending::Done(Outcome::Ran),
+            Ok(Fired::SessionFailed) => {
+                tracing::warn!(%target, %at, "fires: a fire could not create its session; the error is on its run");
+                Ending::SessionFailed
+            }
+            Err(FireError::NoHandler(kind)) => {
                 tracing::error!(%target, %at, %kind, "fires: no handler for the fire's kind; dropped");
                 Ending::Done(Outcome::Dropped)
             }
-            Ok(Err(e)) => {
+            Err(e) => {
                 tracing::warn!(%target, %at, attempt = c.token, error = %e, "fires: a fire failed; it runs again after its backoff");
-                Ending::Retried
-            }
-            Err(_) => {
-                tracing::warn!(%target, %at, attempt = c.token, "fires: a fire ran past its limit; it runs again after its backoff");
                 Ending::Retried
             }
         };
@@ -130,9 +133,17 @@ impl FireWorker {
         self.end(c, ending, started).await
     }
 
+    /// The fire, cut at its limit inside its span, which then says it failed.
+    #[tracing::instrument(skip_all, name = "scheduler.fires::run", err(Debug, level = "debug"))]
+    async fn run(&self, spec: &ScheduleSpec, at: DateTime<Utc>) -> Result<Fired, FireError> {
+        let late = |_| Err(FireError::Failed("it ran past its limit".into()));
+        tokio::time::timeout(RUN_LIMIT, self.registry.run(spec, at)).await.unwrap_or_else(late)
+    }
+
     async fn end(&self, c: &Claimed, ending: Ending, lag: Option<Duration>) {
         let write = match ending {
             Ending::Done(outcome) => self.registry.claims.finish(c, outcome),
+            Ending::SessionFailed => self.registry.claims.finish(c, Outcome::Ran),
             Ending::Retried => self.registry.claims.retry(c, Utc::now() + backoff(c.token)),
         };
         let written = tokio::time::timeout(SETTLE_LIMIT, write)

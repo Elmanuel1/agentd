@@ -28,6 +28,7 @@ impl UserProfilesService {
     }
 
     /// `POST /v1/user_profiles`: always a new profile, whatever its `reference_id`.
+    #[tracing::instrument(skip_all, name = "user.profiles.service::create", err(Debug, level = "debug"))]
     pub async fn create(
         &self,
         ctx: &AuthContext,
@@ -39,11 +40,13 @@ impl UserProfilesService {
     }
 
     /// `GET /v1/user_profiles/{id}`.
+    #[tracing::instrument(skip_all, name = "user.profiles.service::get", err(Debug, level = "debug"))]
     pub async fn get(&self, ctx: &AuthContext, raw_id: &str) -> Result<UserProfile, ApiError> {
         self.store.get(&ctx.org, &parse_id(raw_id)?).await.map_err(map_store)
     }
 
     /// `GET /v1/user_profiles`: the page, and the profile after it when there is one.
+    #[tracing::instrument(skip_all, name = "user.profiles.service::list", err(Debug, level = "debug"))]
     pub async fn list(
         &self,
         ctx: &AuthContext,
@@ -56,6 +59,7 @@ impl UserProfilesService {
     }
 
     /// `POST /v1/user_profiles/{id}`.
+    #[tracing::instrument(skip_all, name = "user.profiles.service::update", err(Debug, level = "debug"))]
     pub async fn update(
         &self,
         ctx: &AuthContext,
@@ -69,6 +73,7 @@ impl UserProfilesService {
     }
 
     /// `DELETE /v1/user_profiles/{id}`. Its sessions keep its id.
+    #[tracing::instrument(skip_all, name = "user.profiles.service::delete", err(Debug, level = "debug"))]
     pub async fn delete(&self, ctx: &AuthContext, raw_id: &str) -> Result<UserProfileId, ApiError> {
         let id = parse_id(raw_id)?;
         self.store.delete(&ctx.org, &id).await.map_err(map_store)?;
@@ -77,6 +82,7 @@ impl UserProfilesService {
 
     /// Refuse a profile a request may not name: live answers a malformed id
     /// and one the organization does not have alike, with a 400.
+    #[tracing::instrument(skip_all, name = "user.profiles.service::check_named", err(Debug, level = "debug"))]
     pub async fn check_named(&self, ctx: &AuthContext, raw_id: &str) -> Result<(), ApiError> {
         let unknown = || ApiError::invalid_request("anthropic-user-profile-id: user profile not found");
         let id = UserProfileId::parse(raw_id).map_err(|_| unknown())?;

@@ -76,27 +76,29 @@ impl PgDeliveryMarks {
         Arc::new(Self { backend })
     }
 
-    async fn mark(&self, column: &str, id: &str, key: &str, attempt: i64) -> Result<(), BackendError> {
+    /// Whether this was the delivery's first end: a later one leaves it as it is.
+    async fn mark(&self, column: &str, id: &str, key: &str, attempt: i64) -> Result<bool, BackendError> {
         let mut conn = self.backend.diesel.write().await.map_err(BackendError::new)?;
         diesel::sql_query(format!(
-            "UPDATE webhook_deliveries SET {column} = now(), attempt = $3 WHERE webhook_id = $1 AND endpoint_key = $2"
+            "UPDATE webhook_deliveries SET {column} = now(), attempt = $3 \
+             WHERE webhook_id = $1 AND endpoint_key = $2 AND delivered_at IS NULL AND dropped_at IS NULL"
         ))
         .bind::<Text, _>(id)
         .bind::<Text, _>(key)
         .bind::<BigInt, _>(attempt)
         .execute(&mut conn)
         .await
-        .map(drop)
+        .map(|rows| rows > 0)
         .map_err(BackendError::new)
     }
 }
 
 impl NativeDeliveryMarks for PgDeliveryMarks {
-    async fn delivered(&self, id: &str, key: &str, attempt: i64) -> Result<(), BackendError> {
+    async fn delivered(&self, id: &str, key: &str, attempt: i64) -> Result<bool, BackendError> {
         self.mark("delivered_at", id, key, attempt).await
     }
 
-    async fn dropped(&self, id: &str, key: &str, attempt: i64) -> Result<(), BackendError> {
+    async fn dropped(&self, id: &str, key: &str, attempt: i64) -> Result<bool, BackendError> {
         self.mark("dropped_at", id, key, attempt).await
     }
 }

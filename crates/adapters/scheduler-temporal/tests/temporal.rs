@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, DurationRound, Utc};
 use scheduler_temporal::{TemporalConfig, TemporalScheduler, spawn_worker};
 use shared::AuthContext;
-use shared::ports::fire::{FireError, FireHandler, FireRegistry, FireWorker};
+use shared::ports::fire::{FireError, FireHandler, FireRegistry, FireWorker, Fired};
 use shared::ports::{FireTarget, ScheduleSpec, SchedulerError, SchedulerPort, TenantRef};
 use store_postgres::{PgBackend, PgFireClaims};
 use tokio::task::JoinSet;
@@ -81,6 +81,22 @@ async fn pause_and_unpause_reach_the_temporal_schedule() {
     assert!(matches!(sink.upsert(invalid).await, Err(SchedulerError::InvalidSpec(_))));
 }
 
+#[tokio::test]
+async fn a_missing_namespace_is_unavailable_and_not_a_missing_schedule() {
+    let Some(config) = config() else { return };
+    let missing = TemporalConfig { namespace: "agentd-missing".into(), ..config };
+    let sink = TemporalScheduler::connect(missing).await.unwrap();
+    let s = spec("0 3 * * *");
+    for answer in [
+        sink.upsert(s.clone()).await,
+        sink.pause(&s.target).await,
+        sink.unpause(&s.target).await,
+        sink.delete(&s.target).await,
+    ] {
+        assert!(matches!(answer, Err(SchedulerError::Unavailable(_))), "{answer:?}");
+    }
+}
+
 /// Records each fire it is handed.
 #[derive(Default)]
 struct Seen(Mutex<Vec<(String, DateTime<Utc>)>>);
@@ -91,9 +107,9 @@ impl FireHandler for Seen {
         "temporaltest"
     }
 
-    async fn fire(&self, _: &AuthContext, id: &str, at: DateTime<Utc>) -> Result<(), FireError> {
+    async fn fire(&self, _: &AuthContext, id: &str, at: DateTime<Utc>) -> Result<Fired, FireError> {
         self.0.lock().unwrap().push((id.to_owned(), at));
-        Ok(())
+        Ok(Fired::Ran)
     }
 }
 
@@ -136,14 +152,4 @@ async fn a_schedule_on_the_temporal_sink_fires_through_the_queue_once() {
     drain(&worker).await;
     let again = seen.0.lock().unwrap().iter().filter(|(id, when)| *id == s.target.id && *when == at).count();
     assert_eq!(again, 1, "once");
-}
-
-#[tokio::test]
-async fn a_create_in_a_missing_namespace_is_an_error_not_applied() {
-    let Some(config) = config() else { return };
-    let config =
-        TemporalConfig { namespace: format!("agentd-missing-{}", Utc::now().timestamp_micros()), ..config };
-    let sink = TemporalScheduler::connect(config).await.unwrap();
-    let err = sink.upsert(spec("0 3 * * *")).await.unwrap_err();
-    assert!(matches!(err, SchedulerError::Unavailable(_)), "{err:?}");
 }

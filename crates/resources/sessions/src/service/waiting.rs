@@ -61,6 +61,11 @@ impl SessionsService {
     /// `user.tool_result` for its session's `agent.tool_use` calls and
     /// `user.custom_tool_result` for its `agent.custom_tool_use` calls, each
     /// not yet answered.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::waiting::send_results",
+        err(Debug, level = "debug")
+    )]
     pub async fn send_results(
         &self,
         ctx: &AuthContext,

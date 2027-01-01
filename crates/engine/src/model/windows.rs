@@ -43,11 +43,15 @@ impl OpenAiCompatModel {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use axum::routing::get;
     use axum::{Json, Router};
     use serde_json::json;
 
     use crate::model::{Limits, ModelClient, ModelRouter, ProviderConfig};
+
+    const LEFT: Duration = Duration::from_secs(5);
 
     #[tokio::test]
     async fn each_provider_s_list_gives_the_limits_once() {
@@ -80,14 +84,21 @@ mod tests {
         })
         .unwrap();
         let haiku = Limits { window: 200_000, max_output: Some(64_000) };
-        assert_eq!(router.limits("claude-haiku-4-5").await.unwrap(), haiku);
-        assert_eq!(router.limits("claude-haiku-4-5").await.unwrap(), haiku);
+        assert_eq!(router.limits("claude-haiku-4-5", LEFT).await.unwrap(), haiku);
+        assert_eq!(router.limits("claude-haiku-4-5", LEFT).await.unwrap(), haiku);
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1, "read once per process");
         let x = Limits { window: 400_000, max_output: Some(8_000) };
-        assert_eq!(router.limits("openrouter/openai/gpt-x").await.unwrap(), x);
+        assert_eq!(router.limits("openrouter/openai/gpt-x", LEFT).await.unwrap(), x);
         let y = Limits { window: 100_000, max_output: None };
-        assert_eq!(router.limits("openrouter/openai/gpt-y").await.unwrap(), y, "a list with no output cap");
-        assert!(router.limits("openrouter/openai/unlisted").await.is_err(), "a model with no window fails");
+        assert_eq!(
+            router.limits("openrouter/openai/gpt-y", LEFT).await.unwrap(),
+            y,
+            "a list with no output cap"
+        );
+        assert!(
+            router.limits("openrouter/openai/unlisted", LEFT).await.is_err(),
+            "a model with no window fails"
+        );
     }
 }
 

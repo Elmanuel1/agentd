@@ -41,7 +41,7 @@ impl FireHandler for Failing {
     fn kind(&self) -> &'static str {
         "deployment"
     }
-    async fn fire(&self, _: &AuthContext, _: &str, _: DateTime<Utc>) -> Result<(), FireError> {
+    async fn fire(&self, _: &AuthContext, _: &str, _: DateTime<Utc>) -> Result<Fired, FireError> {
         Err(FireError::Failed("boom".into()))
     }
 }
@@ -57,10 +57,10 @@ impl FireHandler for Recording {
     fn kind(&self) -> &'static str {
         "deployment"
     }
-    async fn fire(&self, tenant: &AuthContext, id: &str, at: DateTime<Utc>) -> Result<(), FireError> {
+    async fn fire(&self, tenant: &AuthContext, id: &str, at: DateTime<Utc>) -> Result<Fired, FireError> {
         self.fires.lock().unwrap().push((tenant.clone(), id.to_owned(), at));
         self.writers.lock().unwrap().push(Writer::current());
-        Ok(())
+        Ok(Fired::Ran)
     }
 }
 

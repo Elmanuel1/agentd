@@ -14,6 +14,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 use sessions::steps::{Claim, NativeSteps, StepCounts, StepEnd, StepWrite, Steps};
 use sessions::store::StoreError;
+use sessions::types::ThreadId;
 use shared::net::Guard;
 
 use super::common::{Auth, KEY, Rig, request, send_to};
@@ -776,7 +777,12 @@ impl NativeSteps for FailOnce {
         landed
     }
 
-    async fn commit(&self, claim: &Claim, end: StepEnd, write: StepWrite<'_>) -> Result<bool, StoreError> {
+    async fn commit(
+        &self,
+        claim: &Claim,
+        end: StepEnd,
+        write: StepWrite<'_>,
+    ) -> Result<Option<Vec<ThreadId>>, StoreError> {
         self.fails(&write)?;
         self.0.commit(claim, end, write).await
     }

@@ -12,7 +12,7 @@ use super::store::{StoreError, WebhookEndpointsStore};
 use super::types::{EndpointResource, WebhookEndpoint};
 
 /// Why an endpoint or secret operation was refused.
-#[derive(Debug, Clone, thiserror::Error)]
+#[derive(Clone, thiserror::Error)]
 pub enum EndpointError {
     /// The URL is not one deliveries may be posted to.
     #[error("{0}")]
@@ -31,6 +31,21 @@ pub enum EndpointError {
     Store(#[from] StoreError),
 }
 
+/// A refusal's kind alone: its text can quote the caller, and this is what a log line gets.
+impl std::fmt::Debug for EndpointError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::InvalidUrl(_) => "InvalidUrl",
+            Self::InvalidId(_) => "InvalidId",
+            Self::TooManySecrets => "TooManySecrets",
+            Self::LastSecret => "LastSecret",
+            Self::Store(StoreError::Exists(_)) => "Store(Exists)",
+            Self::Store(StoreError::NotFound(_)) => "Store(NotFound)",
+            Self::Store(StoreError::Backend(e)) => return write!(f, "Store(Backend({e:?}))"),
+        })
+    }
+}
+
 /// Making, listing, disabling and deleting an organization's endpoints.
 #[derive(Clone)]
 pub struct WebhookEndpoints {
@@ -45,6 +60,11 @@ impl WebhookEndpoints {
 
     /// A new endpoint of `org` posting to `url`, with the id `id` or a generated `whep_…` one, and its first
     /// secret: the only time the secret's value is returned.
+    #[tracing::instrument(
+        skip_all,
+        name = "webhooks.endpoints::service::create",
+        err(Debug, level = "debug")
+    )]
     pub async fn create(
         &self,
         org: &str,
@@ -71,17 +91,24 @@ impl WebhookEndpoints {
     }
 
     /// `org`'s endpoints.
+    #[tracing::instrument(skip_all, name = "webhooks.endpoints::service::list", err(Debug, level = "debug"))]
     pub async fn list(&self, org: &str) -> Result<Vec<WebhookEndpoint>, EndpointError> {
         Ok(self.store.list(org).await?)
     }
 
     /// `org`'s endpoint `id`.
+    #[tracing::instrument(skip_all, name = "webhooks.endpoints::service::get", err(Debug, level = "debug"))]
     pub async fn get(&self, org: &str, id: &str) -> Result<WebhookEndpoint, EndpointError> {
         Ok(self.store.get(org, id).await?)
     }
 
     /// Stop or restart events to `org`'s endpoint `id`; once it commits, its queued deliveries
     /// are dropped.
+    #[tracing::instrument(
+        skip_all,
+        name = "webhooks.endpoints::service::set_enabled",
+        err(Debug, level = "debug")
+    )]
     pub async fn set_enabled(&self, org: &str, id: &str, enabled: bool) -> Result<(), EndpointError> {
         self.store.set_enabled(org, id, enabled).await?;
         tracing::info!(endpoint = %id, organization = %org, enabled, "webhooks: endpoint changed");
@@ -89,6 +116,11 @@ impl WebhookEndpoints {
     }
 
     /// Delete `org`'s endpoint `id` with its secrets and its deliveries not yet sent.
+    #[tracing::instrument(
+        skip_all,
+        name = "webhooks.endpoints::service::delete",
+        err(Debug, level = "debug")
+    )]
     pub async fn delete(&self, org: &str, id: &str) -> Result<(), EndpointError> {
         self.store.delete(org, id).await?;
         tracing::info!(endpoint = %id, organization = %org, "webhooks: endpoint deleted");

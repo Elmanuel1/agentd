@@ -36,6 +36,7 @@ pub mod schedule;
 pub mod scope;
 pub mod tenancy;
 pub mod time;
+pub mod trace;
 pub mod usage;
 
 pub use actor::Actor;

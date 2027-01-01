@@ -10,6 +10,11 @@ use crate::types::{
 
 impl MemoriesService {
     /// `POST /v1/memory_stores`.
+    #[tracing::instrument(
+        skip_all,
+        name = "memory.service::stores::create_store",
+        err(Debug, level = "debug")
+    )]
     pub async fn create_store(
         &self,
         ctx: &AuthContext,
@@ -34,12 +39,18 @@ impl MemoriesService {
     }
 
     /// `GET /v1/memory_stores/{id}`.
+    #[tracing::instrument(skip_all, name = "memory.service::stores::get_store", err(Debug, level = "debug"))]
     pub async fn get_store(&self, ctx: &AuthContext, raw_id: &str) -> Result<MemoryStoreEntity, ApiError> {
         let id = parse_store_id(raw_id)?;
         self.store.get_store(&ctx.workspace, &id).await.map_err(map_store)
     }
 
     /// `GET /v1/memory_stores`.
+    #[tracing::instrument(
+        skip_all,
+        name = "memory.service::stores::list_stores",
+        err(Debug, level = "debug")
+    )]
     pub async fn list_stores(
         &self,
         ctx: &AuthContext,
@@ -50,6 +61,11 @@ impl MemoriesService {
     }
 
     /// `POST /v1/memory_stores/{id}`: rename, describe or retag a live store.
+    #[tracing::instrument(
+        skip_all,
+        name = "memory.service::stores::update_store",
+        err(Debug, level = "debug")
+    )]
     pub async fn update_store(
         &self,
         ctx: &AuthContext,
@@ -74,6 +90,11 @@ impl MemoriesService {
     }
 
     /// `POST /v1/memory_stores/{id}/archive`.
+    #[tracing::instrument(
+        skip_all,
+        name = "memory.service::stores::archive_store",
+        err(Debug, level = "debug")
+    )]
     pub async fn archive_store(
         &self,
         ctx: &AuthContext,
@@ -90,6 +111,11 @@ impl MemoriesService {
     }
 
     /// `DELETE /v1/memory_stores/{id}` — live returned 200.
+    #[tracing::instrument(
+        skip_all,
+        name = "memory.service::stores::delete_store",
+        err(Debug, level = "debug")
+    )]
     pub async fn delete_store(&self, ctx: &AuthContext, raw_id: &str) -> Result<MemoryStoreEntity, ApiError> {
         let id = parse_store_id(raw_id)?;
         self.store.delete_store(&ctx.workspace, &id).await.map_err(map_store)

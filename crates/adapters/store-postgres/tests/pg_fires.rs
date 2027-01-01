@@ -21,7 +21,7 @@ use dreams::types::{Candidate, Dream, DreamId, Verdict};
 use dreams::{DreamsService, Proposer, ReviewGate};
 use memory::MemoriesService;
 use serde_json::json;
-use shared::ports::fire::{FireError, FireRegistry};
+use shared::ports::fire::{FireError, FireRegistry, Fired};
 use shared::ports::{FakeScheduler, FireTarget, ScheduleSpec, TenantRef};
 use shared::{ApiError, AuthContext, OrgId, Timestamp, WorkspaceId};
 use store_postgres::{PgBackend, PgDeploymentsStore, PgDreamsStore, PgFireClaims, PgMemoryStore};
@@ -45,6 +45,7 @@ fn tenant(tag: &str) -> AuthContext {
     }
 }
 
+/// Creates every session but that of a deployment named `refused`.
 struct FakeDeps;
 
 impl NativeDeploymentDeps for FakeDeps {
@@ -64,18 +65,18 @@ impl NativeDeploymentDeps for FakeDeps {
     async fn create_session(
         &self,
         _ctx: &AuthContext,
-        _d: &Deployment,
+        d: &Deployment,
         _key: Option<&str>,
     ) -> Result<String, sessions::service::FireRefusal> {
-        Ok("sesn_01fake".into())
+        match d.name.as_str() {
+            "refused" => Err(sessions::service::FireRefusal::Api(ApiError::internal("no session"))),
+            _ => Ok("sesn_01fake".into()),
+        }
     }
 }
 
-#[tokio::test]
-async fn deployment_fire_runs_under_the_schedules_tenant() {
-    if !enabled() {
-        return;
-    }
+/// A deployment of `ctx` named `name`, its service, and the fires and schedule its create registers.
+async fn deployed(ctx: &AuthContext, name: &str) -> (Arc<DeploymentsService>, FireRegistry, ScheduleSpec) {
     let pg = backend().await;
     let svc =
         Arc::new(DeploymentsService::new(Arc::new(PgDeploymentsStore::new(pg.clone())), Arc::new(FakeDeps)));
@@ -83,35 +84,59 @@ async fn deployment_fire_runs_under_the_schedules_tenant() {
     for handler in deployments::module(svc.clone()).fire_handlers {
         fires.register(handler).unwrap();
     }
-    let ctx = tenant("fire");
     let req = serde_json::from_value(json!({
-        "name": "nightly",
+        "name": name,
         "agent": "agent_01XdReZgC7eHpg9b9Nvrwdcm",
         "environment_id": "env_01ok",
         "initial_events": [{"type": "user.message", "content": [{"type": "text", "text": "run"}]}],
         "schedule": {"type": "cron", "expression": "0 3 * * *", "timezone": "UTC"}
     }))
     .unwrap();
-    let d = svc.create(&ctx, req).await.unwrap();
-    // The schedule the create registers through the outbox.
+    let d = svc.create(ctx, req).await.unwrap();
     let spec = ScheduleSpec {
         cron: d.schedule.expression.clone(),
         timezone: d.schedule.timezone.clone(),
         target: FireTarget::new("deployment", d.id.as_str()),
-        tenant: TenantRef::of(&ctx),
+        tenant: TenantRef::of(ctx),
     };
+    (svc, fires, spec)
+}
+
+#[tokio::test]
+async fn deployment_fire_runs_under_the_schedules_tenant() {
+    if !enabled() {
+        return;
+    }
+    let ctx = tenant("fire");
+    let (svc, fires, spec) = deployed(&ctx, "nightly").await;
 
     let at = Utc::now();
-    fires.run(&spec, at).await.unwrap();
+    assert_eq!(fires.run(&spec, at).await.unwrap(), Fired::Ran);
     // A fire run again after a stop makes no second run.
     fires.run(&spec, at).await.unwrap();
-    let scheduled_at = Timestamp::from_datetime(at);
-    svc.fire_scheduled(&ctx, d.id.as_str(), scheduled_at).await.unwrap();
+    svc.fire_scheduled(&ctx, &spec.target.id, Timestamp::from_datetime(at)).await.unwrap();
 
-    let runs = svc.runs(&ctx, d.id.as_str(), None).await.unwrap();
+    let runs = svc.runs(&ctx, &spec.target.id, None).await.unwrap();
     assert_eq!(runs.len(), 1);
     assert!(matches!(runs[0].trigger_context, TriggerContext::Schedule { .. }));
     assert_eq!(runs[0].session_id.as_deref(), Some("sesn_01fake"));
+}
+
+#[tokio::test]
+async fn a_deployment_fire_with_no_session_failed_and_a_paused_one_ran() {
+    if !enabled() {
+        return;
+    }
+    let ctx = tenant("refused");
+    let (svc, fires, spec) = deployed(&ctx, "refused").await;
+
+    assert_eq!(fires.run(&spec, Utc::now()).await.unwrap(), Fired::SessionFailed);
+    let runs = svc.runs(&ctx, &spec.target.id, Some(true)).await.unwrap();
+    assert_eq!(runs.len(), 1, "the failure is on the deployment's run");
+    assert_eq!(runs[0].session_id, None);
+
+    svc.pause(&ctx, &spec.target.id).await.unwrap();
+    assert_eq!(fires.run(&spec, Utc::now()).await.unwrap(), Fired::Ran, "a paused deployment makes no run");
 }
 
 struct NoCandidates;

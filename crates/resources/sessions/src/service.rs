@@ -17,6 +17,7 @@ use shared::limits::ModelCatalog;
 use crate::store::{SessionEventLog, SessionEventReads, SessionsStore, StoreError};
 use crate::types::{SessionId, not_found};
 
+mod create;
 mod egress;
 mod events;
 mod lifecycle;

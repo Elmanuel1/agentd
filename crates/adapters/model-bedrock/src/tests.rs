@@ -379,7 +379,8 @@ async fn e13_e46_e71_a_model_s_limits_are_the_list_last_read_s_and_a_model_it_la
     };
     let bedrock = Bedrock::answering(Vec::new()).await;
     let model = bedrock.model().await;
-    let unread = NativeModelClient::limits(&model, NOVA).await.unwrap_err();
+    let left = Duration::from_secs(1);
+    let unread = NativeModelClient::limits(&model, NOVA, left).await.unwrap_err();
     assert_eq!(unread.class, ErrorClass::Retryable, "E72: before the first read");
     assert!(unread.after.is_some());
     let install = |window| shared::prices::install(shared::prices::Feed::parse(&list(window), None));
@@ -391,9 +392,9 @@ async fn e13_e46_e71_a_model_s_limits_are_the_list_last_read_s_and_a_model_it_la
     let (read, ()) = tokio::join!(retry.limits(&model, NOVA), installs);
     assert_eq!(read.unwrap().window, 200_000, "E71: an attempt after the read finds them");
     install(300_000);
-    let limits = NativeModelClient::limits(&model, NOVA).await.unwrap();
+    let limits = NativeModelClient::limits(&model, NOVA, left).await.unwrap();
     assert_eq!((limits.window, limits.max_tokens(None)), (300_000, 10_000), "E112");
-    let error = NativeModelClient::limits(&model, "amazon.unlisted-v1:0").await.unwrap_err();
+    let error = NativeModelClient::limits(&model, "amazon.unlisted-v1:0", left).await.unwrap_err();
     assert_eq!(error.class, ErrorClass::Fatal);
     assert!(error.message.contains("amazon.unlisted-v1:0") && bedrock.asked().is_empty());
 }

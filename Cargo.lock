@@ -22,6 +22,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tower",
+ "tracing",
 ]
 
 [[package]]
@@ -1279,6 +1280,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tower",
+ "tracing",
 ]
 
 [[package]]
@@ -1456,6 +1458,7 @@ dependencies = [
  "shared",
  "thiserror",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -1581,6 +1584,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tower",
+ "tracing",
 ]
 
 [[package]]
@@ -1659,6 +1663,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tower",
+ "tracing",
 ]
 
 [[package]]
@@ -2483,6 +2488,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tower",
+ "tracing",
 ]
 
 [[package]]
@@ -2831,6 +2837,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tower",
+ "tracing",
 ]
 
 [[package]]
@@ -3949,6 +3956,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "tracing-opentelemetry",
  "tracing-subscriber",
  "zeroize",
 ]
@@ -4031,6 +4039,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tower",
+ "tracing",
  "zip",
 ]
 
@@ -5070,6 +5079,7 @@ dependencies = [
  "shared",
  "test-support",
  "thiserror",
+ "tracing",
 ]
 
 [[package]]
@@ -5316,6 +5326,8 @@ dependencies = [
  "hex",
  "hmac",
  "moka",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "parking_lot 0.13.0",
  "rand 0.10.4",
  "reqwest",

@@ -15,7 +15,7 @@ use diesel::sql_types::{Bool, Nullable, Text, Timestamptz};
 use diesel_async::RunQueryDsl;
 use shared::AuthContext;
 use shared::ports::changes::{Change, ChangeHandler};
-use shared::ports::fire::{FireError, FireHandler, FireRegistry, FireWorker};
+use shared::ports::fire::{FireError, FireHandler, FireRegistry, FireWorker, Fired};
 use shared::ports::{
     FakeScheduler, FireTarget, ScheduleChange, ScheduleSpec, SchedulerError, SchedulerPort, TenantRef,
 };
@@ -55,7 +55,7 @@ impl FireHandler for Seen {
         "schedtest"
     }
 
-    async fn fire(&self, _: &AuthContext, id: &str, at: DateTime<Utc>) -> Result<(), FireError> {
+    async fn fire(&self, _: &AuthContext, id: &str, at: DateTime<Utc>) -> Result<Fired, FireError> {
         self.fires.lock().unwrap().push((id.to_owned(), at));
         let mut failing = self.failing.lock().unwrap();
         match failing.get_mut(id) {
@@ -63,7 +63,7 @@ impl FireHandler for Seen {
                 *left -= 1;
                 Err(FireError::Failed("down".into()))
             }
-            _ => Ok(()),
+            _ => Ok(Fired::Ran),
         }
     }
 }
@@ -400,25 +400,25 @@ async fn an_outbox_change_that_never_decodes_is_passed_over() {
     assert!(!sink.describe(&s.target).await.unwrap().paused, "the change after it still applies");
 }
 
-/// A sink that cannot be reached.
-struct Down;
+/// A sink that answers every call with the same error.
+struct Fails(SchedulerError);
 
 #[async_trait]
-impl SchedulerPort for Down {
+impl SchedulerPort for Fails {
     async fn upsert(&self, _: ScheduleSpec) -> Result<(), SchedulerError> {
-        Err(SchedulerError::Unavailable("down".into()))
+        Err(self.0.clone())
     }
     async fn pause(&self, _: &FireTarget) -> Result<(), SchedulerError> {
-        Err(SchedulerError::Unavailable("down".into()))
+        Err(self.0.clone())
     }
     async fn unpause(&self, _: &FireTarget) -> Result<(), SchedulerError> {
-        Err(SchedulerError::Unavailable("down".into()))
+        Err(self.0.clone())
     }
     async fn delete(&self, _: &FireTarget) -> Result<(), SchedulerError> {
-        Err(SchedulerError::Unavailable("down".into()))
+        Err(self.0.clone())
     }
     async fn describe(&self, _: &FireTarget) -> Result<shared::ports::ScheduleState, SchedulerError> {
-        Err(SchedulerError::Unavailable("down".into()))
+        Err(self.0.clone())
     }
 }
 
@@ -441,7 +441,11 @@ async fn an_invalid_change_is_passed_over_and_the_next_one_applies() {
     outbox.handle(&insert_of(&ScheduleChange::Upsert { spec: valid.clone() })).await.unwrap();
     assert!(!sink.describe(&valid.target).await.unwrap().paused, "the change after it applies");
 
-    let down = ScheduleOutbox::new(Arc::new(Down));
+    let refuses = ScheduleOutbox::new(Arc::new(Fails(SchedulerError::Refused("no".into()))));
+    let refused = refuses.handle(&insert_of(&ScheduleChange::Upsert { spec: valid.clone() })).await;
+    refused.expect("an outside scheduler's refusal is passed over");
+
+    let down = ScheduleOutbox::new(Arc::new(Fails(SchedulerError::Unavailable("down".into()))));
     assert!(
         down.handle(&insert_of(&ScheduleChange::Upsert { spec: valid })).await.is_err(),
         "held for a retry"

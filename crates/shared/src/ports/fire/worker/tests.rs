@@ -43,8 +43,8 @@ impl NativeFireClaims for Queue {
     }
 }
 
-/// Handles `deployment` fires: `depl_ok` and `depl_error` (a recorded
-/// business failure) succeed, `depl_down` fails, `depl_slow` outruns the limit.
+/// Handles `deployment` fires: `depl_ok` runs, `depl_error` cannot create its
+/// session, `depl_down` fails, `depl_slow` outruns the limit.
 struct Handler;
 
 #[async_trait]
@@ -52,14 +52,15 @@ impl FireHandler for Handler {
     fn kind(&self) -> &'static str {
         "deployment"
     }
-    async fn fire(&self, _: &AuthContext, id: &str, _: DateTime<Utc>) -> Result<(), FireError> {
+    async fn fire(&self, _: &AuthContext, id: &str, _: DateTime<Utc>) -> Result<Fired, FireError> {
         match id {
+            "depl_error" => Ok(Fired::SessionFailed),
             "depl_down" => Err(FireError::Failed("database unavailable".into())),
             "depl_slow" => {
                 tokio::time::sleep(RUN_LIMIT + Duration::from_secs(1)).await;
-                Ok(())
+                Ok(Fired::Ran)
             }
-            _ => Ok(()),
+            _ => Ok(Fired::Ran),
         }
     }
 }
@@ -147,11 +148,10 @@ async fn each_fire_ends_as_its_run_did() {
     );
     let reported = reported.lock().unwrap().clone();
     assert_eq!(reported.iter().filter(|(e, _)| *e == Ending::Retried).count(), 2);
-    assert_eq!(reported.iter().filter(|(e, _)| *e == Ending::Done(Outcome::Ran)).count(), 2);
-    assert!(
-        reported.iter().filter(|(e, _)| *e == Ending::Done(Outcome::Ran)).all(|(_, lag)| lag.is_some()),
-        "a run reports its lag"
-    );
+    for ending in [Ending::Done(Outcome::Ran), Ending::SessionFailed] {
+        let lags: Vec<_> = reported.iter().filter(|(e, _)| *e == ending).map(|(_, lag)| *lag).collect();
+        assert!(matches!(lags[..], [Some(_)]), "one fire, with its lag, ended {ending:?}: {lags:?}");
+    }
     assert!(
         reported
             .iter()
@@ -159,6 +159,24 @@ async fn each_fire_ends_as_its_run_did() {
             .all(|(_, lag)| lag.is_none()),
         "a skipped or dropped fire never started"
     );
+}
+
+#[tokio::test]
+async fn a_run_s_lag_is_its_start_minus_its_due_time() {
+    let at = Utc::now() - chrono::Duration::minutes(20);
+    // With no following occurrence it is never skipped, and it is due 5 s after its listed time.
+    let fire = claimed("deployment", "depl_ok", "0 0 31 2 *", at);
+    let due = jitter::due_at(fire.spec.as_ref().unwrap(), at);
+    let queue = Arc::new(Queue::default());
+    *queue.due.lock().unwrap() = vec![fire];
+    let (worker, reported) = worker(queue);
+
+    let before = (Utc::now() - due).to_std().unwrap();
+    run_due(&worker).await;
+    let after = (Utc::now() - due).to_std().unwrap();
+
+    let lag = reported.lock().unwrap()[0].1.unwrap();
+    assert!((before..=after).contains(&lag), "{lag:?} is not from {before:?} to {after:?}");
 }
 
 #[tokio::test]
@@ -204,4 +222,38 @@ async fn a_settlement_write_that_stalls_is_left_for_the_lease() {
     let ran = tokio::time::timeout(SETTLE_LIMIT * 2, run_due(&worker)).await;
     assert_eq!(ran.expect("the write is bounded"), 1);
     assert!(reported.lock().unwrap().is_empty(), "nothing is reported for an unwritten ending");
+}
+
+/// Writes a subscriber's lines to memory.
+#[derive(Clone, Default)]
+struct Lines(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Lines {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_fire_cut_at_its_limit_ends_its_operation_as_failed() {
+    let (worker, _) = worker(Arc::new(Queue::default()));
+    // With one subscriber alive, tracing asks only the thread that first reaches a span, and turns the span off
+    // for every thread when that one has none. A second keeps it on for this test.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let lines = Lines::default();
+    let writer = lines.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let slow = claimed("deployment", "depl_slow", "0 * * * *", hourly_now());
+    worker.run(slow.spec.as_ref().unwrap(), slow.key.scheduled_at).await.unwrap_err();
+    let logged = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
+    assert!(logged.contains("scheduler.fires::run") && logged.contains("past its limit"), "{logged}");
 }

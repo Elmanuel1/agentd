@@ -10,7 +10,6 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use memory::service::MemoriesService;
-use memory::types::{CreateMemoryRequest, UpdateMemoryRequest};
 use shared::limits::required;
 use shared::metadata::MetadataPolicy;
 use shared::ports::{ScheduleSpec, SchedulerPort, TenantRef};
@@ -19,10 +18,9 @@ use shared::{ApiError, AuthContext, Timestamp};
 
 use crate::fire::target;
 use crate::store::{DreamsStore, StoreError};
-use crate::types::{
-    Candidate, CandidateOutcome, CreateDreamRequest, Dream, DreamId, DreamRun, DreamRunId, DreamRunTag,
-    DreamStatus, DreamTag, Verdict,
-};
+use crate::types::{Candidate, CreateDreamRequest, Dream, DreamId, DreamRun, DreamStatus, DreamTag, Verdict};
+
+mod firing;
 
 /// Generates candidate memories from recent activity. The LLM implementation
 /// lives in `engine`; tests use deterministic fakes.
@@ -74,6 +72,7 @@ impl DreamsService {
     }
 
     /// `POST /v1/dreams`.
+    #[tracing::instrument(skip_all, name = "dreams.service::create", err(Debug, level = "debug"))]
     pub async fn create(&self, ctx: &AuthContext, req: CreateDreamRequest) -> Result<Dream, ApiError> {
         let name = required("name", req.name)?;
         let memory_store_id = required("memory_store_id", req.memory_store_id)?;
@@ -115,120 +114,39 @@ impl DreamsService {
     }
 
     /// `GET /v1/dreams/{id}`.
+    #[tracing::instrument(skip_all, name = "dreams.service::get", err(Debug, level = "debug"))]
     pub async fn get(&self, ctx: &AuthContext, raw_id: &str) -> Result<Dream, ApiError> {
         let id = parse_id(raw_id)?;
         self.store.get(&ctx.workspace, &id).await.map_err(map_store)
     }
 
     /// `GET /v1/dreams`.
+    #[tracing::instrument(skip_all, name = "dreams.service::list", err(Debug, level = "debug"))]
     pub async fn list(&self, ctx: &AuthContext) -> Result<Vec<Dream>, ApiError> {
         self.store.list(&ctx.workspace).await.map_err(map_store)
     }
 
     /// `GET /v1/dreams/{id}/runs`.
+    #[tracing::instrument(skip_all, name = "dreams.service::runs", err(Debug, level = "debug"))]
     pub async fn runs(&self, ctx: &AuthContext, raw_id: &str) -> Result<Vec<DreamRun>, ApiError> {
         let id = parse_id(raw_id)?;
         self.store.runs(&ctx.workspace, &id).await.map_err(map_store)
     }
 
-    /// Fire one dream (scheduled through [`crate::fire::DreamFire`], or manual).
-    /// Paused/archived scheduled fires are dropped (None).
-    pub async fn fire(
-        &self,
-        ctx: &AuthContext,
-        raw_id: &str,
-        manual: bool,
-    ) -> Result<Option<DreamRun>, ApiError> {
-        let id = parse_id(raw_id)?;
-        let dream = self.store.get(&ctx.workspace, &id).await.map_err(map_store)?;
-        match dream.status {
-            DreamStatus::Archived => {
-                if manual {
-                    return Err(ApiError::conflict_invalid_request("cannot run an archived dream"));
-                }
-                return Ok(None);
-            }
-            DreamStatus::Paused if !manual => return Ok(None),
-            _ => {}
-        }
-
-        // 1. Propose.
-        let candidates = self.proposer.propose(ctx, &dream).await?;
-        let mut outcomes = Vec::with_capacity(candidates.len());
-        let mut promoted = 0u32;
-        let mut rejected = 0u32;
-
-        for candidate in candidates {
-            // Live content at the candidate's path (the gate's comparison target).
-            let live = self.memories.content_at_path(ctx, &dream.memory_store_id, &candidate.path).await?;
-
-            // 2. Review against live memory.
-            let verdict =
-                self.gate.review(ctx, &candidate, live.as_ref().and_then(|m| m.content.as_deref())).await?;
-
-            // 3. Pass → write the version (create or update). Fail → nothing.
-            let memory_version_id = if verdict.promoted() {
-                promoted += 1;
-                let head = match live {
-                    Some(existing) => {
-                        self.memories
-                            .update_memory(
-                                ctx,
-                                &dream.memory_store_id,
-                                existing.id.as_str(),
-                                UpdateMemoryRequest {
-                                    content: Some(candidate.content.clone()),
-                                    ..Default::default()
-                                },
-                            )
-                            .await?
-                    }
-                    None => {
-                        self.memories
-                            .create_memory(
-                                ctx,
-                                &dream.memory_store_id,
-                                CreateMemoryRequest {
-                                    path: Some(candidate.path.clone()),
-                                    content: Some(candidate.content.clone()),
-                                },
-                            )
-                            .await?
-                    }
-                };
-                Some(head.memory_version_id.as_str().to_owned())
-            } else {
-                rejected += 1;
-                None
-            };
-
-            outcomes.push(CandidateOutcome { candidate, verdict, memory_version_id });
-        }
-
-        let run = DreamRun {
-            candidates: outcomes,
-            created_at: Timestamp::now(),
-            dream_id: dream.id.clone(),
-            id: DreamRunId::generate(),
-            promoted_count: promoted,
-            rejected_count: rejected,
-            tag: DreamRunTag::DreamRun,
-        };
-        self.store.push_run(&ctx.workspace, run.clone()).await.map_err(map_store)?;
-        Ok(Some(run))
-    }
-
     /// `POST /v1/dreams/{id}/pause`.
+    #[tracing::instrument(skip_all, name = "dreams.service::pause", err(Debug, level = "debug"))]
     pub async fn pause(&self, ctx: &AuthContext, raw_id: &str) -> Result<Dream, ApiError> {
         self.set_status(ctx, raw_id, DreamStatus::Paused, true).await
     }
 
     /// `POST /v1/dreams/{id}/unpause`.
+    #[tracing::instrument(skip_all, name = "dreams.service::unpause", err(Debug, level = "debug"))]
     pub async fn unpause(&self, ctx: &AuthContext, raw_id: &str) -> Result<Dream, ApiError> {
         self.set_status(ctx, raw_id, DreamStatus::Active, true).await
     }
 
     /// `POST /v1/dreams/{id}/archive` — terminal.
+    #[tracing::instrument(skip_all, name = "dreams.service::archive", err(Debug, level = "debug"))]
     pub async fn archive(&self, ctx: &AuthContext, raw_id: &str) -> Result<Dream, ApiError> {
         let d = self.set_status(ctx, raw_id, DreamStatus::Archived, false).await?;
         let _ = self.scheduler.delete(&target(&d.id)).await;

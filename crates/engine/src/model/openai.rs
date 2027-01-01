@@ -1,9 +1,12 @@
 //! An OpenAI-compatible chat completions client (OpenRouter and the like).
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
 use sessions::events::ModelUsage;
 
 use super::http::json as send;
+use super::retry::within;
 use super::{
     Block, Limits, Message, ModelError, ModelRequest, ModelResponse, NativeModelClient, Role, StopKind,
     compactions_as_text,
@@ -119,7 +122,7 @@ fn push_message(out: &mut Vec<Value>, m: &Message) {
 pub fn parse(v: &Value) -> Result<ModelResponse, ModelError> {
     let choice = &crate::json::at(v, "/choices/0");
     if choice.is_null() {
-        return Err(ModelError::retryable("parse_error", format!("no choices in {v}")));
+        return Err(ModelError::retryable("parse_error", "no choices in the reply").about(&v.to_string()));
     }
     let msg = &crate::json::at(choice, "/message");
     let mut content = Vec::new();
@@ -188,8 +191,9 @@ impl NativeModelClient for OpenAiCompatModel {
         parse(&v)
     }
 
-    async fn limits(&self, model: &str) -> Result<Limits, ModelError> {
-        self.read_limits(model).await
+    #[tracing::instrument(skip_all, name = "engine.model::openai::limits", err(Debug, level = "debug"))]
+    async fn limits(&self, model: &str, left: Duration) -> Result<Limits, ModelError> {
+        within(left, self.read_limits(model)).await
     }
 }
 

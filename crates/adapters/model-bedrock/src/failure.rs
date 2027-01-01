@@ -76,6 +76,7 @@ impl<'a> Attempt<'a> {
         ModelError { logged: true, ..error }
     }
 
+    /// The line can hold the model's reply.
     fn log(&self, e: &ModelError, detail: &str, answered: &Answered) {
         let wait_ms = e.after.map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
         let request_id = answered.request_id.as_deref();

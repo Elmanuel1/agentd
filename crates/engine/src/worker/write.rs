@@ -98,14 +98,16 @@ impl Loop {
             deliveries: Some(&*deliveries),
             wake,
         };
-        crate::metrics::appended(&b.events);
         let steps = &self.stores.steps;
         let landed = match how {
-            Landing::Write(lease) => steps.write(claim, lease, w).await,
+            Landing::Write(lease) => steps.write(claim, lease, w).await.map(|held| held.then(Vec::new)),
             Landing::Commit(end) => steps.commit(claim, end, w).await,
         };
         let landed = landed.map_err(BackendError::new)?;
+        if let Some(ended) = &landed {
+            crate::metrics::appended(&b.events, ended);
+        }
         self.publish(&Signal { workspace: claim.workspace.clone(), session: claim.session.clone() }).await;
-        Ok(landed)
+        Ok(landed.is_some())
     }
 }

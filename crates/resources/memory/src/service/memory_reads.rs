@@ -88,6 +88,11 @@ pub struct MemoryListQuery<'a> {
 impl MemoriesService {
     /// `GET /v1/memory_stores/{sid}/memories/{mid}` — retrieve defaults to
     /// full view (content included).
+    #[tracing::instrument(
+        skip_all,
+        name = "memory.service::memory_reads::get_memory",
+        err(Debug, level = "debug")
+    )]
     pub async fn get_memory(
         &self,
         ctx: &AuthContext,
@@ -106,6 +111,11 @@ impl MemoriesService {
     /// depth `n` lists memories up to `n` levels down and groups deeper ones
     /// into `memory_prefix` items (live: `1` lists direct children).
     /// `view=full` includes content. Live wire shape `{data, prefixes: []}`.
+    #[tracing::instrument(
+        skip_all,
+        name = "memory.service::memory_reads::list_memories",
+        err(Debug, level = "debug")
+    )]
     pub async fn list_memories(
         &self,
         ctx: &AuthContext,
@@ -149,6 +159,11 @@ impl MemoriesService {
 
     /// Resolve a live memory by its path, with full content — used by the
     /// dream review gate to compare a candidate against current memory.
+    #[tracing::instrument(
+        skip_all,
+        name = "memory.service::memory_reads::content_at_path",
+        err(Debug, level = "debug")
+    )]
     pub async fn content_at_path(
         &self,
         ctx: &AuthContext,

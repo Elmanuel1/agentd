@@ -70,3 +70,10 @@ fn backend_error_preserves_source_chain_and_stays_eq() {
     assert_eq!(be, other);
     let _cloned = be.clone();
 }
+
+#[test]
+fn debug_text_leaves_out_what_a_caller_sent() {
+    let mut e = ApiError::invalid_request("metadata key \"canary\" is too long");
+    e.extra.insert("path".into(), Value::from("canary"));
+    assert_eq!(format!("{e:?}"), "ApiError { status: 400, error_type: InvalidRequest, .. }");
+}

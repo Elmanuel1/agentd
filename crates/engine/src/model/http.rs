@@ -8,7 +8,7 @@ use super::error::{ModelError, causes, retry_after};
 /// maps to.
 pub(super) async fn json(req: reqwest::RequestBuilder) -> Result<Value, ModelError> {
     let transport = |e: reqwest::Error| ModelError::retryable("transport", causes(&e));
-    let resp = req.send().await.map_err(transport)?;
+    let resp = req.headers(shared::trace::headers()).send().await.map_err(transport)?;
     let status = resp.status().as_u16();
     let header = resp.headers().get(reqwest::header::RETRY_AFTER);
     let after = header.and_then(|value| value.to_str().ok()).and_then(retry_after);

@@ -16,6 +16,8 @@ use crate::model::{ModelError, ModelResponse};
 
 const PROVIDER: &str = "gen_ai.provider.name";
 const ERROR: &str = "error.type";
+/// `error.type` of a call an interrupt dropped, which agentd was asked to do: its span is not failed.
+const CANCELLED: &str = "cancelled";
 
 /// The duration buckets the conventions give, in seconds.
 const SECONDS: [f64; 12] = [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0];
@@ -80,7 +82,7 @@ impl Call {
         span.set_attribute("gen_ai.operation.name", "chat");
         span.set_attribute(PROVIDER, provider);
         span.set_attribute("gen_ai.request.model", model.clone());
-        Self { span, started: Instant::now(), provider, model, error: Some("cancelled".into()) }
+        Self { span, started: Instant::now(), provider, model, error: Some(CANCELLED.into()) }
     }
 
     /// The span the call runs in.
@@ -139,7 +141,9 @@ impl Drop for Call {
     fn drop(&mut self) {
         if let Some(error) = &self.error {
             self.span.set_attribute(ERROR, error.clone());
-            self.span.set_status(Status::error(error.clone()));
+            if error != CANCELLED {
+                self.span.set_status(Status::error(error.clone()));
+            }
         }
         instruments().duration.record(self.started.elapsed().as_secs_f64(), &self.attributes());
     }

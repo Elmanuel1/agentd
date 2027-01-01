@@ -32,6 +32,11 @@ use crate::turn::sent;
 impl Loop {
     /// Run `claim`'s step; a step that fails goes back on the queue for a
     /// retry after a pause.
+    #[tracing::instrument(skip_all, name = "engine.step", fields(
+        session.id = %claim.session,
+        thread.id = %claim.thread.as_ref().map_or_else(String::new, ToString::to_string),
+        step.attempt = claim.attempts,
+    ))]
     pub(super) async fn step(&self, claim: Claim) {
         crate::metrics::claimed(claim.waited_ms);
         let Err(e) = self.kept(&claim, self.run(&claim)).await else { return };
@@ -39,6 +44,7 @@ impl Loop {
         if let Err(e) = self.stores.steps.defer(&claim, 5).await {
             tracing::warn!(session = %claim.session, error = %e, "loop: could not release the step");
         }
+        shared::trace::failed("step_failed");
     }
 
     async fn run(&self, claim: &Claim) -> Result<(), BackendError> {

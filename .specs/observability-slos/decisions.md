@@ -37,7 +37,7 @@ the failures an SLO allows. *Burn rate*: how fast they are used up.
 | D9 | HTTP calls to model providers, MCP servers, webhooks, OAuth token endpoints and the price and model lists carry `traceparent`: a trace id, a span id and the sampled flag. They carry no `tracestate`, which can hold a caller's text. AWS SDK, Temporal and Kafka calls carry neither. | User, 2026-12-05; no `tracestate` decided by Claude (A10) |
 | D10 | Each speed SLI is a histogram in seconds with edges sized for what it measures, so a backend can read any percentile from it. | User, 2026-12-05 ("All these are percentiles") |
 | D11 | agentd sets no SLO. It ships no target, error budget, SLO dashboard or SLO alert rule: the team that runs agentd sets those on the SLIs. | User, 2026-12-31 ("We are only going to send the SLIs"); runtime-parity D54 |
-| D12 | The SLIs are the table below. Each turn is counted by its stop reason, one that a model provider's outage ends included, and the team decides which count as failed: the table's split is the default. A turn runs from a thread's start of work to its first idle after it, and is counted per thread, so another thread's end never hides a failed one. A grader's thread is not counted: a grade ends with no stop reason. A scheduled fire that did not run before its following occurrence is not a success. | Decided by Claude; the skipped fire by User, 2027-01-01 |
+| D12 | The SLIs are the table below. Each turn is counted by its stop reason, one that a model provider's outage ends included, and the team decides which count as failed: the table's split is the default. A turn runs from a thread's start of work to its first idle after it, and is counted per thread, so another thread's end never hides a failed one. A grader's thread is not counted: a grade ends with no stop reason. A scheduled fire fails in two ways, counted apart, and neither is a success. The scheduler did not run it: `skipped` or `dropped`. It ran and could not create its session: `session_failed`, while `fire_claims` keeps `ran` (durable-scheduler DS-7). | Decided by Claude; the two kinds of failed fire by User, 2027-01-01 |
 | D13 | The specs hold one list of SLIs, here, and runtime-parity links to it. The guide (`docs/observability.md`) lists them for the team that runs agentd. | Decided by Claude |
 | D14 | A webhook delivery is counted when its end is first saved, and only then, so it is counted once however often the feed hands it over. A save that finds an end already there changes nothing. | Decided by Claude: the feed hands a delivery over again when its end was not saved, or was saved and not acknowledged |
 | D15 | The existing seven alert rules of the local stack stay as they are. | User, 2026-12-05, on the written design |
@@ -55,7 +55,7 @@ agentd sends each one over OTLP. The team that runs agentd picks the ones it nee
 | Step start | speed | a due step's wait for a worker | `agentd.loop.step_wait` |
 | Stream delivery | speed | an event's commit to its broadcast to the session's open streams on a replica | `agentd.stream.delivery_lag` |
 | Fire lag | speed | a scheduled fire's start after its due time | `agentd.scheduler.fire.lag` |
-| Scheduled fires | success | fires that ran, over those that ran, were skipped or were dropped | `agentd.scheduler.fires`, by outcome |
+| Scheduled fires | success | fires that ran, over those that ran, could not create their session (`session_failed`), or did not run (`skipped`, `dropped`) | `agentd.scheduler.fires`, by outcome |
 | Webhooks | success | deliveries answered 2xx within 3 attempts, over all that ended | `agentd.webhook.deliveries`, by outcome |
 
 ## Known limits
@@ -75,8 +75,9 @@ agentd sends each one over OTLP. The team that runs agentd picks the ones it nee
   add many series.
 - After downtime, agentd's own scheduler writes only each schedule's latest missed occurrence (durable-scheduler DS-8).
   The older ones have no outcome, so the scheduled fires SLI leaves them out.
-- A scheduled fire whose session could not be created ends `ran`, with the error on its deployment run (durable-scheduler
-  DS-7), so the scheduled fires SLI counts it as a success. So does a fire handled after its deployment was paused or
-  archived, which makes no run.
+- `skipped` does not say whether a scheduled fire waited for a worker until its following occurrence, or started and
+  was retried after errors until then. The `retried` count and the log do.
+- A scheduled fire handled after its deployment was paused or archived makes no run, and the scheduled fires SLI counts
+  it as a success.
 - A grader that fails is not in the turns SLI.
 - agentd does not export its version, so a dashboard cannot show when a new one started.

@@ -8,7 +8,9 @@ use std::time::Instant;
 
 use diesel::connection::{Instrumentation, InstrumentationEvent};
 use opentelemetry::KeyValue;
+use opentelemetry::trace::Status;
 use store_postgres::{DieselPgPool, PgObserver};
+use tracing_opentelemetry::OpenTelemetrySpanExt;
 
 use super::Metrics;
 
@@ -97,14 +99,17 @@ impl Instrumentation for Statements {
 }
 
 /// A unique violation is a conflict the caller sees as a 409; anything else
-/// is agentd's failure.
-fn statement_failed(op: &str, e: &diesel::result::Error) {
+/// is agentd's failure, which marks the statement's span, the current one.
+pub(super) fn statement_failed(op: &str, e: &diesel::result::Error) {
     use diesel::result::{DatabaseErrorKind, Error};
     match e {
         Error::DatabaseError(DatabaseErrorKind::UniqueViolation, _) | Error::NotFound => {
             tracing::debug!(db.operation.name = op, error = %e, "statement refused");
         }
-        _ => tracing::error!(db.operation.name = op, error = %e, "statement failed"),
+        _ => {
+            tracing::Span::current().set_status(Status::error(""));
+            tracing::error!(db.operation.name = op, error = %e, "statement failed");
+        }
     }
 }
 

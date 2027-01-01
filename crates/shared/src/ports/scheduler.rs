@@ -91,17 +91,33 @@ pub struct ScheduleState {
 }
 
 /// Errors from the scheduler backend.
-#[derive(Debug, Clone, thiserror::Error)]
+#[derive(Clone, thiserror::Error)]
 pub enum SchedulerError {
     /// The spec is invalid (bad cron/timezone).
     #[error("invalid schedule: {0}")]
     InvalidSpec(String),
+    /// An outside scheduler refused the request as invalid.
+    #[error("the scheduler refused: {0}")]
+    Refused(String),
     /// Unknown schedule id.
     #[error("unknown schedule: {0}")]
     Unknown(String),
     /// Backend unavailable.
     #[error("scheduler unavailable: {0}")]
     Unavailable(String),
+}
+
+/// The kind alone of each but `Unavailable`: telemetry reads the outcome from it, and a spec's or a refusal's
+/// text quotes the caller.
+impl std::fmt::Debug for SchedulerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidSpec(_) => f.write_str("InvalidSpec"),
+            Self::Refused(_) => f.write_str("Refused"),
+            Self::Unknown(_) => f.write_str("UnknownSchedule"),
+            Self::Unavailable(why) => f.debug_tuple("Unavailable").field(why).finish(),
+        }
+    }
 }
 
 /// Durable timer backend. Implementations MUST honor the fire contract

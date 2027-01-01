@@ -25,6 +25,7 @@ use shared::{BackendError, Timestamp};
 
 use super::endpoints::{Endpoint, EndpointCache};
 use super::sign::signatures;
+use retry::End;
 
 /// The attempts a delivery gets.
 const ATTEMPTS: i64 = 3;
@@ -35,7 +36,7 @@ const USER_AGENT: &str = "Claude-Platform";
 /// Deliveries retried at once per replica.
 const RETRYING: usize = 256;
 
-/// Where a delivery's end is recorded.
+/// Where a delivery's end is recorded. Only its first end is saved: each answers whether this one was.
 pub trait DeliveryMarks: Send + Sync {
     /// The delivery was answered 2xx on attempt `attempt`.
     fn delivered<'a>(
@@ -43,14 +44,14 @@ pub trait DeliveryMarks: Send + Sync {
         webhook_id: &'a str,
         endpoint_key: &'a str,
         attempt: i64,
-    ) -> BoxFuture<'a, Result<(), BackendError>>;
+    ) -> BoxFuture<'a, Result<bool, BackendError>>;
     /// The delivery was dropped after `attempt` attempts.
     fn dropped<'a>(
         &'a self,
         webhook_id: &'a str,
         endpoint_key: &'a str,
         attempt: i64,
-    ) -> BoxFuture<'a, Result<(), BackendError>>;
+    ) -> BoxFuture<'a, Result<bool, BackendError>>;
 }
 
 /// What an adapter implements to provide [`DeliveryMarks`]; the methods are documented there.
@@ -60,13 +61,13 @@ pub trait NativeDeliveryMarks: Send + Sync {
         webhook_id: &str,
         endpoint_key: &str,
         attempt: i64,
-    ) -> impl Future<Output = Result<(), BackendError>> + Send;
+    ) -> impl Future<Output = Result<bool, BackendError>> + Send;
     fn dropped(
         &self,
         webhook_id: &str,
         endpoint_key: &str,
         attempt: i64,
-    ) -> impl Future<Output = Result<(), BackendError>> + Send;
+    ) -> impl Future<Output = Result<bool, BackendError>> + Send;
 }
 
 impl<T: NativeDeliveryMarks> DeliveryMarks for T {
@@ -75,7 +76,7 @@ impl<T: NativeDeliveryMarks> DeliveryMarks for T {
         webhook_id: &'a str,
         endpoint_key: &'a str,
         attempt: i64,
-    ) -> BoxFuture<'a, Result<(), BackendError>> {
+    ) -> BoxFuture<'a, Result<bool, BackendError>> {
         Box::pin(NativeDeliveryMarks::delivered(self, webhook_id, endpoint_key, attempt))
     }
     fn dropped<'a>(
@@ -83,7 +84,7 @@ impl<T: NativeDeliveryMarks> DeliveryMarks for T {
         webhook_id: &'a str,
         endpoint_key: &'a str,
         attempt: i64,
-    ) -> BoxFuture<'a, Result<(), BackendError>> {
+    ) -> BoxFuture<'a, Result<bool, BackendError>> {
         Box::pin(NativeDeliveryMarks::dropped(self, webhook_id, endpoint_key, attempt))
     }
 }
@@ -113,18 +114,24 @@ impl WebhookSender {
         guard: Guard,
         spacing: Duration,
     ) -> Self {
+        crate::metrics::prime();
         Self { guard, endpoints, marks, spacing, retrying: Arc::new(tokio::sync::Semaphore::new(RETRYING)) }
     }
 
     /// One attempt to `endpoint`, its lookup and its request within one
     /// `TIMEOUT`; false when it was refused, failed, timed out or was not
     /// answered 2xx.
+    #[tracing::instrument(skip_all, name = "webhooks.sender::attempt")]
     async fn attempt(&self, id: &str, endpoint: &Endpoint, body: &str) -> bool {
         let sent = tokio::time::timeout(TIMEOUT, self.send(id, endpoint, body)).await;
-        sent.unwrap_or_else(|_| {
+        let delivered = sent.unwrap_or_else(|_| {
             tracing::warn!(webhook_id = %id, endpoint = %endpoint.key, "webhooks: an attempt timed out");
             false
-        })
+        });
+        if !delivered {
+            shared::trace::failed("not_delivered");
+        }
+        delivered
     }
 
     async fn send(&self, id: &str, endpoint: &Endpoint, body: &str) -> bool {
@@ -155,6 +162,7 @@ impl WebhookSender {
             .header("webhook-timestamp", ts.to_string())
             .header("webhook-signature", signatures(&endpoint.secrets, id, ts, body))
             .body(body.to_owned())
+            .headers(shared::trace::headers())
             .send()
             .await;
         sent.is_ok_and(|r| r.status().is_success())
@@ -175,18 +183,12 @@ impl NativeChangeHandler for WebhookSender {
         let field = |k: &str| row.get(k).and_then(Value::as_str).unwrap_or_default();
         let (id, key, body) = (field("webhook_id"), field("endpoint_key"), field("body"));
         let Some(endpoint) = self.current(id, key, body).await? else {
-            return self.marks.dropped(id, key, 0).await;
+            return self.ended(id, key, End::Dropped(0)).await;
         };
         if self.attempt(id, &endpoint, body).await {
-            return self.marks.delivered(id, key, 1).await;
+            return self.ended(id, key, End::Delivered(1)).await;
         }
-        let (me, id, key, body) = (self.clone(), id.to_owned(), key.to_owned(), body.to_owned());
-        tokio::spawn(async move {
-            let Ok(_held) = me.retrying.clone().acquire_owned().await else { return };
-            if let Err(e) = me.retry(&id, &key, &body).await {
-                tracing::warn!(webhook_id = %id, error = %e, "webhooks: a delivery's end could not be recorded");
-            }
-        });
+        self.clone().retry_later(id.to_owned(), key.to_owned(), body.to_owned());
         Ok(())
     }
 }
@@ -215,31 +217,8 @@ impl WebhookSender {
         }
         Ok(Some(endpoint))
     }
-
-    /// The attempts after the first, `spacing` apart, each to the endpoint as
-    /// it is then, then the delivery's end. The feed has already moved past
-    /// the row, so an endpoint that cannot be read counts as a failed attempt
-    /// rather than ending the retries with no mark.
-    async fn retry(&self, id: &str, key: &str, body: &str) -> Result<(), BackendError> {
-        for attempt in 2..=ATTEMPTS {
-            tokio::time::sleep(self.spacing).await;
-            let endpoint = match self.current(id, key, body).await {
-                Ok(Some(endpoint)) => endpoint,
-                Ok(None) => return self.marks.dropped(id, key, attempt - 1).await,
-                Err(e) => {
-                    tracing::warn!(webhook_id = %id, endpoint = %key, attempt, error = %e,
-                        "webhooks: the endpoint could not be read; the attempt counts as failed");
-                    continue;
-                }
-            };
-            if self.attempt(id, &endpoint, body).await {
-                return self.marks.delivered(id, key, attempt).await;
-            }
-        }
-        tracing::info!(webhook_id = %id, endpoint = %key, "webhooks: a delivery was dropped after its attempts");
-        self.marks.dropped(id, key, ATTEMPTS).await
-    }
 }
 
+mod retry;
 #[cfg(test)]
 mod tests;

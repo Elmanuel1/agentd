@@ -17,7 +17,7 @@ use temporalio_client::schedules::{
     CreateScheduleOptions, DeleteScheduleOptions, PauseScheduleOptions, ScheduleAction, ScheduleError,
     ScheduleOverlapPolicy, ScheduleSpec as TemporalSpec, UnpauseScheduleOptions,
 };
-use temporalio_client::tonic::Code;
+use temporalio_client::tonic::{Code, Status};
 use temporalio_client::{Client, ClientOptions, Connection, RpcOptions};
 
 mod connection;
@@ -42,15 +42,25 @@ pub(crate) fn unavailable(e: impl std::fmt::Display) -> SchedulerError {
     SchedulerError::Unavailable(e.to_string())
 }
 
+/// The type a status detail names when Temporal has no such namespace.
+const NO_NAMESPACE: &[u8] = b"temporal.api.errordetails.v1.NamespaceNotFoundFailure";
+
+/// Whether the namespace is what was not found: Temporal answers `NOT_FOUND` for it and for a schedule. The type's
+/// name is looked for in the encoded details, because the SDK decodes a detail without checking its type.
+fn no_namespace(status: &Status) -> bool {
+    status.details().windows(NO_NAMESPACE.len()).any(|name| name == NO_NAMESPACE)
+}
+
 /// A missing schedule is [`SchedulerError::Unknown`], a refused one is
-/// [`SchedulerError::InvalidSpec`], anything else is unavailable.
+/// [`SchedulerError::Refused`], anything else is unavailable.
 fn refused(target: &FireTarget, e: ScheduleError) -> SchedulerError {
     match &e {
+        ScheduleError::Rpc(status) if no_namespace(status) => unavailable(e),
         ScheduleError::Rpc(status) if status.code() == Code::NotFound => {
             SchedulerError::Unknown(target.key())
         }
         ScheduleError::Rpc(status) if status.code() == Code::InvalidArgument => {
-            SchedulerError::InvalidSpec(status.message().to_owned())
+            SchedulerError::Refused(status.message().to_owned())
         }
         _ => unavailable(e),
     }
@@ -58,6 +68,7 @@ fn refused(target: &FireTarget, e: ScheduleError) -> SchedulerError {
 
 impl TemporalScheduler {
     /// Connect to the Temporal `config` names.
+    #[tracing::instrument(skip_all, name = "scheduler.temporal.connect", err(Debug, level = "debug"))]
     pub async fn connect(config: TemporalConfig) -> Result<Self, SchedulerError> {
         let connection = Connection::connect(config.connection()?).await.map_err(unavailable)?;
         let client = Client::new(connection, ClientOptions::new(config.namespace.clone()).build())
@@ -100,8 +111,8 @@ fn timer(spec: &ScheduleSpec) -> TemporalSpec {
 /// the fire queue skips any delivered after its following one.
 const CATCH_UP_WINDOW: std::time::Duration = std::time::Duration::from_secs(10 * 366 * 86_400);
 
-/// A create that fails is never [`SchedulerError::Unknown`], which the outbox reads as applied: a missing
-/// namespace answers `NOT_FOUND` too.
+/// A create that fails is never [`SchedulerError::Unknown`], which the outbox reads as applied: the schedule can
+/// be deleted before its catch-up window is set.
 fn not_created(target: &FireTarget, e: ScheduleError) -> SchedulerError {
     match refused(target, e) {
         SchedulerError::Unknown(key) => SchedulerError::Unavailable(format!("{key}: not found at create")),
@@ -111,6 +122,7 @@ fn not_created(target: &FireTarget, e: ScheduleError) -> SchedulerError {
 
 #[async_trait]
 impl SchedulerPort for TemporalScheduler {
+    #[tracing::instrument(skip_all, name = "scheduler.temporal.upsert", err(Debug, level = "debug"))]
     async fn upsert(&self, spec: ScheduleSpec) -> Result<(), SchedulerError> {
         spec.compile().map_err(|e| SchedulerError::InvalidSpec(e.to_string()))?;
         let handle = self.client.get_schedule_handle(spec.target.key());
@@ -141,6 +153,7 @@ impl SchedulerPort for TemporalScheduler {
             .map_err(|e| not_created(&spec.target, e))
     }
 
+    #[tracing::instrument(skip_all, name = "scheduler.temporal.pause", err(Debug, level = "debug"))]
     async fn pause(&self, target: &FireTarget) -> Result<(), SchedulerError> {
         let handle = self.client.get_schedule_handle(target.key());
         handle
@@ -149,17 +162,20 @@ impl SchedulerPort for TemporalScheduler {
             .map_err(|e| refused(target, e))
     }
 
+    #[tracing::instrument(skip_all, name = "scheduler.temporal.unpause", err(Debug, level = "debug"))]
     async fn unpause(&self, target: &FireTarget) -> Result<(), SchedulerError> {
         let handle = self.client.get_schedule_handle(target.key());
         let unpaused = handle.unpause(Some("unpaused by agentd"), UnpauseScheduleOptions::default()).await;
         unpaused.map_err(|e| refused(target, e))
     }
 
+    #[tracing::instrument(skip_all, name = "scheduler.temporal.delete", err(Debug, level = "debug"))]
     async fn delete(&self, target: &FireTarget) -> Result<(), SchedulerError> {
         let handle = self.client.get_schedule_handle(target.key());
         handle.delete(DeleteScheduleOptions::default()).await.map_err(|e| refused(target, e))
     }
 
+    #[tracing::instrument(skip_all, name = "scheduler.temporal.describe", err(Debug, level = "debug"))]
     async fn describe(&self, target: &FireTarget) -> Result<ScheduleState, SchedulerError> {
         let handle = self.client.get_schedule_handle(target.key());
         let described = handle.describe(RpcOptions::default()).await.map_err(|e| refused(target, e))?;

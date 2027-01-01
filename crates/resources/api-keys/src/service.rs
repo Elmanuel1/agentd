@@ -76,6 +76,7 @@ impl ApiKeysService {
 
     /// A new key for `org` and `workspace`, both in the id charset. The key is
     /// in the return value only: it is not stored and cannot be read again.
+    #[tracing::instrument(skip_all, name = "api.keys.service::create", err(Debug, level = "debug"))]
     pub async fn create(
         &self,
         org: &str,
@@ -97,11 +98,13 @@ impl ApiKeysService {
     }
 
     /// Every key, revoked ones included.
+    #[tracing::instrument(skip_all, name = "api.keys.service::list", err(Debug, level = "debug"))]
     pub async fn list(&self) -> Result<Vec<ApiKey>, KeyError> {
         self.store.list().await.map_err(key_error)
     }
 
     /// Revoke `id`; `false` when no active key has it.
+    #[tracing::instrument(skip_all, name = "api.keys.service::revoke", err(Debug, level = "debug"))]
     pub async fn revoke(&self, id: &str) -> Result<bool, KeyError> {
         self.store.revoke(id, Timestamp::now()).await.map_err(key_error)
     }

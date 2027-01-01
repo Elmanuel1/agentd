@@ -9,6 +9,11 @@ use crate::types::{OutcomeId, Session};
 impl SessionsService {
     /// `POST /v1/sessions/{id}/events` — queue client events in order.
     /// `environment` is an environment key's, which reaches its environment's sessions only.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::events::send_events",
+        err(Debug, level = "debug")
+    )]
     pub async fn send_events(
         &self,
         ctx: &AuthContext,
@@ -45,6 +50,11 @@ impl SessionsService {
 
     /// `GET /v1/sessions/{id}/events`: one page of the history (the
     /// reconnect and dedupe source; the SSE stream has no replay).
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::events::list_events",
+        err(Debug, level = "debug")
+    )]
     pub async fn list_events(
         &self,
         ctx: &AuthContext,

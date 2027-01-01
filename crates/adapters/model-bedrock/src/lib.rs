@@ -6,6 +6,8 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
 
+use std::time::Duration;
+
 use aws_sdk_bedrockruntime::Client;
 use engine::model::anthropic::sends_block;
 use engine::model::{Limits, ModelError, ModelRequest, ModelResponse, NativeModelClient};
@@ -68,10 +70,11 @@ impl NativeModelClient for BedrockModel {
         api.call(&self.client, &req).await
     }
 
-    async fn limits(&self, model: &str) -> Result<Limits, ModelError> {
+    async fn limits(&self, model: &str, left: Duration) -> Result<Limits, ModelError> {
         let mut listed = lists();
         if listed.models.is_none() {
-            reads::due().await;
+            // Out of time, the list is still unread, which the error below says.
+            let _ = tokio::time::timeout(left, reads::due()).await;
             listed = lists();
         }
         let Some(models) = listed.models else {

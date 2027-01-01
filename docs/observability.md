@@ -24,18 +24,21 @@ set (`docs/configuration.md`). Logs always go to stdout too.
 | Postgres connections | the pool's setup hook | | a failed `CONNECT` in `db.client.operation.duration`; `db.client.connection.count` (idle, used), `.max`, `.pending_requests` | `error` |
 | Blobs, secrets | `telemetry::ports::Observed` around each port | `blobs.put`, `secrets.get` | `agentd.port.operation.duration` (s) by port, operation and outcome | `warn` |
 | Scheduled fires | `Observed` around each module's fire handler | `fires.deployment` (the one fire kind today) | the same, port `fires` | `warn` |
-| The scheduler | `telemetry::scheduler`, in the tick and the fire workers; the due count every 30 s on every replica | | `agentd.scheduler.fires` by `outcome` (`enqueued`, `ran`, `retried`, `skipped`, `dropped`); `agentd.scheduler.fire.lag` (s), a run's start minus its due time (buckets 0.5 s to 30 minutes); `agentd.scheduler.fires.due`, the due fires not done, the same table on every replica, so take the maximum | `warn` on a retry or a skip, `error` on a drop |
+| Operations | `telemetry::operation`, when an operation's span closes | `<area>.<module>::<fn>` | `agentd.operation.duration` (s) by area and outcome | |
+| Webhooks | `webhooks::sender`, when a delivery ends | | `agentd.webhook.deliveries` by `outcome` (`delivered`, `dropped`) | `warn` on an attempt that cannot be sent |
+| The scheduler | `telemetry::scheduler`, in the tick and the fire workers; the due count every 30 s on every replica | | `agentd.scheduler.fires` by `outcome` (`enqueued`, `ran`, `session_failed`, `retried`, `skipped`, `dropped`); `agentd.scheduler.fire.lag` (s), a run's start minus its due time (buckets 0.5 s to 30 minutes); `agentd.scheduler.fires.due`, the due fires not done, the same table on every replica, so take the maximum | `warn` on a session that could not be created, a retry or a skip, `error` on a drop |
 
 Every boundary operation is covered: 49 route registrations plus the unknown-path fallback, every statement
 through the pool, every operation of the blob and secret ports (put, get, delete, list), and every fire kind. Inside a request, time
 between boundaries is the request span's own time. Not covered: the schedule outbox's relay, the S3 SDK's
 internal retries and the list-price read from `AGENTD_MODEL_PRICES_URL` (`engine::model::price_feed`, at start and
-once a day, `warn` when a read fails); all three log, but emit no metric.
+once a day, `warn` when a read fails); all three log, but emit no boundary metric.
 
 A 5xx response body says only `Internal server error` (or `Overloaded` for a 529), as the live API does. The
-real cause stays on the server, in the `request failed` log line and the span.
+real cause stays on the server, in the `request failed` log line, which carries the request's trace id.
 
-Histograms use the OpenTelemetry HTTP buckets in seconds (5 ms to 10 s).
+The boundary histograms use the OpenTelemetry HTTP buckets in seconds (5 ms to 10 s). The others have edges
+sized for what they measure.
 
 ## Local stack
 
@@ -70,3 +73,45 @@ that the dashboard and alert rules are provisioned.
 
 The rules are in `docker/observability/grafana/alerts.yaml`. They read the metric names Prometheus gives
 OTLP metrics (`http_server_request_duration_seconds` and so on) under `job="agentd"`.
+
+## Operation spans
+
+An operation is one unit of work worth a span: an agent step, a service operation (create a session, archive a vault),
+or a call to a model provider, an MCP server, a webhook endpoint, an OAuth token endpoint or Temporal. Its `async fn`
+carries `#[tracing::instrument(skip_all, name = "<area>.<module>::<fn>")]`. Routes, helpers, store methods and
+adapters carry none: the request, statement, port and model call spans already time them. An area is the part of
+agentd the operation belongs to (`sessions`, `engine`, `scheduler`). Spans record no request body, prompt, model
+output, secret or token. An operation that fails logs its error at `debug`; an API error there gives its status and
+type, never its message, which can quote the request.
+
+- A loop step is a root span, `engine.step`, with `session.id`, `thread.id` and `step.attempt`. Search Tempo by
+  `session.id` to see every step of a session.
+- A task that outlives its caller (a loop, a subscription, a stream's tail, a webhook's retries) runs on
+  `tokio::spawn`, which carries no span over: each operation it runs is a trace of its own.
+- Outbound HTTP (Anthropic and OpenAI-compatible providers, MCP servers, webhooks, OAuth refresh, the price and
+  model lists) carries `traceparent`, and no `tracestate`, from `shared::trace::headers`. Calls through the AWS SDK
+  do not.
+- No log line is on a span: it goes to the logs, with its trace id. A failed operation's span has the error status and
+  no text.
+- `agentd.operation.duration` (seconds) records each operation span when it closes, labelled `agentd.area` and
+  `outcome`: `ok`, `rejected` when the function refused the caller (a 4xx, a resource that is missing or exists),
+  or `error` when agentd or a dependency failed, a panic included. Function names and ids stay in the traces. An
+  operation that calls another counts once for each, so read requests from `http.server.request.duration`.
+- A function that only waits, sleeps or loops carries no span, so an area's percentiles measure work. A model call's
+  own span is the exception: it covers its tries and the waits between them.
+
+## SLIs
+
+agentd sends these measurements (service level indicators) and sets no target on them. The team that runs agentd
+chooses the targets and the alerts.
+
+| SLI | Kind | Measure | Metric |
+|---|---|---|---|
+| API availability | success | responses that are not 5xx, over all responses | `http.server.request.duration`, by status |
+| API speed | speed | response time; event streams and work polling wait on purpose, so leave their routes out | `http.server.request.duration`, by route |
+| Agent turns | success | turns that end `end_turn`, `requires_action` or `budget_reached`, over all turns, each thread's counted on its own | `agentd.loop.turns`, by stop reason |
+| Step start | speed | a due step's wait for a worker | `agentd.loop.step_wait` |
+| Stream delivery | speed | an event's commit to its broadcast to the session's open streams on a replica | `agentd.stream.delivery_lag` |
+| Fire lag | speed | a scheduled fire's start after its due time | `agentd.scheduler.fire.lag` |
+| Scheduled fires | success | fires that ran, over those that ran, could not create their session (`session_failed`), or did not run (`skipped`, `dropped`) | `agentd.scheduler.fires`, by outcome |
+| Webhooks | success | deliveries answered 2xx within 3 attempts, over all that ended | `agentd.webhook.deliveries`, by outcome |

@@ -16,12 +16,18 @@ use webhooks::EventKind;
 
 use crate::service::{VaultsService, map_store, parse_pair, parse_vault_id};
 use crate::store::StoredCredential;
-use crate::types::{
-    CreateCredentialRequest, Credential, CredentialAuthInput, CredentialAuthWire, CredentialId, CredentialTag,
-};
+use crate::types::{CreateCredentialRequest, Credential, CredentialAuthInput, CredentialId, CredentialTag};
+
+mod auth;
+use auth::{same_key, validate_auth};
 
 impl VaultsService {
     /// `POST /v1/vaults/{id}/credentials`.
+    #[tracing::instrument(
+        skip_all,
+        name = "vaults.credentials::create_credential",
+        err(Debug, level = "debug")
+    )]
     pub async fn create_credential(
         &self,
         ctx: &AuthContext,
@@ -77,6 +83,7 @@ impl VaultsService {
     }
 
     /// `GET /v1/vaults/{vid}/credentials/{cid}` — metadata only, never secrets.
+    #[tracing::instrument(skip_all, name = "vaults.credentials::get_credential", err(Debug, level = "debug"))]
     pub async fn get_credential(
         &self,
         ctx: &AuthContext,
@@ -88,6 +95,11 @@ impl VaultsService {
     }
 
     /// `GET /v1/vaults/{id}/credentials`.
+    #[tracing::instrument(
+        skip_all,
+        name = "vaults.credentials::list_credentials",
+        err(Debug, level = "debug")
+    )]
     pub async fn list_credentials(
         &self,
         ctx: &AuthContext,
@@ -106,6 +118,11 @@ impl VaultsService {
 
     /// `POST /v1/vaults/{vid}/credentials/{cid}/archive` — purges the secret
     /// and frees the unique key.
+    #[tracing::instrument(
+        skip_all,
+        name = "vaults.credentials::archive_credential",
+        err(Debug, level = "debug")
+    )]
     pub async fn archive_credential(
         &self,
         ctx: &AuthContext,
@@ -138,6 +155,11 @@ impl VaultsService {
     }
 
     /// `DELETE /v1/vaults/{vid}/credentials/{cid}`.
+    #[tracing::instrument(
+        skip_all,
+        name = "vaults.credentials::delete_credential",
+        err(Debug, level = "debug")
+    )]
     pub async fn delete_credential(
         &self,
         ctx: &AuthContext,
@@ -160,38 +182,5 @@ impl VaultsService {
             .await
             .map(|c| c.wire)
             .map_err(map_store)
-    }
-}
-
-/// Live requires an env-var credential's `auth.networking` and a refresh's
-/// `client_id`, naming each by its nested path (`auth.networking: Field
-/// required`), which serde cannot, so they are checked here.
-pub(crate) fn validate_auth(auth: &CredentialAuthInput) -> Result<(), ApiError> {
-    match auth {
-        CredentialAuthInput::EnvironmentVariable { networking: None, .. } => {
-            Err(ApiError::invalid_request("auth.networking: Field required"))
-        }
-        CredentialAuthInput::McpOauth { refresh: Some(r), .. } if r.client_id.is_none() => {
-            Err(ApiError::invalid_request("auth.refresh.client_id: Field required"))
-        }
-        _ => Ok(()),
-    }
-}
-
-/// Whether `stored` holds the key `new` would take: the MCP server URL for
-/// either MCP type, the variable name for an environment variable.
-fn same_key(stored: &CredentialAuthWire, new: &CredentialAuthInput) -> bool {
-    match (stored, new) {
-        (
-            CredentialAuthWire::EnvironmentVariable { secret_name, .. },
-            CredentialAuthInput::EnvironmentVariable { .. },
-        ) => secret_name == new.unique_key(),
-        (CredentialAuthWire::EnvironmentVariable { .. }, _)
-        | (_, CredentialAuthInput::EnvironmentVariable { .. }) => false,
-        (
-            CredentialAuthWire::McpOauth { mcp_server_url, .. }
-            | CredentialAuthWire::StaticBearer { mcp_server_url },
-            _,
-        ) => mcp_server_url == new.unique_key(),
     }
 }

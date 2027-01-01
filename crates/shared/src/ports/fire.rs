@@ -37,6 +37,15 @@ pub enum FireError {
     Unavailable(String),
 }
 
+/// What a fire its handler finished came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fired {
+    /// It did its work, or had none to do.
+    Ran,
+    /// It recorded a run whose session could not be created, and is not run again.
+    SessionFailed,
+}
+
 /// Runs one scheduled tick of the resources of one kind.
 #[async_trait]
 pub trait FireHandler: Send + Sync {
@@ -48,7 +57,7 @@ pub trait FireHandler: Send + Sync {
         tenant: &AuthContext,
         id: &str,
         scheduled_at: DateTime<Utc>,
-    ) -> Result<(), FireError>;
+    ) -> Result<Fired, FireError>;
 }
 
 /// The fire handlers by kind, behind the fire queue. Handlers register after
@@ -101,7 +110,7 @@ impl FireRegistry {
 
     /// Run the fire of `spec` at `scheduled_at` through its kind's handler,
     /// as the schedule's key writing a request of its own.
-    pub async fn run(&self, spec: &ScheduleSpec, scheduled_at: DateTime<Utc>) -> Result<(), FireError> {
+    pub async fn run(&self, spec: &ScheduleSpec, scheduled_at: DateTime<Utc>) -> Result<Fired, FireError> {
         let handler = self.handler(spec)?;
         let writer = Writer::fresh(&spec.tenant.api_key_id);
         let tenant = spec.tenant.auth_context();

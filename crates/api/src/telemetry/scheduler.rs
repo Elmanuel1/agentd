@@ -1,5 +1,5 @@
 //! The scheduler's signals: `agentd.scheduler.fires`, the fires by `outcome`
-//! (`enqueued`, `ran`, `retried`, `skipped`, `dropped`);
+//! (`enqueued`, `ran`, `session_failed`, `retried`, `skipped`, `dropped`);
 //! `agentd.scheduler.fire.lag`, a run's start minus its occurrence's due time,
 //! in seconds; and `agentd.scheduler.fires.due`, the due fires not done,
 //! counted every 30 s on every replica. Every replica counts the same table,
@@ -30,8 +30,13 @@ pub struct SchedulerMetrics {
 impl SchedulerMetrics {
     /// Instruments on `meter`.
     pub fn new(meter: &Meter) -> Self {
+        let fires = meter.u64_counter("agentd.scheduler.fires").with_description("Fires by outcome").build();
+        // Each settled outcome at 0, so the first fire of each after a restart is an increase Prometheus can see.
+        for outcome in ["ran", "session_failed", "skipped", "dropped"] {
+            fires.add(0, &[KeyValue::new("outcome", outcome)]);
+        }
         Self {
-            fires: meter.u64_counter("agentd.scheduler.fires").with_description("Fires by outcome").build(),
+            fires,
             lag: meter
                 .f64_histogram("agentd.scheduler.fire.lag")
                 .with_unit("s")
@@ -50,6 +55,7 @@ impl SchedulerMetrics {
     pub fn ended(&self, ending: Ending, lag: Option<Duration>) {
         let outcome = match ending {
             Ending::Done(outcome) => outcome.as_str(),
+            Ending::SessionFailed => "session_failed",
             Ending::Retried => "retried",
         };
         self.fires.add(1, &[KeyValue::new("outcome", outcome)]);
@@ -89,24 +95,12 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn each_fire_counts_by_its_outcome_and_a_run_records_its_lag() {
-        let out = InMemoryMetricExporter::default();
-        let meters =
-            SdkMeterProvider::builder().with_reader(PeriodicReader::builder(out.clone()).build()).build();
-        let metrics = SchedulerMetrics::new(&meters.meter("test"));
-        metrics.enqueued(3);
-        metrics.ended(Ending::Done(Outcome::Ran), Some(Duration::from_secs(2)));
-        metrics.ended(Ending::Retried, Some(Duration::from_millis(300)));
-        metrics.ended(Ending::Done(Outcome::Skipped), None);
-        metrics.ended(Ending::Done(Outcome::Dropped), None);
+    /// The fires counted so far, by outcome.
+    fn fires(meters: &SdkMeterProvider, out: &InMemoryMetricExporter) -> Vec<(String, u64)> {
         meters.force_flush().unwrap();
-
         let finished = out.get_finished_metrics().unwrap();
-        let all: Vec<_> =
-            finished.iter().flat_map(|rm| rm.scope_metrics()).flat_map(|s| s.metrics()).collect();
-        let mut counts: Vec<(String, u64)> = all
-            .iter()
+        let metrics = finished.last().unwrap().scope_metrics().flat_map(|s| s.metrics());
+        let mut counts: Vec<(String, u64)> = metrics
             .filter(|m| m.name() == "agentd.scheduler.fires")
             .flat_map(|m| match m.data() {
                 AggregatedMetrics::U64(MetricData::Sum(sum)) => sum
@@ -117,10 +111,35 @@ mod tests {
             })
             .collect();
         counts.sort();
-        let want = [("dropped", 1), ("enqueued", 3), ("ran", 1), ("retried", 1), ("skipped", 1)];
-        assert_eq!(counts, want.map(|(o, n)| (o.to_owned(), n)));
-        let lags: u64 = all
-            .iter()
+        counts
+    }
+
+    #[test]
+    fn each_fire_counts_by_its_outcome_and_a_run_records_its_lag() {
+        let out = InMemoryMetricExporter::default();
+        let meters =
+            SdkMeterProvider::builder().with_reader(PeriodicReader::builder(out.clone()).build()).build();
+        let metrics = SchedulerMetrics::new(&meters.meter("test"));
+        let settled = [("dropped", 0), ("ran", 0), ("session_failed", 0), ("skipped", 0)];
+        assert_eq!(fires(&meters, &out), settled.map(|(o, n)| (o.to_owned(), n)), "each starts at 0");
+        metrics.enqueued(3);
+        metrics.ended(Ending::Done(Outcome::Ran), Some(Duration::from_secs(2)));
+        metrics.ended(Ending::SessionFailed, Some(Duration::from_secs(1)));
+        metrics.ended(Ending::Retried, Some(Duration::from_millis(300)));
+        metrics.ended(Ending::Done(Outcome::Skipped), None);
+        metrics.ended(Ending::Done(Outcome::Dropped), None);
+        let want = [
+            ("dropped", 1),
+            ("enqueued", 3),
+            ("ran", 1),
+            ("retried", 1),
+            ("session_failed", 1),
+            ("skipped", 1),
+        ];
+        assert_eq!(fires(&meters, &out), want.map(|(o, n)| (o.to_owned(), n)));
+        let finished = out.get_finished_metrics().unwrap();
+        let metrics = finished.last().unwrap().scope_metrics().flat_map(|s| s.metrics());
+        let lags: u64 = metrics
             .filter(|m| m.name() == "agentd.scheduler.fire.lag")
             .flat_map(|m| match m.data() {
                 AggregatedMetrics::F64(MetricData::Histogram(h)) => {
@@ -129,6 +148,6 @@ mod tests {
                 _ => vec![],
             })
             .sum();
-        assert_eq!(lags, 2, "only fires that started record a lag");
+        assert_eq!(lags, 3, "only fires that started record a lag");
     }
 }

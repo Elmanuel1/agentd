@@ -79,7 +79,16 @@ struct TokenBody {
 /// Ask `refresh`'s token endpoint for a new access token, as live does: the
 /// refresh token and client id in a form body, the client secret as the
 /// stored method sends it, and no scope.
+#[tracing::instrument(skip_all, name = "vaults.refresh::request_token")]
 pub async fn request_token(guard: &Guard, refresh: &OauthRefreshInput, caller: &Caller) -> Refreshed {
+    let refreshed = ask(guard, refresh, caller).await;
+    if matches!(refreshed, Refreshed::Failed(_)) {
+        shared::trace::failed("no_token");
+    }
+    refreshed
+}
+
+async fn ask(guard: &Guard, refresh: &OauthRefreshInput, caller: &Caller) -> Refreshed {
     let Ok(url) = refresh.token_endpoint.parse::<reqwest::Url>() else { return Refreshed::Failed(None) };
     let Ok(client) = guard.client(&url, TOKEN_TIMEOUT, caller).await else { return Refreshed::Failed(None) };
     let mut form = vec![("grant_type", "refresh_token"), ("refresh_token", refresh.refresh_token.expose())];
@@ -103,6 +112,7 @@ pub async fn request_token(guard: &Guard, refresh: &OauthRefreshInput, caller: &
     let sent = req
         .header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(body)
+        .headers(shared::trace::headers())
         .send()
         .await;
     let Ok(reply) = sent else { return Refreshed::Failed(None) };

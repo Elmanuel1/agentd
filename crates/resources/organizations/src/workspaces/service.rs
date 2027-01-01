@@ -78,6 +78,11 @@ impl WorkspacesService {
     }
 
     /// `POST /v1/organizations/workspaces`.
+    #[tracing::instrument(
+        skip_all,
+        name = "organizations.workspaces::service::create",
+        err(Debug, level = "debug")
+    )]
     pub async fn create(
         &self,
         ctx: &AdminContext,
@@ -109,11 +114,21 @@ impl WorkspacesService {
     }
 
     /// `GET /v1/organizations/workspaces/{id}`.
+    #[tracing::instrument(
+        skip_all,
+        name = "organizations.workspaces::service::get",
+        err(Debug, level = "debug")
+    )]
     pub async fn get(&self, ctx: &AdminContext, id: &str) -> Result<Workspace, ApiError> {
         self.store.get(&ctx.org, id).await.map_err(store_error)
     }
 
     /// `POST /v1/organizations/workspaces/{id}`.
+    #[tracing::instrument(
+        skip_all,
+        name = "organizations.workspaces::service::update",
+        err(Debug, level = "debug")
+    )]
     pub async fn update(
         &self,
         ctx: &AdminContext,
@@ -128,6 +143,11 @@ impl WorkspacesService {
     /// `POST /v1/organizations/workspaces/{id}/archive`: one-way, and every
     /// key of the workspace stops working. Archiving again returns the
     /// workspace as archived and revokes any key a failed first try left.
+    #[tracing::instrument(
+        skip_all,
+        name = "organizations.workspaces::service::archive",
+        err(Debug, level = "debug")
+    )]
     pub async fn archive(&self, ctx: &AdminContext, id: &str) -> Result<Workspace, ApiError> {
         let mut workspace = self.get(ctx, id).await?;
         let now = Timestamp::now();
@@ -140,6 +160,11 @@ impl WorkspacesService {
     }
 
     /// `GET /v1/organizations/workspaces`: one page and whether more follow.
+    #[tracing::instrument(
+        skip_all,
+        name = "organizations.workspaces::service::list",
+        err(Debug, level = "debug")
+    )]
     pub async fn list(
         &self,
         ctx: &AdminContext,

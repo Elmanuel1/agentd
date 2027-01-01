@@ -18,12 +18,14 @@ rand = { workspace = true }
 hex = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+opentelemetry = { workspace = true }
 thiserror = { workspace = true }
 zeroize = { workspace = true }
 moka = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
 parking_lot = { workspace = true }
 
 [lints]

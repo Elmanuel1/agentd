@@ -85,12 +85,13 @@ fn retry_in(failures: u32) -> Duration {
     FIRST_RETRY.saturating_mul(2_u32.saturating_pow(failures)).min(LAST_RETRY)
 }
 
+#[tracing::instrument(skip_all, name = "engine.model::list_reads::read", err(Debug, level = "debug"))]
 async fn read(http: &reqwest::Client, url: &str) -> Result<Read, Failure> {
     let transport = |e: reqwest::Error| {
         let kind = if e.is_timeout() { "timeout" } else { "transport" };
         Failure::new(kind, e.without_url().to_string())
     };
-    let mut resp = http.get(url).send().await.map_err(transport)?;
+    let mut resp = http.get(url).headers(shared::trace::headers()).send().await.map_err(transport)?;
     if !resp.status().is_success() {
         return Err(Failure::new("status", format!("HTTP {}", resp.status().as_u16())));
     }

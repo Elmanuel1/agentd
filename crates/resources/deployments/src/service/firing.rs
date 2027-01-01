@@ -14,6 +14,11 @@ use crate::types::{
 
 impl DeploymentsService {
     /// `POST /v1/deployments/{id}/run`: a manual fire, allowed while paused.
+    #[tracing::instrument(
+        skip_all,
+        name = "deployments.service::firing::run_manual",
+        err(Debug, level = "debug")
+    )]
     pub async fn run_manual(&self, ctx: &AuthContext, raw_id: &str) -> Result<DeploymentRun, ApiError> {
         let id = parse_id(raw_id)?;
         let d = self.store.get(&ctx.workspace, &id).await.map_err(map_store)?;
@@ -29,6 +34,11 @@ impl DeploymentsService {
     /// success. A repeat of the same tick makes no second run or session.
     /// Paused/archived scheduled ticks are dropped silently (paused
     /// suppresses scheduled fires only).
+    #[tracing::instrument(
+        skip_all,
+        name = "deployments.service::firing::fire_scheduled",
+        err(Debug, level = "debug")
+    )]
     pub async fn fire_scheduled(
         &self,
         ctx: &AuthContext,
@@ -47,6 +57,7 @@ impl DeploymentsService {
     }
 
     /// `GET /v1/deployment_runs?deployment_id=…&has_error=…`.
+    #[tracing::instrument(skip_all, name = "deployments.service::firing::runs", err(Debug, level = "debug"))]
     pub async fn runs(
         &self,
         ctx: &AuthContext,

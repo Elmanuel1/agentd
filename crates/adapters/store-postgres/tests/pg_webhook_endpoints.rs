@@ -1,6 +1,6 @@
 //! Webhook endpoints and their secrets over live Postgres: secrets sealed under the master keys and opened for the
 //! sender, one organization never reaching another's endpoint, a disabled endpoint left out, a delete that removes
-//! the endpoint's rows by name, and a reseal under the first key. Gated by `AGENTD_PG_TESTS=1` + `DATABASE_URL`.
+//! the endpoint's rows by name, a delivery's first end kept, and a reseal under the first key. Gated by `AGENTD_PG_TESTS=1` + `DATABASE_URL`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -9,9 +9,10 @@ use diesel_async::RunQueryDsl;
 use shared::Timestamp;
 use shared::hash::SecretKeys;
 use shared::ports::secrets::ExposeSecret;
-use store_postgres::{PgBackend, PgEndpointSecretsStore, PgWebhookEndpointsStore};
+use store_postgres::{PgBackend, PgDeliveryMarks, PgEndpointSecretsStore, PgWebhookEndpointsStore};
 use webhooks::{
-    EndpointSecretsStore, NewSecret, SigningSecret, StoreError, WebhookEndpoint, WebhookEndpointsStore,
+    EndpointSecretsStore, NativeDeliveryMarks, NewSecret, SigningSecret, StoreError, WebhookEndpoint,
+    WebhookEndpointsStore,
 };
 
 const K0: &str = "k0:101112131415161718191a1b1c1d1e1f000102030405060708090a0b0c0d0e0f";
@@ -65,6 +66,19 @@ async fn made(pg: &PgBackend, store: &PgWebhookEndpointsStore) -> (WebhookEndpoi
     let secret = NewSecret::generate();
     store.create(&endpoint, &secret).await.unwrap();
     (endpoint, secret)
+}
+
+/// A delivery `whe_<id>` waiting for endpoint `id`.
+async fn queue(pg: &PgBackend, id: &str) {
+    let mut conn = pg.diesel.write().await.unwrap();
+    diesel::sql_query(
+        "INSERT INTO webhook_deliveries (webhook_id, endpoint_key, endpoint_url, body, next_attempt_at) \
+         VALUES ('whe_' || $1, $1, 'https://hooks.example.com/in', '{}', now())",
+    )
+    .bind::<Text, _>(id)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
 }
 
 fn signing(secret: &NewSecret) -> SigningSecret {
@@ -136,22 +150,32 @@ async fn a_delete_removes_the_endpoint_its_secrets_and_its_deliveries_by_name() 
     let store = PgWebhookEndpointsStore::new(pg.clone(), SecretKeys::parse(K1).unwrap());
     let (endpoint, _) = made(&pg, &store).await;
     let id = endpoint.id.as_str();
-    let mut conn = pg.diesel.write().await.unwrap();
-    diesel::sql_query(
-        "INSERT INTO webhook_deliveries (webhook_id, endpoint_key, endpoint_url, body, next_attempt_at) \
-         VALUES ('whe_' || $1, $1, 'https://hooks.example.com/in', '{}', now())",
-    )
-    .bind::<Text, _>(id)
-    .execute(&mut *conn)
-    .await
-    .unwrap();
-    drop(conn);
+    queue(&pg, id).await;
     store.delete(&endpoint.organization_id, id).await.unwrap();
     for table in ["webhook_deliveries WHERE endpoint_key", "webhook_endpoint_secrets WHERE endpoint_id"] {
         assert_eq!(count(&pg, &format!("SELECT count(*) AS n FROM {table} = $1"), id).await, 0, "{table}");
     }
     assert_eq!(count(&pg, "SELECT count(*) AS n FROM webhook_endpoints WHERE endpoint_id = $1", id).await, 0);
     assert!(matches!(store.delete(&endpoint.organization_id, id).await, Err(StoreError::NotFound(_))));
+}
+
+#[tokio::test]
+async fn a_delivery_s_first_end_is_the_one_saved() {
+    if !enabled() {
+        return;
+    }
+    let pg = backend().await;
+    let store = PgWebhookEndpointsStore::new(pg.clone(), SecretKeys::parse(K1).unwrap());
+    let (endpoint, _) = made(&pg, &store).await;
+    let id = endpoint.id.as_str();
+    queue(&pg, id).await;
+    let (delivery, marks) = (format!("whe_{id}"), PgDeliveryMarks::new(pg.clone()));
+    assert!(marks.delivered(&delivery, id, 1).await.unwrap(), "its first end");
+    assert!(!marks.dropped(&delivery, id, 3).await.unwrap(), "it has ended");
+    assert!(!marks.delivered(&delivery, id, 2).await.unwrap(), "it has ended");
+    let first = "SELECT count(*) AS n FROM webhook_deliveries WHERE endpoint_key = $1 \
+                 AND delivered_at IS NOT NULL AND dropped_at IS NULL AND attempt = 1";
+    assert_eq!(count(&pg, first, id).await, 1);
 }
 
 #[tokio::test]

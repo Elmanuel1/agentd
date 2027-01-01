@@ -118,14 +118,15 @@ pub trait Steps: Send + Sync {
         write: StepWrite<'a>,
     ) -> BoxFuture<'a, Result<bool, StoreError>>;
     /// Write the step's last events and release it as `end` says; a thread's
-    /// step also wakes the session's own step. `false` when another worker
-    /// took it over, with nothing written.
+    /// step also wakes the session's own step. The threads whose turn it ended:
+    /// at work until this commit idled them, a grader's left out. `None` when
+    /// another worker took the step over, with nothing written.
     fn commit<'a>(
         &'a self,
         claim: &'a Claim,
         end: StepEnd,
         write: StepWrite<'a>,
-    ) -> BoxFuture<'a, Result<bool, StoreError>>;
+    ) -> BoxFuture<'a, Result<Option<Vec<ThreadId>>, StoreError>>;
     /// Release the step unrun, due again in `seconds`.
     fn defer<'a>(&'a self, claim: &'a Claim, seconds: i64) -> BoxFuture<'a, Result<(), StoreError>>;
     /// The queue's rows, counted.
@@ -151,7 +152,7 @@ pub trait NativeSteps: Send + Sync {
         claim: &Claim,
         end: StepEnd,
         write: StepWrite<'_>,
-    ) -> impl Future<Output = Result<bool, StoreError>> + Send;
+    ) -> impl Future<Output = Result<Option<Vec<ThreadId>>, StoreError>> + Send;
     fn defer(&self, claim: &Claim, seconds: i64) -> impl Future<Output = Result<(), StoreError>> + Send;
     fn counts(&self) -> impl Future<Output = Result<StepCounts, StoreError>> + Send;
 }
@@ -178,7 +179,7 @@ impl<T: NativeSteps> Steps for T {
         claim: &'a Claim,
         end: StepEnd,
         write: StepWrite<'a>,
-    ) -> BoxFuture<'a, Result<bool, StoreError>> {
+    ) -> BoxFuture<'a, Result<Option<Vec<ThreadId>>, StoreError>> {
         Box::pin(NativeSteps::commit(self, claim, end, write))
     }
     fn defer<'a>(&'a self, claim: &'a Claim, seconds: i64) -> BoxFuture<'a, Result<(), StoreError>> {

@@ -14,12 +14,14 @@ use shared::net::Guard;
 use shared::{BackendError, OrgId, WorkspaceId};
 use vaults::VaultsService;
 
+mod answer;
 pub mod client;
 mod errors;
 mod probe;
 pub mod server;
 mod servers;
 
+pub use answer::Answer;
 pub use errors::{CONNECTION_FAILED, is_mcp_error};
 pub use probe::Probe;
 pub use servers::{CallOutcome, McpTool, Servers};

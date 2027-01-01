@@ -22,6 +22,11 @@ impl EndpointSecrets {
 
     /// A new secret for `org`'s endpoint `endpoint`: the only time its value is returned. Deliveries carry its
     /// signature beside the others' from the commit on.
+    #[tracing::instrument(
+        skip_all,
+        name = "webhooks.endpoints::secrets::service::create",
+        err(Debug, level = "debug")
+    )]
     pub async fn create(&self, org: &str, endpoint: &str) -> Result<NewSecret, EndpointError> {
         let secret = NewSecret::generate();
         if !self.secrets.create(org, endpoint, &secret, MAX_SECRETS).await? {
@@ -33,11 +38,21 @@ impl EndpointSecrets {
     }
 
     /// The secrets of `org`'s endpoint `endpoint`, without their values.
+    #[tracing::instrument(
+        skip_all,
+        name = "webhooks.endpoints::secrets::service::list",
+        err(Debug, level = "debug")
+    )]
     pub async fn list(&self, org: &str, endpoint: &str) -> Result<Vec<EndpointSecret>, EndpointError> {
         Ok(self.secrets.list(org, endpoint).await?)
     }
 
     /// Delete `secret` of `org`'s endpoint `endpoint`, unless it is the endpoint's only one.
+    #[tracing::instrument(
+        skip_all,
+        name = "webhooks.endpoints::secrets::service::delete",
+        err(Debug, level = "debug")
+    )]
     pub async fn delete(&self, org: &str, endpoint: &str, secret: &str) -> Result<(), EndpointError> {
         if !self.secrets.delete(org, endpoint, secret, 1).await? {
             tracing::info!(endpoint = %endpoint, secret = %secret, "webhooks: deleting the last secret refused");

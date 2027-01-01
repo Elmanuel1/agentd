@@ -16,6 +16,7 @@ use serde_json::{Map, Value};
 use crate::id::RequestId;
 
 mod backend;
+mod debug;
 
 pub use backend::BackendError;
 
@@ -81,7 +82,7 @@ impl ErrorType {
 }
 
 /// A fully-formed API error, ready to render as the wire envelope.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ApiError {
     /// HTTP status. Usually `error_type.status()`, overridable for the cases
     /// where the same `error.type` ships under a different status (e.g. 409

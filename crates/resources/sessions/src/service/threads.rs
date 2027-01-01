@@ -12,6 +12,7 @@ use crate::types::{
 
 impl SessionsService {
     /// Every thread of the session, the primary one first.
+    #[tracing::instrument(skip_all, name = "sessions.service::threads::threads", err(Debug, level = "debug"))]
     pub async fn threads(&self, ctx: &AuthContext, raw_id: &str) -> Result<Vec<SessionThread>, ApiError> {
         let session = self.get(ctx, raw_id).await?;
         let events = self.events.events(&ctx.workspace, &session.id).await.map_err(map_store(&session.id))?;
@@ -19,6 +20,7 @@ impl SessionsService {
     }
 
     /// One thread, by id.
+    #[tracing::instrument(skip_all, name = "sessions.service::threads::thread", err(Debug, level = "debug"))]
     pub async fn thread(
         &self,
         ctx: &AuthContext,
@@ -34,6 +36,11 @@ impl SessionsService {
 
     /// Archive a secondary thread: it stops taking messages and its slot is
     /// freed. The primary thread lives as long as its session.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::threads::archive_thread",
+        err(Debug, level = "debug")
+    )]
     pub async fn archive_thread(
         &self,
         ctx: &AuthContext,
@@ -68,6 +75,11 @@ impl SessionsService {
 
     /// The thread's id as its events record it: `None` for the primary
     /// thread, whose events are the session's own.
+    #[tracing::instrument(
+        skip_all,
+        name = "sessions.service::threads::thread_scope",
+        err(Debug, level = "debug")
+    )]
     pub async fn thread_scope(
         &self,
         ctx: &AuthContext,
