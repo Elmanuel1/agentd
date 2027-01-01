@@ -107,13 +107,14 @@ pub enum SchedulerError {
     Unavailable(String),
 }
 
-/// An invalid spec's or a refusal's kind alone: its text quotes the caller, and this is what a log line gets.
+/// The kind alone of each but `Unavailable`: telemetry reads the outcome from it, and a spec's or a refusal's
+/// text quotes the caller.
 impl std::fmt::Debug for SchedulerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidSpec(_) => f.write_str("InvalidSpec"),
             Self::Refused(_) => f.write_str("Refused"),
-            Self::Unknown(id) => f.debug_tuple("Unknown").field(id).finish(),
+            Self::Unknown(_) => f.write_str("UnknownSchedule"),
             Self::Unavailable(why) => f.debug_tuple("Unavailable").field(why).finish(),
         }
     }

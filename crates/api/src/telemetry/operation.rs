@@ -17,17 +17,18 @@ use tracing::{Dispatch, Event, Level, Subscriber, dispatcher::WeakDispatch};
 use tracing_opentelemetry::get_otel_context;
 use tracing_subscriber::Layer;
 use tracing_subscriber::layer::Context;
-use tracing_subscriber::registry::LookupSpan;
+use tracing_subscriber::registry::{LookupSpan, SpanRef};
 
-/// Seconds, from a memory read to a model call.
-const SECONDS: [f64; 12] = [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0];
+/// Seconds, from a memory read to an agent step's longest model call.
+const SECONDS: [f64; 17] =
+    [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0];
 
 /// Boundary spans with metrics of their own.
 const BOUNDARIES: [&str; 3] = ["http.", "db.", "port."];
 
 /// The kinds of the errors that refuse the caller: a blocked MCP host (`FireRefusal`), what an endpoint
-/// operation refuses (`EndpointError`) and a schedule that does not parse (`SchedulerError`).
-const REFUSALS: [&str; 8] = [
+/// operation refuses (`EndpointError`), and a schedule that does not parse or is not there (`SchedulerError`).
+const REFUSALS: [&str; 9] = [
     "EgressBlocked",
     "InvalidUrl",
     "InvalidId",
@@ -36,6 +37,7 @@ const REFUSALS: [&str; 8] = [
     "Store(Exists)",
     "Store(NotFound)",
     "InvalidSpec",
+    "UnknownSchedule",
 ];
 
 pub(crate) struct OperationLayer {
@@ -58,6 +60,22 @@ impl OperationLayer {
             .with_boundaries(SECONDS.to_vec())
             .build();
         Self { duration, subscriber: OnceLock::new() }
+    }
+
+    /// Keep `outcome` for an operation's span, and mark the span when it failed.
+    fn ended<S>(&self, span: &SpanRef<'_, S>, outcome: &'static str)
+    where
+        S: Subscriber + for<'a> LookupSpan<'a>,
+    {
+        // The lock on the extensions ends here: reaching the span's trace takes it again.
+        let operation = span.extensions_mut().get_mut::<Started>().map(|s| s.outcome = outcome).is_some();
+        if operation
+            && outcome == "error"
+            && let Some(subscriber) = self.subscriber.get().and_then(WeakDispatch::upgrade)
+            && let Some(trace) = get_otel_context(&span.id(), &subscriber)
+        {
+            trace.span().set_status(Status::error(""));
+        }
     }
 }
 
@@ -122,15 +140,17 @@ where
         let mut text = ErrorText::default();
         event.record(&mut text);
         let outcome = classify(text.0.as_deref().unwrap_or_default());
-        let Some(span) = ctx.event_span(event) else { return };
-        // The lock on the extensions ends here: reaching the span's trace takes it again.
-        let operation = span.extensions_mut().get_mut::<Started>().map(|s| s.outcome = outcome).is_some();
-        if operation
-            && outcome == "error"
-            && let Some(subscriber) = self.subscriber.get().and_then(WeakDispatch::upgrade)
-            && let Some(trace) = get_otel_context(&span.id(), &subscriber)
+        if let Some(span) = ctx.event_span(event) {
+            self.ended(&span, outcome);
+        }
+    }
+
+    /// A panic leaves no error event: it shows only as the span is left.
+    fn on_exit(&self, id: &Id, ctx: Context<'_, S>) {
+        if std::thread::panicking()
+            && let Some(span) = ctx.span(id)
         {
-            trace.span().set_status(Status::error(""));
+            self.ended(&span, "error");
         }
     }
 
@@ -188,6 +208,8 @@ mod tests {
         }
         let schedule = format!("{:?}", SchedulerError::InvalidSpec(text()));
         assert_eq!((classify(&schedule), schedule.as_str()), ("rejected", "InvalidSpec"));
+        let gone = format!("{:?}", SchedulerError::Unknown(text()));
+        assert_eq!(classify(&gone), "rejected", "a schedule that is not there");
         let outside = format!("{:?}", SchedulerError::Refused(text()));
         assert_eq!(
             (classify(&outside), outside.as_str()),

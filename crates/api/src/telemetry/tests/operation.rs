@@ -27,6 +27,22 @@ fn recovers() -> Result<(), ApiError> {
     Ok(())
 }
 
+#[tracing::instrument(skip_all, name = "sessions.service::create", err(Debug, level = "debug"))]
+async fn crashes() -> Result<(), ApiError> {
+    assert!(std::hint::black_box(false), "a bug");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_operation_that_panics_failed() {
+    let t = traced();
+    assert!(tokio::spawn(crashes()).await.unwrap_err().is_panic());
+    let samples = t.h.histogram("agentd.operation.duration");
+    assert_eq!(samples.len(), 1);
+    assert_eq!(attr(&samples[0].0, "outcome"), Some(&Value::from("error")));
+    assert_eq!(t.spans()[0].status, Status::error(""));
+}
+
 #[test]
 fn an_operation_that_recovers_from_an_error_is_ok() {
     let h = harness();

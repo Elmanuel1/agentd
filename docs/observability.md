@@ -95,7 +95,8 @@ type, never its message, which can quote the request.
   no text.
 - `agentd.operation.duration` (seconds) records each operation span when it closes, labelled `agentd.area` and
   `outcome`: `ok`, `rejected` when the function refused the caller (a 4xx, a resource that is missing or exists),
-  or `error` when agentd or a dependency failed. Function names and ids stay in the traces.
+  or `error` when agentd or a dependency failed, a panic included. Function names and ids stay in the traces. An
+  operation that calls another counts once for each, so read requests from `http.server.request.duration`.
 - A function that only waits, sleeps or loops carries no span, so an area's percentiles measure work. A model call's
   own span is the exception: it covers its tries and the waits between them.
 
