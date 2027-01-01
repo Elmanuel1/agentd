@@ -37,8 +37,8 @@ once a day, `warn` when a read fails); all three log, but emit no boundary metri
 A 5xx response body says only `Internal server error` (or `Overloaded` for a 529), as the live API does. The
 real cause stays on the server, in the `request failed` log line and the span.
 
-The boundary histograms use the OpenTelemetry HTTP buckets in seconds (5 ms to 10 s). The others have edges at
-their SLO's threshold.
+The boundary histograms use the OpenTelemetry HTTP buckets in seconds (5 ms to 10 s). The others have edges
+sized for what they measure.
 
 ## Local stack
 
@@ -79,8 +79,7 @@ OTLP metrics (`http_server_request_duration_seconds` and so on) under `job="agen
 An operation is one unit of work worth a span: an agent step, a service operation (create a session, archive a
 vault), or a call to a model provider, an MCP server, a webhook endpoint, an OAuth token endpoint or Temporal. Its
 `async fn` carries `#[tracing::instrument(skip_all, name = "<area>.<module>::<fn>")]`. Routes, helpers, store methods
-and adapters carry none: the request, statement, port and model call spans already time them. The dreams service and
-the update of one memory have no span of their own. An area is the crate the function lives in (`sessions`,
+and adapters carry none: the request, statement, port and model call spans already time them. An area is the crate the function lives in (`sessions`,
 `engine`). Spans record no request body, prompt, model output, secret or token. An operation that
 fails logs its error at `debug`; an API error there gives its status and type, never its message, which can quote the
 request.
@@ -90,38 +89,28 @@ request.
 - A task that outlives its caller (a loop, a subscription, a stream's tail, a webhook's retries) starts through
   `shared::task::detach`, under no span: each operation it runs is a trace of its own.
 - Outbound HTTP (Anthropic and OpenAI-compatible providers, MCP servers, webhooks, OAuth refresh, the price and
-  model lists) carries `traceparent` from `shared::trace::headers`. Calls through the AWS SDK do not.
-- A line that can hold a model's reply has a target ending in `::reply`. It goes to the logs, with its trace id,
-  and never onto a span.
+  model lists) carries `traceparent`, and no `tracestate`, from `shared::trace::headers`. Calls through the AWS SDK
+  do not.
+- No log line is on a span: it goes to the logs, with its trace id. A failed operation's span has the error status and
+  no text.
 - `agentd.operation.duration` (seconds) records each operation span when it closes, labelled `agentd.area` and
   `outcome`: `ok`, `rejected` when the function refused the caller (a 4xx, a resource that is missing or exists),
   or `error` when agentd or a dependency failed. Function names and ids stay in the traces.
 - A function that only waits, sleeps or loops carries no span, so an area's percentiles measure work. A model call's
   own span is the exception: it covers its tries and the waits between them.
 
-## SLOs
+## SLIs
 
-Latency SLOs are percentiles of a histogram. Success SLOs are a ratio of good events to valid events over 4 rolling
-weeks.
+agentd sends these measurements (service level indicators) and sets no target on them. The team that runs agentd
+chooses the targets and the alerts.
 
-| SLO | Measure | Target |
-|---|---|---|
-| API latency | `http.server.request.duration`, event streams and `work/poll`, which waits for work, excluded | p90 at most 100 ms, p99 at most 500 ms |
-| Step start | `agentd.loop.step_wait`: time a due step waits before a worker claims it | p99 at most 5 s |
-| Stream delivery | `agentd.stream.delivery_lag`: time from an event's commit to its send | p99 at most 1 s |
-| Scheduled fire lag | `agentd.scheduler.fire.lag`: a fire's start minus its due time | p99 at most 60 s |
-| API availability | responses that are not 5xx | 99.9% |
-| Agent turns | turns that end `end_turn`, `requires_action` or `budget_reached` | 99% |
-| Scheduled fires | fires that ran or were skipped, not dropped | 99% |
-| Webhooks | deliveries answered 2xx within their 3 attempts (`agentd.webhook.deliveries`) | 99% |
-
-`docker/observability/grafana/slo-alerts.yaml` holds one page and one ticket rule per SLO.
-
-- A latency rule fires when the percentile is over its target in a long and a short window together: page over
-  1 h and 5 min, ticket over 6 h and 30 min.
-- A success rule fires when the error budget burns fast over a long and a short window together: page at burn rate
-  14.4 (1 h and 5 min) or 6 (6 h and 30 min), ticket at 3 (1 day and 2 h) or 1 (3 days and 6 h). Burn rate 1
-  spends the budget exactly over the 4 weeks.
-
-The **agentd SLOs** dashboard shows p50, p90, p95 and p99 of each latency against its target, each success SLI with
-its budget left and burn rate, and the operation metric by area (rate, error ratio, p50, p95, p99).
+| SLI | Kind | Measure | Metric |
+|---|---|---|---|
+| API availability | success | responses that are not 5xx, over all responses | `http.server.request.duration`, by status |
+| API speed | speed | response time; event streams and work polling wait on purpose, so leave their routes out | `http.server.request.duration`, by route |
+| Agent turns | success | turns that end `end_turn`, `requires_action` or `budget_reached`, over all turns, each thread's counted on its own | `agentd.loop.turns`, by stop reason |
+| Step start | speed | a due step's wait for a worker | `agentd.loop.step_wait` |
+| Stream delivery | speed | an event's commit to its broadcast to the session's open streams on a replica | `agentd.stream.delivery_lag` |
+| Fire lag | speed | a scheduled fire's start after its due time | `agentd.scheduler.fire.lag` |
+| Scheduled fires | success | fires that ran or were skipped, over those and the dropped ones | `agentd.scheduler.fires`, by outcome |
+| Webhooks | success | deliveries answered 2xx within 3 attempts, over all that ended | `agentd.webhook.deliveries`, by outcome |
