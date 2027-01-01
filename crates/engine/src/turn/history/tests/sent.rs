@@ -187,3 +187,57 @@ fn an_input_moved_past_a_checkpoint_s_cut_stays_in_the_prompt() {
     let refs: Vec<&Event> = whole.iter().collect();
     assert_eq!(ids(&view(&refs, &kept).prompt), ids(&prompt), "the same prompt as from the whole log");
 }
+
+/// A model call that started without having read the interrupt before it.
+fn stopped_late() -> (Vec<Event>, Kept) {
+    let (go, s1, stop, s2) = (user("go"), start(), ev(UserEvent::Interrupt {}), start());
+    let kept: Kept = HashMap::from([
+        (s1.id.clone(), beside(std::slice::from_ref(&go.id), "m")),
+        (s2.id.clone(), beside(&[], "m")),
+    ]);
+    let call = tool_use("bash", "allow");
+    let ran = result(&call, "ok");
+    let log = vec![go, s1.clone(), stop, end(&s1), s2.clone(), call, end(&s2), ran];
+    (log, kept)
+}
+
+#[test]
+fn a_message_sent_after_an_interrupt_a_call_did_not_read_is_answered() {
+    let (mut log, kept) = stopped_late();
+    let h = sent(&log, &kept);
+    assert!(h.halted && !h.awaits_model(), "the interrupt still stops the turn");
+    log.push(user("hello?"));
+    let h = sent(&log, &kept);
+    assert!(!h.halted && h.awaits_model(), "the message came after the interrupt");
+    log.extend([ev(UserEvent::Interrupt {}), user("anyone?")]);
+    let h = sent(&log, &kept);
+    assert!(h.awaits_model(), "so did the one after a second interrupt");
+    assert_eq!(texts(h.messages.last().unwrap()), ["hello?", "anyone?"]);
+}
+
+#[test]
+fn an_input_moved_ahead_of_a_later_one_replays_where_its_call_read_it() {
+    let (mut log, mut kept) = stopped_late();
+    log.push(user("hello?"));
+    let refs: Vec<&Event> = log.iter().collect();
+    let read = as_sent(&refs, &kept);
+    let s3 = start();
+    kept.insert(s3.id.clone(), beside(&took(&read), "m"));
+    let mut want = ids(&read);
+    want.push(s3.id.clone());
+    log.push(s3);
+    assert_eq!(ids(&as_sent(&log.iter().collect::<Vec<_>>(), &kept)), want);
+}
+
+#[test]
+fn a_call_that_read_a_moved_input_last_replays_it_last() {
+    // `took` lists the inputs in the order its call sent them.
+    let (go, a, b) = (user("go"), report("a"), report("b"));
+    let (s1, s2) = (start(), start());
+    let kept: Kept = HashMap::from([
+        (s1.id.clone(), beside(std::slice::from_ref(&go.id), "m")),
+        (s2.id.clone(), beside(&[b.id.clone(), a.id.clone()], "m")),
+    ]);
+    let log = [go.clone(), a.clone(), s1.clone(), b.clone(), s2.clone()];
+    assert_eq!(ids(&as_sent(&log.iter().collect::<Vec<_>>(), &kept)), ids(&[&go, &s1, &b, &a, &s2]));
+}

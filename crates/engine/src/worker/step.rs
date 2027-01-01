@@ -19,11 +19,10 @@ use super::reply::{Call, Prior, led};
 use super::rubrics;
 use super::settle::settle;
 use super::stall::abandoned;
-use super::status::{arrived_for, busy, held};
-use super::take::{Taken, take};
+use super::status::{arrived_for, busy};
+use super::take::{Taken, is_interrupt, take};
 use super::turn::{batch, opening, thread_idle};
 use super::usage::{over_budget, provider, spent};
-use super::watch::Watch;
 use crate::model::{ModelError, StopKind};
 use crate::turn::compact::checkpoint;
 use crate::turn::compact::previous::previous_call;
@@ -71,21 +70,27 @@ impl Loop {
             return self.session_step(claim, session, &log, step).await;
         }
         let mine = claim.thread.as_ref() == Some(&step.thread.id);
-        if mine && step.history.unanswered.iter().any(Unanswered::for_loop) {
+        // An interrupt the session's step has still to take, or one it took: the thread runs
+        // nothing until the client sends more and that step has answered the open calls.
+        let stopping = log.iter().any(|e| e.processed_at.is_none() && is_interrupt(e));
+        let stopped = !step.goes_on();
+        let runs = mine && !stopping && !stopped;
+        if runs && step.history.unanswered.iter().any(Unanswered::for_loop) {
             return self.call_mcp(claim, session, step).await;
         }
         let Taken { taken, arrived, answers, thread, history, took, read, .. } = step;
         let turn = thread.turn();
         // Nothing for this thread now (its work is done, its turn stopped, or it is gone, as a
         // grader after its round): the session's step decides what follows.
-        let over = !history.awaits_model() || held(&read, &thread);
-        if !mine || over || session.status != SessionStatus::Running {
+        if !runs || !history.awaits_model() || session.status != SessionStatus::Running {
             // A session step that read the log before this thread's last
-            // commit may have started it again: it idles once more.
-            let again = (mine && busy(&read, &thread.id)).then(|| {
+            // commit may have started it again: it idles once more, unless it
+            // goes on once that step has answered its open calls.
+            let idles = mine && !stopping && history.lapsed.is_empty() && busy(&read, &thread.id);
+            let again = idles.then(|| {
                 let event_ids: Vec<EventId> =
                     history.unanswered.iter().filter_map(|u| EventId::parse(&u.id).ok()).collect();
-                let stop = match event_ids.is_empty() {
+                let stop = match stopped || event_ids.is_empty() {
                     true => StopReason::EndTurn {},
                     false => StopReason::RequiresAction { event_ids },
                 };
@@ -132,13 +137,17 @@ impl Loop {
             _ => sent::beside(&took, model),
         };
         opening.engine.push((start_id.clone(), beside));
+        let mut watch = self.watch(claim, &log);
+        if watch.stopped().await.map_err(BackendError::new)? {
+            return self.stand_down(claim).await;
+        }
         if !self.write(claim, &opening, None).await? {
             return Ok(());
         }
         let opened = Opened { turn: &turn, thread: &thread, start: &start_id };
         match fit {
             Err(e) => return self.unfit(claim, opened, &session, &e).await,
-            Ok(Some(c)) => return self.compact(claim, session, opened, c, &servers.tools()).await,
+            Ok(Some(c)) => return self.compact(claim, session, opened, c, &servers.tools(), &watch).await,
             Ok(None) => {}
         }
         let scope = (!thread.primary).then(|| thread.id.clone());
@@ -147,22 +156,16 @@ impl Loop {
         let (tools, mut request) =
             self.request(ws, &session, &thread, history.messages, &servers.tools()).await;
         request.previous = previous_call(&own, &kept, model);
-        let mut watch = Watch {
-            rx: self.signals.subscribe(),
-            log: self.stores.log.clone(),
-            ws: ws.clone(),
-            id: id.clone(),
-        };
         let answer = tokio::select! {
             answer = self.models.retry.call(self.models.client.as_ref(), request) => Ok(answer),
-            interrupts = watch.interrupted() => Err(interrupts),
+            () = watch.interrupted() => Err(()),
         };
         let failed = |e: Option<&ModelError>| turn.failed(id, &start_id, e);
         let mut verdict = None;
         let (done, end) = match answer {
             // As on live: the call's end, then the interrupt, then the idle.
             // The session's step takes the interrupt and idles the session.
-            Err(_) => {
+            Err(()) => {
                 let idle = turn.lifecycle(thread_idle(&turn, StopReason::EndTurn {}));
                 (batch(Vec::new(), failed(None), vec![idle]), StepEnd::Done)
             }

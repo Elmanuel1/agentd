@@ -3,6 +3,7 @@ use sessions::events::{EventId, ModelUsage, SpanModelUsage};
 use shared::Timestamp;
 
 use super::*;
+use crate::model::{Message, Role};
 use sessions::types::OutcomeResult;
 
 fn ev(payload: impl Into<EventPayload>) -> Event {
