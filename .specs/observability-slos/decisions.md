@@ -35,9 +35,9 @@ the failures an SLO allows. *Burn rate*: how fast they are used up.
 | D7 | One metric, `agentd.operation.duration`, times operations, labelled by area and outcome only. | User, 2026-12-05 (raised the number of series); decided by Claude |
 | D8 | A function that only waits, sleeps or loops has no span. A model call's span is the exception and covers its tries. | User, 2026-12-05 ("Yes, fix them") |
 | D9 | HTTP calls to model providers, MCP servers, webhooks, OAuth token endpoints and the price and model lists carry `traceparent`: a trace id, a span id and the sampled flag. They carry no `tracestate`, which can hold a caller's text. AWS SDK, Temporal and Kafka calls carry neither. | User, 2026-12-05; no `tracestate` decided by Claude (A10) |
-| D10 | Each speed SLI is a histogram, so a backend can read any percentile from it. | User, 2026-12-05 ("All these are percentiles") |
+| D10 | Each speed SLI is a histogram in seconds with edges sized for what it measures, so a backend can read any percentile from it. | User, 2026-12-05 ("All these are percentiles") |
 | D11 | agentd sets no SLO. It ships no target, error budget, SLO dashboard or SLO alert rule: the team that runs agentd sets those on the SLIs. | User, 2026-12-31 ("We are only going to send the SLIs"); runtime-parity D54 |
-| D12 | The SLIs are the table below. Each turn is counted by its stop reason, one that a model provider's outage ends included, and the team decides which count as failed. A turn runs from a thread's start of work to its first idle after it, and is counted per thread, so another thread's end never hides a failed one. A grader's thread is not counted: a grade ends with no stop reason. A scheduled fire that did not run before its following occurrence is not a success. | Decided by Claude; the skipped fire by User, 2027-01-01 |
+| D12 | The SLIs are the table below. Each turn is counted by its stop reason, one that a model provider's outage ends included, and the team decides which count as failed: the table's split is the default. A turn runs from a thread's start of work to its first idle after it, and is counted per thread, so another thread's end never hides a failed one. A grader's thread is not counted: a grade ends with no stop reason. A scheduled fire that did not run before its following occurrence is not a success. | Decided by Claude; the skipped fire by User, 2027-01-01 |
 | D13 | The specs hold one list of SLIs, here, and runtime-parity links to it. The guide (`docs/observability.md`) lists them for the team that runs agentd. | Decided by Claude |
 | D14 | A webhook delivery is counted when its end is first saved, and only then, so it is counted once however often the feed hands it over. A save that finds an end already there changes nothing. | Decided by Claude: the feed hands a delivery over again when its end was not saved, or was saved and not acknowledged |
 | D15 | The existing seven alert rules of the local stack stay as they are. | User, 2026-12-05, on the written design |
@@ -75,5 +75,8 @@ agentd sends each one over OTLP. The team that runs agentd picks the ones it nee
   add many series.
 - After downtime, agentd's own scheduler writes only each schedule's latest missed occurrence (durable-scheduler DS-8).
   The older ones have no outcome, so the scheduled fires SLI leaves them out.
+- A scheduled fire whose session could not be created ends `ran`, with the error on its deployment run (durable-scheduler
+  DS-7), so the scheduled fires SLI counts it as a success. So does a fire handled after its deployment was paused or
+  archived, which makes no run.
 - A grader that fails is not in the turns SLI.
 - agentd does not export its version, so a dashboard cannot show when a new one started.
