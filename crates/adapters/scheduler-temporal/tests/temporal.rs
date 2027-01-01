@@ -81,6 +81,22 @@ async fn pause_and_unpause_reach_the_temporal_schedule() {
     assert!(matches!(sink.upsert(invalid).await, Err(SchedulerError::InvalidSpec(_))));
 }
 
+#[tokio::test]
+async fn a_missing_namespace_is_unavailable_and_not_a_missing_schedule() {
+    let Some(config) = config() else { return };
+    let missing = TemporalConfig { namespace: "agentd-missing".into(), ..config };
+    let sink = TemporalScheduler::connect(missing).await.unwrap();
+    let s = spec("0 3 * * *");
+    for answer in [
+        sink.upsert(s.clone()).await,
+        sink.pause(&s.target).await,
+        sink.unpause(&s.target).await,
+        sink.delete(&s.target).await,
+    ] {
+        assert!(matches!(answer, Err(SchedulerError::Unavailable(_))), "{answer:?}");
+    }
+}
+
 /// Records each fire it is handed.
 #[derive(Default)]
 struct Seen(Mutex<Vec<(String, DateTime<Utc>)>>);

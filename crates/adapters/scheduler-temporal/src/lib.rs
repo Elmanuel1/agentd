@@ -17,8 +17,10 @@ use temporalio_client::schedules::{
     CreateScheduleOptions, DeleteScheduleOptions, PauseScheduleOptions, ScheduleAction, ScheduleError,
     ScheduleOverlapPolicy, ScheduleSpec as TemporalSpec, UnpauseScheduleOptions,
 };
-use temporalio_client::tonic::Code;
+use temporalio_client::tonic::{Code, Status};
 use temporalio_client::{Client, ClientOptions, Connection, RpcOptions};
+use temporalio_common::protos::temporal::api::errordetails::v1::NamespaceNotFoundFailure;
+use temporalio_common::protos::utilities::decode_status_detail;
 
 mod connection;
 mod workflow;
@@ -42,10 +44,17 @@ pub(crate) fn unavailable(e: impl std::fmt::Display) -> SchedulerError {
     SchedulerError::Unavailable(e.to_string())
 }
 
+/// Whether the namespace is what was not found: Temporal answers `NOT_FOUND` for it and for a schedule.
+fn no_namespace(status: &Status) -> bool {
+    decode_status_detail::<NamespaceNotFoundFailure>(status.details())
+        .is_some_and(|missing| !missing.namespace.is_empty())
+}
+
 /// A missing schedule is [`SchedulerError::Unknown`], a refused one is
 /// [`SchedulerError::Refused`], anything else is unavailable.
 fn refused(target: &FireTarget, e: ScheduleError) -> SchedulerError {
     match &e {
+        ScheduleError::Rpc(status) if no_namespace(status) => unavailable(e),
         ScheduleError::Rpc(status) if status.code() == Code::NotFound => {
             SchedulerError::Unknown(target.key())
         }
@@ -101,8 +110,8 @@ fn timer(spec: &ScheduleSpec) -> TemporalSpec {
 /// the fire queue skips any delivered after its following one.
 const CATCH_UP_WINDOW: std::time::Duration = std::time::Duration::from_secs(10 * 366 * 86_400);
 
-/// A create that fails is never [`SchedulerError::Unknown`], which the outbox reads as applied: a missing
-/// namespace answers `NOT_FOUND` too.
+/// A create that fails is never [`SchedulerError::Unknown`], which the outbox reads as applied: the schedule can
+/// be deleted before its catch-up window is set.
 fn not_created(target: &FireTarget, e: ScheduleError) -> SchedulerError {
     match refused(target, e) {
         SchedulerError::Unknown(key) => SchedulerError::Unavailable(format!("{key}: not found at create")),
