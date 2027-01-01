@@ -93,9 +93,9 @@ impl Visit for ErrorText {
     }
 }
 
-/// Spans down to `info`, and the event of an `#[instrument(err)]` function that returned an error: its one field is `error`.
-/// A log line about an error that was handled has a message too. The AWS SDK's own spans, `S3.GetObject` and
-/// the like, are `debug`.
+/// Spans down to `info`, and the event of an `#[instrument(err)]` function that returned an error: its one
+/// field is `error`. A log line about an error that was handled has a message too. The AWS SDK's own spans,
+/// `S3.GetObject` and the like, are `debug`.
 pub(crate) fn wanted(m: &tracing::Metadata<'_>) -> bool {
     (m.is_span() && *m.level() <= Level::INFO)
         || (m.fields().len() == 1 && m.fields().field("error").is_some())
