@@ -36,7 +36,7 @@ const USER_AGENT: &str = "Claude-Platform";
 /// Deliveries retried at once per replica.
 const RETRYING: usize = 256;
 
-/// Where a delivery's end is recorded.
+/// Where a delivery's end is recorded. Only its first end is saved: each answers whether this one was.
 pub trait DeliveryMarks: Send + Sync {
     /// The delivery was answered 2xx on attempt `attempt`.
     fn delivered<'a>(
@@ -44,14 +44,14 @@ pub trait DeliveryMarks: Send + Sync {
         webhook_id: &'a str,
         endpoint_key: &'a str,
         attempt: i64,
-    ) -> BoxFuture<'a, Result<(), BackendError>>;
+    ) -> BoxFuture<'a, Result<bool, BackendError>>;
     /// The delivery was dropped after `attempt` attempts.
     fn dropped<'a>(
         &'a self,
         webhook_id: &'a str,
         endpoint_key: &'a str,
         attempt: i64,
-    ) -> BoxFuture<'a, Result<(), BackendError>>;
+    ) -> BoxFuture<'a, Result<bool, BackendError>>;
 }
 
 /// What an adapter implements to provide [`DeliveryMarks`]; the methods are documented there.
@@ -61,13 +61,13 @@ pub trait NativeDeliveryMarks: Send + Sync {
         webhook_id: &str,
         endpoint_key: &str,
         attempt: i64,
-    ) -> impl Future<Output = Result<(), BackendError>> + Send;
+    ) -> impl Future<Output = Result<bool, BackendError>> + Send;
     fn dropped(
         &self,
         webhook_id: &str,
         endpoint_key: &str,
         attempt: i64,
-    ) -> impl Future<Output = Result<(), BackendError>> + Send;
+    ) -> impl Future<Output = Result<bool, BackendError>> + Send;
 }
 
 impl<T: NativeDeliveryMarks> DeliveryMarks for T {
@@ -76,7 +76,7 @@ impl<T: NativeDeliveryMarks> DeliveryMarks for T {
         webhook_id: &'a str,
         endpoint_key: &'a str,
         attempt: i64,
-    ) -> BoxFuture<'a, Result<(), BackendError>> {
+    ) -> BoxFuture<'a, Result<bool, BackendError>> {
         Box::pin(NativeDeliveryMarks::delivered(self, webhook_id, endpoint_key, attempt))
     }
     fn dropped<'a>(
@@ -84,7 +84,7 @@ impl<T: NativeDeliveryMarks> DeliveryMarks for T {
         webhook_id: &'a str,
         endpoint_key: &'a str,
         attempt: i64,
-    ) -> BoxFuture<'a, Result<(), BackendError>> {
+    ) -> BoxFuture<'a, Result<bool, BackendError>> {
         Box::pin(NativeDeliveryMarks::dropped(self, webhook_id, endpoint_key, attempt))
     }
 }
@@ -121,15 +121,19 @@ impl WebhookSender {
     /// One attempt to `endpoint`, its lookup and its request within one
     /// `TIMEOUT`; false when it was refused, failed, timed out or was not
     /// answered 2xx.
+    #[tracing::instrument(skip_all, name = "webhooks.sender::attempt")]
     async fn attempt(&self, id: &str, endpoint: &Endpoint, body: &str) -> bool {
         let sent = tokio::time::timeout(TIMEOUT, self.send(id, endpoint, body)).await;
-        sent.unwrap_or_else(|_| {
+        let delivered = sent.unwrap_or_else(|_| {
             tracing::warn!(webhook_id = %id, endpoint = %endpoint.key, "webhooks: an attempt timed out");
             false
-        })
+        });
+        if !delivered {
+            shared::trace::failed("not_delivered");
+        }
+        delivered
     }
 
-    #[tracing::instrument(skip_all, name = "webhooks.sender::send")]
     async fn send(&self, id: &str, endpoint: &Endpoint, body: &str) -> bool {
         let Ok(url) = endpoint.url.parse::<reqwest::Url>() else {
             tracing::warn!(webhook_id = %id, endpoint = %endpoint.key, "webhooks: the endpoint URL does not parse");

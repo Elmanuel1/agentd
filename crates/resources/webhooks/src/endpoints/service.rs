@@ -12,7 +12,7 @@ use super::store::{StoreError, WebhookEndpointsStore};
 use super::types::{EndpointResource, WebhookEndpoint};
 
 /// Why an endpoint or secret operation was refused.
-#[derive(Debug, Clone, thiserror::Error)]
+#[derive(Clone, thiserror::Error)]
 pub enum EndpointError {
     /// The URL is not one deliveries may be posted to.
     #[error("{0}")]
@@ -29,6 +29,21 @@ pub enum EndpointError {
     /// What the store said.
     #[error(transparent)]
     Store(#[from] StoreError),
+}
+
+/// A refusal's kind alone: its text can quote the caller, and this is what a log line gets.
+impl std::fmt::Debug for EndpointError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::InvalidUrl(_) => "InvalidUrl",
+            Self::InvalidId(_) => "InvalidId",
+            Self::TooManySecrets => "TooManySecrets",
+            Self::LastSecret => "LastSecret",
+            Self::Store(StoreError::Exists(_)) => "Store(Exists)",
+            Self::Store(StoreError::NotFound(_)) => "Store(NotFound)",
+            Self::Store(StoreError::Backend(e)) => return write!(f, "Store(Backend({e:?}))"),
+        })
+    }
 }
 
 /// Making, listing, disabling and deleting an organization's endpoints.

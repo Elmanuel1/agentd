@@ -14,14 +14,20 @@ use crate::sign::{SigningSecret, sign};
 #[derive(Default)]
 struct Marks(Mutex<Vec<(String, i64)>>);
 
-impl NativeDeliveryMarks for Marks {
-    async fn delivered(&self, id: &str, _: &str, attempt: i64) -> Result<(), BackendError> {
-        self.0.lock().push((format!("delivered {id}"), attempt));
-        Ok(())
+impl Marks {
+    fn push(&self, end: &str, id: &str, attempt: i64) -> Result<bool, BackendError> {
+        let mut ends = self.0.lock();
+        ends.push((format!("{end} {id}"), attempt));
+        Ok(ends.len() == 1)
     }
-    async fn dropped(&self, id: &str, _: &str, attempt: i64) -> Result<(), BackendError> {
-        self.0.lock().push((format!("dropped {id}"), attempt));
-        Ok(())
+}
+
+impl NativeDeliveryMarks for Marks {
+    async fn delivered(&self, id: &str, _: &str, attempt: i64) -> Result<bool, BackendError> {
+        self.push("delivered", id, attempt)
+    }
+    async fn dropped(&self, id: &str, _: &str, attempt: i64) -> Result<bool, BackendError> {
+        self.push("dropped", id, attempt)
     }
 }
 

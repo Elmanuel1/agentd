@@ -2,8 +2,9 @@
 
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
-use std::sync::Arc;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::http::{HeaderMap, StatusCode};
@@ -50,18 +51,25 @@ impl NativeWebhookEndpointsStore for One {
     }
 }
 
-/// Hears each end; the first one of `whe_unsaved` cannot be recorded.
-struct Ends(UnboundedSender<&'static str>, AtomicBool);
+/// Hears each end; the first one of `whe_unsaved` cannot be recorded, and a delivery's later ones are not its first.
+struct Ends(UnboundedSender<&'static str>, AtomicBool, Mutex<HashSet<String>>);
+
+impl Ends {
+    fn first(&self, id: &str, end: &'static str) -> Result<bool, BackendError> {
+        self.0.send(end).map_err(BackendError::new)?;
+        Ok(self.2.lock().unwrap().insert(id.to_owned()))
+    }
+}
 
 impl NativeDeliveryMarks for Ends {
-    async fn delivered(&self, id: &str, _: &str, _: i64) -> Result<(), BackendError> {
+    async fn delivered(&self, id: &str, _: &str, _: i64) -> Result<bool, BackendError> {
         if id == "whe_unsaved" && !self.1.swap(true, Ordering::SeqCst) {
             return Err(BackendError::new(std::io::Error::other("down")));
         }
-        self.0.send("delivered").map_err(BackendError::new)
+        self.first(id, "delivered")
     }
-    async fn dropped(&self, _: &str, _: &str, _: i64) -> Result<(), BackendError> {
-        self.0.send("dropped").map_err(BackendError::new)
+    async fn dropped(&self, id: &str, _: &str, _: i64) -> Result<bool, BackendError> {
+        self.first(id, "dropped")
     }
 }
 
@@ -108,7 +116,7 @@ async fn each_delivery_that_ends_is_counted_once_by_its_outcome() {
     let guard = Guard::allowing(vec![addr]);
     let sender = WebhookSender::new(
         cache,
-        Arc::new(Ends(ends, AtomicBool::new(false))),
+        Arc::new(Ends(ends, AtomicBool::new(false), Mutex::default())),
         guard,
         Duration::from_millis(10),
     );
@@ -118,6 +126,10 @@ async fn each_delivery_that_ends_is_counted_once_by_its_outcome() {
     sender.handle(&change("whe_ok", "a")).await.unwrap();
     assert_eq!(ended.recv().await, Some("delivered"));
     assert_eq!(counts(), (Some(1), Some(0)));
+
+    sender.handle(&change("whe_ok", "a")).await.unwrap();
+    assert_eq!(ended.recv().await, Some("delivered"));
+    assert_eq!(counts(), (Some(1), Some(0)), "a row handed over again ends no second time");
 
     sender.handle(&change("whe_unsaved", "a")).await.unwrap_err();
     assert_eq!(counts(), (Some(1), Some(0)), "the feed hands it over again, so it has not ended");

@@ -1,5 +1,5 @@
 //! `agentd.webhook.deliveries`: every delivery that finished, by outcome
-//! (`delivered` within its attempts, or `dropped`), the webhook SLO's events.
+//! (`delivered` within its attempts, or `dropped`).
 
 use std::sync::LazyLock;
 

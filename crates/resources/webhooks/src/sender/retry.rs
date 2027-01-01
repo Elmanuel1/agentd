@@ -22,29 +22,26 @@ impl End {
 }
 
 impl WebhookSender {
-    /// Records the end, then counts it: the feed hands a row whose end could
-    /// not be recorded over again, and that try is the one to count.
+    /// Records the end, then counts it if it was the first saved: the feed can
+    /// hand over a row again, whether or not its end was recorded.
     pub(super) async fn ended(&self, id: &str, key: &str, end: End) -> Result<(), BackendError> {
-        self.record(id, key, end).await?;
-        metrics::finished(end.outcome());
+        let first = match end {
+            End::Delivered(attempt) => self.marks.delivered(id, key, attempt).await,
+            End::Dropped(attempt) => self.marks.dropped(id, key, attempt).await,
+        };
+        if first? {
+            metrics::finished(end.outcome());
+        }
         Ok(())
     }
 
-    async fn record(&self, id: &str, key: &str, end: End) -> Result<(), BackendError> {
-        match end {
-            End::Delivered(attempt) => self.marks.delivered(id, key, attempt).await,
-            End::Dropped(attempt) => self.marks.dropped(id, key, attempt).await,
-        }
-    }
-
     /// The later attempts, on a task of their own. The feed has already moved
-    /// past the row, so the end counts even when it cannot be recorded.
+    /// past the row, so an end that cannot be recorded is not counted.
     pub(super) fn retry_later(self, id: String, key: String, body: String) {
         shared::task::detach(async move {
             let Ok(_held) = self.retrying.clone().acquire_owned().await else { return };
             let end = self.retry(&id, &key, &body).await;
-            metrics::finished(end.outcome());
-            if let Err(e) = self.record(&id, &key, end).await {
+            if let Err(e) = self.ended(&id, &key, end).await {
                 tracing::warn!(webhook_id = %id, error = %e, "webhooks: a delivery's end could not be recorded");
             }
         });
