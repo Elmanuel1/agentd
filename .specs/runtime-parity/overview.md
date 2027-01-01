@@ -168,7 +168,7 @@ The full detail lives beside this page:
 
 - [requirements.md](requirements.md): every requirement with its ID (W, F, E, S, R, M, L, CP, FO, K, CH, MC, VA, H, EV, J,
   and `agentd-worker`'s EG, CF, FL), the per-PR files, SQL statements and tests, the step queue's statements,
-  rollout, deployment and cost, SRE sizing, scale-up triggers and SLOs, the plan's audit.
+  rollout, deployment and cost, SRE sizing, scale-up triggers and SLIs, the plan's audit.
 - [decisions.md](decisions.md): each decision with its source.
 - [dependencies.md](dependencies.md): what the design rests on, with evidence.
 - [ADR 0001](adr/0001-agent-loop-in-agentd.md): the decision record and the alternatives.

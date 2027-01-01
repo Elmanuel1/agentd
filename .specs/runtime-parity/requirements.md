@@ -838,8 +838,8 @@ The removals are in PR 7 (D44).
 - **J1.** `conformance/java` (Gradle, `com.anthropic:anthropic-java` 2.52.0 from the version catalog): the TypeScript
   suite's cases the Java SDK can express (J-1), against agentd with only the base URL changed, run in the `sdk` CI job
   after the TypeScript suite. Tests: the suite itself (`./gradlew test`), green in CI.
-- **SRE.** The loop exports `agentd.loop.*` metrics over OTLP beside the API's, and the SLO table names each SLI's
-  metric; `docs/operations.md` names each signal with its threshold and action, backend-neutral, and agentd holds no
+- **SRE.** The loop exports `agentd.loop.*` metrics over OTLP beside the API's, and observability's list names each
+  SLI's metric (D21); `docs/operations.md` names each signal with its threshold and action, backend-neutral, and agentd holds no
   production alert rule or alarm (D54). `perf/` (k6) is the load test, run by hand, and the `perf-smoke` workflow runs
   it on demand (D55). The docs describe the roles, the settings and a deployment. Tests: the metrics' unit tests; the
   load test's numbers go on the PR.
@@ -923,15 +923,11 @@ Durable Objects under $5. AWS data transfer for staging documents from S3 to Clo
 
 ## SRE
 
-### SLOs
+### SLIs
 
-The targets for the API, step start, event delivery and turns are in
-[observability's Targets](../observability-slos/decisions.md#targets). Production alarms belong to the infrastructure
-(D54). One target has no metric of agentd's yet:
-
-| Component | SLI | Metric | SLO |
-|---|---|---|---|
-| Tool-call dispatch | `agent.tool_use` on the worker's stream within the threshold / all built-in calls | none yet | 90% < 250 ms, 99% < 1 s |
+agentd's SLIs are in [observability's list](../observability-slos/decisions.md#slis). The team that runs agentd sets
+targets and alarms on them (D21, D54). One more has no metric yet: tool-call dispatch, the time until an
+`agent.tool_use` reaches the worker's stream.
 
 ### Sizing at the peak
 
@@ -1051,4 +1047,4 @@ building `sandbox-worker` and the api crate's dependencies on `egress-proxy` and
 | `tech-writing-style`, `no-em-dashes` | PASS: terms defined above; no em dashes; the design stated as fact. |
 | `pr-body` | PASS: each PR's body carries these IDs. |
 | `tosspaper-testing` | Not applicable as written (tosspaper's stage); each agentd PR records its local and CI verification. |
-| SRE skills | PASS: SLOs, sizing, scale-up triggers with their signals and thresholds, accepted risks, load test plan, the merge gate (D45), the 2026-11-06 review's findings answered (signals over Valkey, no held lease, one retry layer, a lapsed `stopping` item served as `stopped` on read, autoscaling on queue depth). |
+| SRE skills | PASS: SLIs, sizing, scale-up triggers with their signals and thresholds, accepted risks, load test plan, the merge gate (D45), the 2026-11-06 review's findings answered (signals over Valkey, no held lease, one retry layer, a lapsed `stopping` item served as `stopped` on read, autoscaling on queue depth). |

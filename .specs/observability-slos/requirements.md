@@ -1,6 +1,6 @@
-# Observability and SLOs: requirements
+# Observability: requirements
 
-EARS requirements for operation spans, their metric, and the SLO dashboard and alerts ([decisions](decisions.md),
+EARS requirements for operation spans, their metric and the SLIs ([decisions](decisions.md),
 [ADR 0001](adr/0001-spans-and-slos.md)).
 
 | Pattern | Form |
@@ -28,16 +28,16 @@ EARS requirements for operation spans, their metric, and the SLO dashboard and a
 | OB-11 | When agentd calls a service of D9 over HTTP inside a span, agentd shall send that span's `traceparent`. |
 | OB-19 | agentd shall send no `tracestate` header. |
 | OB-12 | When a webhook delivery's end is first saved, agentd shall count it once on `agentd.webhook.deliveries` by its outcome, `delivered` or `dropped`. |
-| OB-13 | The local stack shall show the p50, p90, p95 and p99 of each speed target beside its limit. |
-| OB-14 | The local stack shall show each success target's measure, budget left and burn rate. |
-| OB-15 | If a success target's budget burns at a D11 rate in both windows, then the local stack shall fire that target's page or ticket rule. |
-| OB-16 | If a speed target's percentile is over its limit in both D11 windows, then the local stack shall fire that target's page or ticket rule. |
-| OB-17 | When CI runs, it shall fail if an SLO rule stays quiet on data that breaks its target. |
-| OB-18 | When CI runs, it shall fail if an SLO rule fires on data that meets its target. |
+| OB-13 | The local stack shall ship no SLO dashboard. |
+| OB-14 | agentd's guide shall set no SLO target. |
+| OB-15 | The local stack shall ship no alert rule on a success SLI's error budget. |
+| OB-16 | The local stack shall ship no alert rule for a speed SLI beyond those of D15. |
+| OB-17 | CI shall run no test that an SLO rule fires. |
+| OB-18 | CI shall run no test that an SLO rule stays quiet. |
 | OB-20 | If a call to an outside service ends in a 4xx or 5xx, then agentd shall record that operation's outcome as `error`. |
 | OB-21 | When a task outlives its caller, agentd shall start it under no span. |
 | OB-22 | agentd shall record no operation span for a function that only waits, sleeps or loops. |
-| OB-23 | When agentd starts, it shall record 0 for each turn, fire and webhook outcome a success target reads, so that a failure after the metrics backend first receives the 0 shows. |
+| OB-23 | When agentd starts, it shall record 0 for each turn, fire and webhook outcome a success SLI reads, so that a failure after the metrics backend first receives the 0 shows. |
 | OB-24 | If a SQL statement fails for any reason but a unique violation, which refuses the caller, then agentd shall mark its span as failed. |
 | OB-25 | If an operation's deadline passes before it ends, then agentd shall record its outcome as `error`. |
 | OB-26 | If an operation stops because its caller left or interrupted it, then agentd shall record its outcome as `ok`. |
@@ -60,8 +60,7 @@ EARS requirements for operation spans, their metric, and the SLO dashboard and a
 | Keep log lines off spans: request, statement, storage and step failures are on them. A failed SQL statement then marks its span itself; today its `error` log line does | OB-6, OB-24 |
 | Log a refused operation by its error's kind, for every error type (`ApiError` already does) | OB-7 |
 | Send `traceparent` alone | OB-19 |
-| The rule tests in CI: `promtool test rules` runs each query taken from the Grafana rule file | OB-17, OB-18 |
-| Set the API availability target to 99.95% in the dashboard, the alert rules and the guide | OB-14, OB-15 |
+| Take out the SLO dashboard, its alert rules and the guide's targets, and list the SLIs in the guide | OB-13, OB-14, OB-15, OB-16 |
 
 The rest is on the code PR's branch.
 
@@ -73,5 +72,5 @@ The rest is on the code PR's branch.
 
 ## Out of scope
 
-A hosted backend, production alarms, automatic instrumentation from outside the process, a coverage check, and
-`traceparent` on AWS SDK, Temporal and Kafka calls.
+A hosted backend, SLOs and their alerts, production alarms, automatic instrumentation from outside the process, a
+coverage check, and `traceparent` on AWS SDK, Temporal and Kafka calls.
