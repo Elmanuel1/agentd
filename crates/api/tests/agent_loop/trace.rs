@@ -22,6 +22,7 @@ fn attribute(span: &SpanData, name: &str) -> Option<String> {
 #[tokio::test]
 async fn each_step_is_a_trace_of_its_own_that_names_its_session_and_thread() {
     let Some(rig) = Rig::new().await else { return };
+    let _on = test_support::spans_on();
     let out = InMemorySpanExporter::default();
     let provider = SdkTracerProvider::builder().with_simple_exporter(out.clone()).build();
     let layer = tracing_opentelemetry::layer().with_tracer(provider.tracer("test"));

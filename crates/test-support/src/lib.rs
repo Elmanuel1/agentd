@@ -155,6 +155,12 @@ pub fn install_prices() {
     }
 }
 
+/// Held beside a test's own subscriber, keeps spans on for it. With one subscriber alive, tracing asks only the
+/// thread that first reaches a span, and turns the span off for every thread when that one has none.
+pub fn spans_on() -> tracing::Dispatch {
+    tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default())
+}
+
 /// The log lines this thread writes while the guard [`capture`](Self::capture) gives is held.
 #[derive(Clone, Debug, Default)]
 pub struct LogLines(std::sync::Arc<Mutex<Vec<u8>>>);

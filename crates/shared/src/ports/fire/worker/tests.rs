@@ -223,13 +223,9 @@ impl std::io::Write for Lines {
 #[tokio::test(start_paused = true)]
 async fn a_fire_cut_at_its_limit_ends_its_operation_as_failed() {
     let (worker, _) = worker(Arc::new(Queue::default()));
-    let run = async |id| {
-        let fire = claimed("deployment", id, "0 * * * *", hourly_now());
-        worker.run(fire.spec.as_ref().unwrap(), fire.key.scheduled_at).await
-    };
-    // Registers the span before this thread listens: a test on another thread registering it between the two
-    // would turn it off for this one.
-    run("depl_ok").await.unwrap();
+    // With one subscriber alive, tracing asks only the thread that first reaches a span, and turns the span off
+    // for every thread when that one has none. A second keeps it on for this test.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     let lines = Lines::default();
     let writer = lines.clone();
     let subscriber = tracing_subscriber::fmt()
@@ -238,7 +234,8 @@ async fn a_fire_cut_at_its_limit_ends_its_operation_as_failed() {
         .with_writer(move || writer.clone())
         .finish();
     let _guard = tracing::subscriber::set_default(subscriber);
-    run("depl_slow").await.unwrap_err();
+    let slow = claimed("deployment", "depl_slow", "0 * * * *", hourly_now());
+    worker.run(slow.spec.as_ref().unwrap(), slow.key.scheduled_at).await.unwrap_err();
     let logged = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
     assert!(logged.contains("scheduler.fires::run") && logged.contains("past its limit"), "{logged}");
 }

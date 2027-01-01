@@ -22,6 +22,7 @@ impl NativeModelClient for Unreadable {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_model_s_reply_is_in_the_log_and_on_no_span() {
+    let _on = test_support::spans_on();
     let out = InMemorySpanExporter::default();
     let provider = SdkTracerProvider::builder().with_simple_exporter(out.clone()).build();
     let layer =

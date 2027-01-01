@@ -7,6 +7,7 @@ use super::*;
 
 /// The one span `run` leaves.
 fn exported(run: impl FnOnce()) -> SpanData {
+    let _on = test_support::spans_on();
     let exporter = InMemorySpanExporter::default();
     let provider = SdkTracerProvider::builder().with_simple_exporter(exporter.clone()).build();
     let layer = tracing_opentelemetry::layer().with_tracer(provider.tracer("test"));

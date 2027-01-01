@@ -147,8 +147,10 @@ async fn e15_e40_e51_e70_a_call_with_its_retries_is_one_call_whose_failed_attemp
     drop(guard);
     assert_eq!(client.calls.load(Ordering::SeqCst), 3);
     let spans = span_out.get_finished_spans().unwrap();
-    assert_eq!(spans.len(), 1, "one span for the call, not one per attempt");
-    assert!(!spans[0].attributes.iter().any(|kv| kv.key.as_str() == "error.type"));
+    let (tries, calls): (Vec<_>, Vec<_>) =
+        spans.iter().partition(|s| s.name == "engine.model::retry::attempt");
+    assert_eq!((calls.len(), tries.len()), (1, 3), "one span for the call, and one for each try: {spans:?}");
+    assert!(!calls[0].attributes.iter().any(|kv| kv.key.as_str() == "error.type"));
     meters.force_flush().unwrap();
     let exported = metric_out.get_finished_metrics().unwrap();
     let bedrock = KeyValue::new("gen_ai.provider.name", "aws.bedrock");
