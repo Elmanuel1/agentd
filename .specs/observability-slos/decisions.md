@@ -8,8 +8,9 @@ of its speed and success. The team that runs agentd sets the targets and the ale
 **Terms.** *Span*: the timed record of one piece of work in a trace. *Operation*: an agent step, a service operation
 (create a session, archive a vault), or a call to a model provider, an MCP server, a webhook endpoint, an OAuth token
 endpoint, a price or model list, or Temporal. *Area*: the part of agentd an operation belongs to (`sessions`,
-`engine`). *SLI*: a measurement of how well agentd serves, such as the share of responses that are not 5xx. *SLO*: a
-target set on an SLI.
+`engine`). *SLI*: a measurement of how well agentd serves, such as the share of responses that are not 5xx. A *success SLI* is
+good events over all events; a *speed SLI* is a histogram of durations. *SLO*: a target set on an SLI. *Error budget*:
+the failures an SLO allows. *Burn rate*: how fast they are used up.
 
 ## Industry practice
 
@@ -37,7 +38,7 @@ target set on an SLI.
 | D10 | Each speed SLI is a histogram, so a backend can read any percentile from it. | User, 2026-12-05 ("All these are percentiles") |
 | D11 | agentd sets no SLO. It ships no target, error budget, SLO dashboard or SLO alert rule: the team that runs agentd sets those on the SLIs. | User, 2026-12-31 ("We are only going to send the SLIs"); runtime-parity D54 |
 | D12 | The SLIs are the table below. Each turn is counted by its stop reason, one that a model provider's outage ends included, and the team decides which count as failed. A turn runs from a thread's start of work to its first idle after it, and is counted per thread, so another thread's end never hides a failed one. A grader's thread is not counted: a grade ends with no stop reason. | Decided by Claude |
-| D13 | There is one list of SLIs, here. runtime-parity links to it. | Decided by Claude |
+| D13 | The specs hold one list of SLIs, here, and runtime-parity links to it. The guide (`docs/observability.md`) lists them for the team that runs agentd. | Decided by Claude |
 | D14 | A webhook delivery is counted when its end is first saved, and only then, so it is counted once however often the feed hands it over. A save that finds an end already there changes nothing. | Decided by Claude: the feed hands a delivery over again when its end was not saved, or was saved and not acknowledged |
 | D15 | The existing seven alert rules of the local stack stay as they are. | User, 2026-12-05, on the written design |
 | D16 | CI tests no SLO rule, because agentd ships none (D11). | User, 2026-12-31 |
@@ -46,16 +47,16 @@ target set on an SLI.
 
 agentd sends each one over OTLP. The team that runs agentd picks the ones it needs and sets a target on them (D11).
 
-| SLI | Measure | Metric |
-|---|---|---|
-| API availability | responses that are not 5xx, over all responses | `http.server.request.duration`, by status |
-| API speed | response time; event streams and work polling wait on purpose, so leave their routes out | `http.server.request.duration`, by route |
-| Agent turns | turns that end `end_turn`, `requires_action` or `budget_reached`, over all turns, each thread's counted on its own | `agentd.loop.turns`, by stop reason |
-| Step start | a due step's wait for a worker | `agentd.loop.step_wait` |
-| Stream delivery | an event's commit to its broadcast to the session's open streams on a replica | `agentd.stream.delivery_lag` |
-| Fire lag | a scheduled fire's start after its due time | `agentd.scheduler.fire.lag` |
-| Scheduled fires | fires that ran or were skipped, over those and the dropped ones | `agentd.scheduler.fires`, by outcome |
-| Webhooks | deliveries answered 2xx within 3 attempts, over all that ended | `agentd.webhook.deliveries`, by outcome |
+| SLI | Kind | Measure | Metric |
+|---|---|---|---|
+| API availability | success | responses that are not 5xx, over all responses | `http.server.request.duration`, by status |
+| API speed | speed | response time; event streams and work polling wait on purpose, so leave their routes out | `http.server.request.duration`, by route |
+| Agent turns | success | turns that end `end_turn`, `requires_action` or `budget_reached`, over all turns, each thread's counted on its own | `agentd.loop.turns`, by stop reason |
+| Step start | speed | a due step's wait for a worker | `agentd.loop.step_wait` |
+| Stream delivery | speed | an event's commit to its broadcast to the session's open streams on a replica | `agentd.stream.delivery_lag` |
+| Fire lag | speed | a scheduled fire's start after its due time | `agentd.scheduler.fire.lag` |
+| Scheduled fires | success | fires that ran or were skipped, over those and the dropped ones | `agentd.scheduler.fires`, by outcome |
+| Webhooks | success | deliveries answered 2xx within 3 attempts, over all that ended | `agentd.webhook.deliveries`, by outcome |
 
 ## Known limits
 

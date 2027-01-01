@@ -29,7 +29,7 @@ EARS requirements for operation spans, their metric and the SLIs ([decisions](de
 | OB-19 | agentd shall send no `tracestate` header. |
 | OB-12 | When a webhook delivery's end is first saved, agentd shall count it once on `agentd.webhook.deliveries` by its outcome, `delivered` or `dropped`. |
 | OB-13 | The local stack shall ship no SLO dashboard. |
-| OB-14 | agentd's guide shall set no SLO target. |
+| OB-14 | The local stack shall show no error budget or burn rate. |
 | OB-15 | The local stack shall ship no alert rule on a success SLI's error budget. |
 | OB-16 | The local stack shall ship no alert rule for a speed SLI beyond those of D15. |
 | OB-17 | CI shall run no test that an SLO rule fires. |
@@ -44,6 +44,8 @@ EARS requirements for operation spans, their metric and the SLIs ([decisions](de
 | OB-27 | If a model call is interrupted, then agentd shall leave its span's status unset. |
 | OB-28 | When the end of a thread's turn (D12) is saved, agentd shall count that turn once on `agentd.loop.turns` by the thread's stop reason. |
 | OB-29 | agentd shall count no turn of a grader's thread. |
+| OB-30 | agentd's guide (`docs/observability.md`) shall set no SLO target. |
+| OB-31 | agentd's guide shall list each SLI with its measure and metric. |
 
 ## What is left to build
 
@@ -60,7 +62,7 @@ EARS requirements for operation spans, their metric and the SLIs ([decisions](de
 | Keep log lines off spans: request, statement, storage and step failures are on them. A failed SQL statement then marks its span itself; today its `error` log line does | OB-6, OB-24 |
 | Log a refused operation by its error's kind, for every error type (`ApiError` already does) | OB-7 |
 | Send `traceparent` alone | OB-19 |
-| Take out the SLO dashboard, its alert rules and the guide's targets, and list the SLIs in the guide | OB-13, OB-14, OB-15, OB-16 |
+| Take out the SLO dashboard, its alert rules and the guide's targets, and list the SLIs in the guide | OB-13, OB-14, OB-15, OB-16, OB-30, OB-31 |
 
 The rest is on the code PR's branch.
 
