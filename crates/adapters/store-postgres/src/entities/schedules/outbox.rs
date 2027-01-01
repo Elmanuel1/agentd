@@ -91,7 +91,7 @@ impl NativeChangeHandler for ScheduleOutbox {
             return Ok(());
         };
         match decoded.apply(self.sink.as_ref()).await {
-            Err(SchedulerError::InvalidSpec(e)) => {
+            Err(SchedulerError::InvalidSpec(e) | SchedulerError::Refused(e)) => {
                 let target = decoded.target().key();
                 tracing::error!(%target, error = %e, "schedules: the scheduler refused a change as invalid; passed over");
                 Ok(())

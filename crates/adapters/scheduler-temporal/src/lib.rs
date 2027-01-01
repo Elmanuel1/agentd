@@ -43,14 +43,14 @@ pub(crate) fn unavailable(e: impl std::fmt::Display) -> SchedulerError {
 }
 
 /// A missing schedule is [`SchedulerError::Unknown`], a refused one is
-/// [`SchedulerError::InvalidSpec`], anything else is unavailable.
+/// [`SchedulerError::Refused`], anything else is unavailable.
 fn refused(target: &FireTarget, e: ScheduleError) -> SchedulerError {
     match &e {
         ScheduleError::Rpc(status) if status.code() == Code::NotFound => {
             SchedulerError::Unknown(target.key())
         }
         ScheduleError::Rpc(status) if status.code() == Code::InvalidArgument => {
-            SchedulerError::InvalidSpec(status.message().to_owned())
+            SchedulerError::Refused(status.message().to_owned())
         }
         _ => unavailable(e),
     }

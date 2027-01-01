@@ -96,6 +96,9 @@ pub enum SchedulerError {
     /// The spec is invalid (bad cron/timezone).
     #[error("invalid schedule: {0}")]
     InvalidSpec(String),
+    /// An outside scheduler refused the request as invalid.
+    #[error("the scheduler refused: {0}")]
+    Refused(String),
     /// Unknown schedule id.
     #[error("unknown schedule: {0}")]
     Unknown(String),
@@ -104,11 +107,12 @@ pub enum SchedulerError {
     Unavailable(String),
 }
 
-/// An invalid spec's kind alone: its text quotes the caller, and this is what a log line gets.
+/// An invalid spec's or a refusal's kind alone: its text quotes the caller, and this is what a log line gets.
 impl std::fmt::Debug for SchedulerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidSpec(_) => f.write_str("InvalidSpec"),
+            Self::Refused(_) => f.write_str("Refused"),
             Self::Unknown(id) => f.debug_tuple("Unknown").field(id).finish(),
             Self::Unavailable(why) => f.debug_tuple("Unavailable").field(why).finish(),
         }

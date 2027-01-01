@@ -48,7 +48,18 @@ mod tests {
     use axum::{Json, Router};
     use serde_json::json;
 
+    use crate::model::anthropic::AnthropicModel;
     use crate::model::{Limits, ModelClient, ModelRouter, ProviderConfig};
+
+    #[tokio::test(start_paused = true)]
+    async fn a_list_that_never_answers_is_given_up_after_30_seconds() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let client = AnthropicModel::new(reqwest::Client::new(), "k", base);
+        let started = tokio::time::Instant::now();
+        let error = client.read_limits("claude-haiku-4-5").await.unwrap_err();
+        assert_eq!((error.kind.as_str(), started.elapsed().as_secs()), ("transport", 30));
+    }
 
     #[tokio::test]
     async fn each_provider_s_list_gives_the_limits_once() {

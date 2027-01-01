@@ -13,7 +13,7 @@ use opentelemetry::metrics::{Histogram, Meter};
 use opentelemetry::trace::{Status, TraceContextExt};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id};
-use tracing::{Dispatch, Event, Subscriber, dispatcher::WeakDispatch};
+use tracing::{Dispatch, Event, Level, Subscriber, dispatcher::WeakDispatch};
 use tracing_opentelemetry::get_otel_context;
 use tracing_subscriber::Layer;
 use tracing_subscriber::layer::Context;
@@ -93,10 +93,12 @@ impl Visit for ErrorText {
     }
 }
 
-/// Spans, and the event of an `#[instrument(err)]` function that returned an error: its one field is `error`.
-/// A log line about an error that was handled has a message too.
+/// Spans down to `info`, and the event of an `#[instrument(err)]` function that returned an error: its one field is `error`.
+/// A log line about an error that was handled has a message too. The AWS SDK's own spans, `S3.GetObject` and
+/// the like, are `debug`.
 pub(crate) fn wanted(m: &tracing::Metadata<'_>) -> bool {
-    m.is_span() || (m.fields().len() == 1 && m.fields().field("error").is_some())
+    (m.is_span() && *m.level() <= Level::INFO)
+        || (m.fields().len() == 1 && m.fields().field("error").is_some())
 }
 
 impl<S> Layer<S> for OperationLayer
@@ -186,6 +188,12 @@ mod tests {
         }
         let schedule = format!("{:?}", SchedulerError::InvalidSpec(text()));
         assert_eq!((classify(&schedule), schedule.as_str()), ("rejected", "InvalidSpec"));
+        let outside = format!("{:?}", SchedulerError::Refused(text()));
+        assert_eq!(
+            (classify(&outside), outside.as_str()),
+            ("error", "Refused"),
+            "the scheduler's own refusal"
+        );
     }
 
     #[test]

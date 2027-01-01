@@ -35,7 +35,7 @@ internal retries and the list-price read from `AGENTD_MODEL_PRICES_URL` (`engine
 once a day, `warn` when a read fails); all three log, but emit no boundary metric.
 
 A 5xx response body says only `Internal server error` (or `Overloaded` for a 529), as the live API does. The
-real cause stays on the server, in the `request failed` log line and the span.
+real cause stays on the server, in the `request failed` log line, which carries the request's trace id.
 
 The boundary histograms use the OpenTelemetry HTTP buckets in seconds (5 ms to 10 s). The others have edges
 sized for what they measure.
@@ -76,13 +76,13 @@ OTLP metrics (`http_server_request_duration_seconds` and so on) under `job="agen
 
 ## Operation spans
 
-An operation is one unit of work worth a span: an agent step, a service operation (create a session, archive a
-vault), or a call to a model provider, an MCP server, a webhook endpoint, an OAuth token endpoint or Temporal. Its
-`async fn` carries `#[tracing::instrument(skip_all, name = "<area>.<module>::<fn>")]`. Routes, helpers, store methods
-and adapters carry none: the request, statement, port and model call spans already time them. An area is the crate the function lives in (`sessions`,
-`engine`). Spans record no request body, prompt, model output, secret or token. An operation that
-fails logs its error at `debug`; an API error there gives its status and type, never its message, which can quote the
-request.
+An operation is one unit of work worth a span: an agent step, a service operation (create a session, archive a vault),
+or a call to a model provider, an MCP server, a webhook endpoint, an OAuth token endpoint or Temporal. Its `async fn`
+carries `#[tracing::instrument(skip_all, name = "<area>.<module>::<fn>")]`. Routes, helpers, store methods and
+adapters carry none: the request, statement, port and model call spans already time them. An area is the part of
+agentd the operation belongs to (`sessions`, `engine`, `scheduler`). Spans record no request body, prompt, model
+output, secret or token. An operation that fails logs its error at `debug`; an API error there gives its status and
+type, never its message, which can quote the request.
 
 - A loop step is a root span, `engine.step`, with `session.id`, `thread.id` and `step.attempt`. Search Tempo by
   `session.id` to see every step of a session.
