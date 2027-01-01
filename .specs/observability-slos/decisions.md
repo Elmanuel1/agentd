@@ -73,5 +73,7 @@ agentd sends each one over OTLP. The team that runs agentd picks the ones it nee
 - A rate of API availability leaves out the answers of a method, route and status, good or 5xx, that come before the
   backend receives that series' first export (A16). agentd records no 0 for those: a 0 for every route and status would
   add many series.
+- After downtime, agentd's own scheduler writes only each schedule's latest missed occurrence (durable-scheduler DS-8).
+  The older ones have no outcome, so the scheduled fires SLI leaves them out.
 - A grader that fails is not in the turns SLI.
 - agentd does not export its version, so a dashboard cannot show when a new one started.
