@@ -259,12 +259,22 @@ async fn while_overloaded_a_new_stream_gets_529_and_an_open_one_keeps_streaming(
     let app = rig.replica(&rig.stores, Streaming { load: gate.clone(), ..streaming(&live) });
     let env = rig.environment("cloud").await;
     let session = rig.session(&env, json!({})).await;
+    let key = rig.environment_key(&rig.environment("self_hosted").await).await;
     let mut open = Sse::open(&app, &session).await;
     gate.0.store(true, Ordering::Relaxed);
     let stream = format!("/v1/sessions/{session}/events/stream");
     let (st, refused) = send_to(&app, request("GET", &stream, Auth::Key(KEY), None)).await;
     assert_eq!(st.as_u16(), 529);
     assert_eq!(refused["error"], json!({"type": "overloaded_error", "message": "Overloaded"}), "{refused}");
+    let malformed = "/v1/sessions/sesn_bad/events/stream";
+    for auth in [Auth::Key(KEY), Auth::Bearer(&key)] {
+        let (st, body) = send_to(&app, request("GET", malformed, auth, None)).await;
+        assert_eq!(
+            (st.as_u16(), &body["error"]),
+            (529, &json!({"type": "overloaded_error", "message": "Overloaded"})),
+            "the gate refuses before the id is parsed: {body}"
+        );
+    }
     let events = format!("/v1/sessions/{session}/events");
     let (_, sent) = send_to(&app, request("POST", &events, Auth::Key(KEY), Some(message("still")))).await;
     take(&live, &rig, &session).await;
