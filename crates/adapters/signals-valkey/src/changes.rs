@@ -177,7 +177,6 @@ impl ValkeyChanges {
         Ok(reply.claimed)
     }
 
-    // No span: XREADGROUP blocks up to BLOCK_MS for entries, which is waiting, not work.
     async fn read(&self, conn: &mut Conn, stream: &str) -> RedisResult<Vec<StreamId>> {
         let options = StreamReadOptions::default().group(GROUP, &self.consumer).count(BATCH).block(BLOCK_MS);
         let reply: StreamReadReply = conn.xread_options(&[stream], &[">"], &options).await?;
