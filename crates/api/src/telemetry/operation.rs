@@ -19,26 +19,16 @@ use tracing_subscriber::Layer;
 use tracing_subscriber::layer::Context;
 use tracing_subscriber::registry::{LookupSpan, SpanRef};
 
+use self::classify::classify;
+
+mod classify;
+
 /// Seconds, from a memory read to an agent step's longest model call.
 const SECONDS: [f64; 17] =
     [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0];
 
 /// Boundary spans with metrics of their own.
 const BOUNDARIES: [&str; 3] = ["http.", "db.", "port."];
-
-/// The kinds of the errors that refuse the caller: a blocked MCP host (`FireRefusal`), what an endpoint
-/// operation refuses (`EndpointError`), and a schedule that does not parse or is not there (`SchedulerError`).
-const REFUSALS: [&str; 9] = [
-    "EgressBlocked",
-    "InvalidUrl",
-    "InvalidId",
-    "TooManySecrets",
-    "LastSecret",
-    "Store(Exists)",
-    "Store(NotFound)",
-    "InvalidSpec",
-    "UnknownSchedule",
-];
 
 pub(crate) struct OperationLayer {
     duration: Histogram<f64>,
@@ -87,16 +77,6 @@ pub(crate) fn is_operation(name: &str) -> bool {
 /// The area of an operation span: its name up to the last dot.
 pub(crate) fn area(name: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(area, _)| area)
-}
-
-/// The outcome an `#[instrument(err)]` error records: `rejected` for a refusal
-/// the caller can fix, `error` for anything else. An `ApiError` says which by
-/// its status; any other error by its kind, matched whole.
-pub(crate) fn classify(error: &str) -> &'static str {
-    let api = error.strip_prefix("Api(").unwrap_or(error).strip_prefix("ApiError { status: ");
-    let status = api.and_then(|rest| rest.split(',').next()?.parse::<u16>().ok());
-    let rejected = status.map_or_else(|| REFUSALS.contains(&error), |s| (400..500).contains(&s));
-    if rejected { "rejected" } else { "error" }
 }
 
 /// The `error` field of an event, as its `Debug` text.
@@ -169,11 +149,6 @@ where
 
 #[cfg(test)]
 mod tests {
-    use sessions::service::FireRefusal;
-    use shared::ApiError;
-    use shared::ports::SchedulerError;
-    use webhooks::{EndpointError, StoreError};
-
     use super::*;
 
     #[test]
@@ -184,48 +159,6 @@ mod tests {
         assert!(!is_operation("plain"));
         assert!(is_operation("sessions.service::create"));
         assert!(is_operation("engine.step"));
-    }
-
-    #[test]
-    fn caller_refusals_are_rejected_not_errors() {
-        assert_eq!(classify("ApiError { status: 404, error_type: NotFound, .. }"), "rejected");
-        assert_eq!(classify("ApiError { status: 409, error_type: InvalidRequest, .. }"), "rejected");
-        let egress = FireRefusal::Api(ApiError::not_found("gone"));
-        assert_eq!(classify(&format!("{egress:?}")), "rejected");
-        assert_eq!(classify(&format!("{:?}", FireRefusal::EgressBlocked)), "rejected");
-        let text = || "caller's text".to_owned();
-        for refused in [
-            EndpointError::InvalidUrl(text()),
-            EndpointError::InvalidId(text()),
-            EndpointError::TooManySecrets,
-            EndpointError::LastSecret,
-            EndpointError::Store(StoreError::Exists(text())),
-            EndpointError::Store(StoreError::NotFound(text())),
-        ] {
-            let kind = format!("{refused:?}");
-            assert_eq!(classify(&kind), "rejected", "{kind}");
-            assert!(!kind.contains("caller's text"), "{kind}");
-        }
-        let schedule = format!("{:?}", SchedulerError::InvalidSpec(text()));
-        assert_eq!((classify(&schedule), schedule.as_str()), ("rejected", "InvalidSpec"));
-        let gone = format!("{:?}", SchedulerError::Unknown(text()));
-        assert_eq!(classify(&gone), "rejected", "a schedule that is not there");
-        let outside = format!("{:?}", SchedulerError::Refused(text()));
-        assert_eq!(
-            (classify(&outside), outside.as_str()),
-            ("error", "Refused"),
-            "the scheduler's own refusal"
-        );
-    }
-
-    #[test]
-    fn a_failure_whose_text_looks_like_a_refusal_is_an_error() {
-        assert_eq!(classify("Status(404)"), "error", "an outside service's status");
-        assert_eq!(classify("ModelError { kind: \"404\", message: \"status: 404\" }"), "error");
-        assert_eq!(classify("NotFoundElsewhere"), "error");
-        assert_eq!(classify("ApiError { status: 500, error_type: ApiError }"), "error");
-        assert_eq!(classify("ApiError { status: 529, error_type: OverloadedError }"), "error");
-        assert_eq!(classify("Backend(BackendError(\"connection reset\"))"), "error");
     }
 
     #[test]

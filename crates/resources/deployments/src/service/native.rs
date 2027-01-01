@@ -8,7 +8,7 @@ use shared::{ApiError, AuthContext};
 
 use crate::types::Deployment;
 
-/// What deployments need from other entities — resolved via ports so tests
+/// What deployments need from other entities, resolved via ports so tests
 /// fake them and `api` wires the real services.
 pub trait DeploymentDeps: Send + Sync {
     /// Resolve an agent id (+ pinned version) to a compact ref.

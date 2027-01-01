@@ -8,7 +8,7 @@ use crate::store::{StoreError, VersionRecord, VersionSelector};
 use crate::types::{Memory, MemoryId, MemoryStoreId, MemoryVersion, UpdateMemoryRequest, VersionOperation};
 
 impl MemoriesService {
-    /// `POST /v1/memory_stores/{sid}/memories/{mid}` — update via POST
+    /// `POST /v1/memory_stores/{sid}/memories/{mid}`: update via POST
     /// (live-verified; PATCH → 405 at the router). Appends a version and
     /// advances the head (`latest`).
     #[tracing::instrument(
