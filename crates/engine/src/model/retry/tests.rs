@@ -27,7 +27,7 @@ impl crate::model::NativeModelClient for Flaky {
         }
     }
 
-    async fn limits(&self, _: &str) -> Result<Limits, ModelError> {
+    async fn limits(&self, _: &str, _: Duration) -> Result<Limits, ModelError> {
         Err(ModelError::fatal("no_window", "none"))
     }
 }

@@ -185,7 +185,7 @@ impl NativeModelClient for Scripted {
         Ok(ModelResponse { content, stop, usage, thought, cost, ..ModelResponse::default() })
     }
 
-    async fn limits(&self, _: &str) -> Result<Limits, ModelError> {
+    async fn limits(&self, _: &str, _: Duration) -> Result<Limits, ModelError> {
         if self.unread.lock().pop_front().unwrap_or(false) {
             return Err(ModelError::retryable("503", "503: the list is down"));
         }

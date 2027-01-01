@@ -1,9 +1,12 @@
 //! An OpenAI-compatible chat completions client (OpenRouter and the like).
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
 use sessions::events::ModelUsage;
 
 use super::http::json as send;
+use super::retry::within;
 use super::{
     Block, Limits, Message, ModelError, ModelRequest, ModelResponse, NativeModelClient, Role, StopKind,
     compactions_as_text,
@@ -189,8 +192,8 @@ impl NativeModelClient for OpenAiCompatModel {
     }
 
     #[tracing::instrument(skip_all, name = "engine.model::openai::limits", err(Debug, level = "debug"))]
-    async fn limits(&self, model: &str) -> Result<Limits, ModelError> {
-        self.read_limits(model).await
+    async fn limits(&self, model: &str, left: Duration) -> Result<Limits, ModelError> {
+        within(left, self.read_limits(model)).await
     }
 }
 

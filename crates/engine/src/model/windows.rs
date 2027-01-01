@@ -8,7 +8,6 @@ use serde_json::Value;
 use super::anthropic::AnthropicModel;
 use super::http::json;
 use super::openai::OpenAiCompatModel;
-use super::retry::LIMITS_READ;
 use super::{Limits, ModelError};
 
 fn missing(model: &str) -> ModelError {
@@ -23,7 +22,7 @@ fn tokens(v: &Value, pointer: &str) -> Option<u32> {
 impl AnthropicModel {
     /// `max_input_tokens` and `max_tokens` of `model`.
     pub(super) async fn read_limits(&self, model: &str) -> Result<Limits, ModelError> {
-        let v = json(self.get(&format!("/v1/models/{model}")).timeout(LIMITS_READ)).await?;
+        let v = json(self.get(&format!("/v1/models/{model}"))).await?;
         let window = v.get("max_input_tokens").and_then(Value::as_u64).ok_or_else(|| missing(model))?;
         Ok(Limits { window, max_output: tokens(&v, "/max_tokens") })
     }
@@ -33,7 +32,7 @@ impl OpenAiCompatModel {
     /// `context_length` and `top_provider.max_completion_tokens` of `model`
     /// in the provider's list.
     pub(super) async fn read_limits(&self, model: &str) -> Result<Limits, ModelError> {
-        let v = json(self.get("/models").timeout(LIMITS_READ)).await?;
+        let v = json(self.get("/models")).await?;
         let mut listed = v.get("data").and_then(Value::as_array).into_iter().flatten();
         let m = listed.find(|m| m.get("id").and_then(Value::as_str) == Some(model));
         let window =
@@ -44,22 +43,15 @@ impl OpenAiCompatModel {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use axum::routing::get;
     use axum::{Json, Router};
     use serde_json::json;
 
-    use crate::model::anthropic::AnthropicModel;
     use crate::model::{Limits, ModelClient, ModelRouter, ProviderConfig};
 
-    #[tokio::test(start_paused = true)]
-    async fn a_list_that_never_answers_is_given_up_after_30_seconds() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let client = AnthropicModel::new(reqwest::Client::new(), "k", base);
-        let started = tokio::time::Instant::now();
-        let error = client.read_limits("claude-haiku-4-5").await.unwrap_err();
-        assert_eq!((error.kind.as_str(), started.elapsed().as_secs()), ("transport", 30));
-    }
+    const LEFT: Duration = Duration::from_secs(5);
 
     #[tokio::test]
     async fn each_provider_s_list_gives_the_limits_once() {
@@ -92,14 +84,21 @@ mod tests {
         })
         .unwrap();
         let haiku = Limits { window: 200_000, max_output: Some(64_000) };
-        assert_eq!(router.limits("claude-haiku-4-5").await.unwrap(), haiku);
-        assert_eq!(router.limits("claude-haiku-4-5").await.unwrap(), haiku);
+        assert_eq!(router.limits("claude-haiku-4-5", LEFT).await.unwrap(), haiku);
+        assert_eq!(router.limits("claude-haiku-4-5", LEFT).await.unwrap(), haiku);
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1, "read once per process");
         let x = Limits { window: 400_000, max_output: Some(8_000) };
-        assert_eq!(router.limits("openrouter/openai/gpt-x").await.unwrap(), x);
+        assert_eq!(router.limits("openrouter/openai/gpt-x", LEFT).await.unwrap(), x);
         let y = Limits { window: 100_000, max_output: None };
-        assert_eq!(router.limits("openrouter/openai/gpt-y").await.unwrap(), y, "a list with no output cap");
-        assert!(router.limits("openrouter/openai/unlisted").await.is_err(), "a model with no window fails");
+        assert_eq!(
+            router.limits("openrouter/openai/gpt-y", LEFT).await.unwrap(),
+            y,
+            "a list with no output cap"
+        );
+        assert!(
+            router.limits("openrouter/openai/unlisted", LEFT).await.is_err(),
+            "a model with no window fails"
+        );
     }
 }
 

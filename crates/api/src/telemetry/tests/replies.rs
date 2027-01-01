@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use engine::model::retry::Retry;
 use engine::model::{Limits, ModelError, ModelRequest, ModelResponse, NativeModelClient};
 use tracing_subscriber::Layer;
@@ -15,7 +17,7 @@ impl NativeModelClient for Unreadable {
     async fn complete(&self, _: ModelRequest) -> Result<ModelResponse, ModelError> {
         Err(ModelError::fatal("parse_error", "expected value").about(REPLY))
     }
-    async fn limits(&self, _: &str) -> Result<Limits, ModelError> {
+    async fn limits(&self, _: &str, _: Duration) -> Result<Limits, ModelError> {
         Err(ModelError::fatal("no_window", "none"))
     }
 }

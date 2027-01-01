@@ -51,7 +51,7 @@ impl Loop {
         let skills = self.skills(ws, agent).await;
         // Read already, by `fit`; a list unreadable now leaves the cap to the
         // setting alone.
-        let limits = self.models.client.limits(&agent.config.model.id).await;
+        let limits = self.models.client.limits(&agent.config.model.id, self.models.retry.deadline).await;
         let max_tokens = match limits {
             Ok(limits) => limits.max_tokens(self.models.max_tokens),
             Err(e) => {

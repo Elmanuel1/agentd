@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use parking_lot::RwLock;
 use shared::prices::{Lists, lists, reads};
@@ -47,7 +48,7 @@ impl ModelRouter {
     /// Build the clients `config` enables.
     pub fn from_config(config: &ProviderConfig) -> Result<Self, String> {
         let http = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(600))
+            .timeout(Duration::from_secs(600))
             .build()
             .map_err(|e| e.to_string())?;
         let mut router = Self::default();
@@ -118,9 +119,9 @@ impl NativeModelClient for ModelRouter {
         Ok(ModelResponse { cost, ..reply })
     }
 
-    async fn limits(&self, model: &str) -> Result<Limits, ModelError> {
+    async fn limits(&self, model: &str, left: Duration) -> Result<Limits, ModelError> {
         let (route, client) = self.pick(model)?;
-        client.limits(route.sent(model)).await
+        client.limits(route.sent(model), left).await
     }
 }
 
@@ -142,11 +143,11 @@ impl<C: NativeModelClient> NativeModelClient for Cached<C> {
         NativeModelClient::complete(&self.client, req).await
     }
 
-    async fn limits(&self, model: &str) -> Result<Limits, ModelError> {
+    async fn limits(&self, model: &str, left: Duration) -> Result<Limits, ModelError> {
         if let Some(limits) = self.limits.read().get(model) {
             return Ok(*limits);
         }
-        let limits = NativeModelClient::limits(&self.client, model).await?;
+        let limits = NativeModelClient::limits(&self.client, model, left).await?;
         self.limits.write().insert(model.to_owned(), limits);
         Ok(limits)
     }

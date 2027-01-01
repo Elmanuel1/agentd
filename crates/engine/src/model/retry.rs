@@ -17,9 +17,6 @@ use crate::genai::Call;
 /// `error.type` of a call the step's deadline cancelled.
 const TIMEOUT: &str = "timeout";
 
-/// How long one read of a model's limits may take.
-pub(super) const LIMITS_READ: Duration = Duration::from_secs(30);
-
 /// What an attempt was for, in its failure's log line.
 const CALL: &str = "a model call";
 pub(crate) const LIMITS: &str = "a read of the model's limits";
@@ -70,9 +67,7 @@ impl Retry {
     /// `model`'s limits, read with the same retries as a call, so a
     /// transient failure of the provider's model list does not fail a turn.
     pub async fn limits(&self, client: &dyn ModelClient, model: &str) -> Result<Limits, ModelError> {
-        // A read ends by itself first, inside its span; only a wait for a list is cut here.
-        let read = |left: Duration| within(left.max(LIMITS_READ * 2), client.limits(model));
-        self.attempts(read, |e| log_failed(LIMITS, model, e)).await
+        self.attempts(|left| client.limits(model, left), |e| log_failed(LIMITS, model, e)).await
     }
 
     /// Try until an answer, a fatal error, or the last try; `failed` hears
@@ -114,7 +109,8 @@ async fn attempt(
     within(left, reply).await
 }
 
-async fn within<T>(
+/// `answer`, or a `timeout` once `left` has passed.
+pub(super) async fn within<T>(
     left: Duration,
     answer: impl Future<Output = Result<T, ModelError>>,
 ) -> Result<T, ModelError> {

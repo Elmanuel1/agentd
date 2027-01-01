@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use sessions::events::ModelUsage;
 use shared::ports::BoxFuture;
 use std::future::Future;
+use std::time::Duration;
 
 pub mod anthropic;
 mod block;
@@ -178,21 +179,21 @@ impl ModelResponse {
 pub trait ModelClient: Send + Sync {
     /// One completion.
     fn complete(&self, req: ModelRequest) -> BoxFuture<'_, Result<ModelResponse, ModelError>>;
-    /// The model's limits, from its provider's model list.
-    fn limits<'a>(&'a self, model: &'a str) -> BoxFuture<'a, Result<Limits, ModelError>>;
+    /// The model's limits, from its provider's model list, or an error once `left` has passed.
+    fn limits<'a>(&'a self, model: &'a str, left: Duration) -> BoxFuture<'a, Result<Limits, ModelError>>;
 }
 
 /// What an adapter implements to provide [`ModelClient`]; the methods are documented there.
 pub trait NativeModelClient: Send + Sync {
     fn complete(&self, req: ModelRequest) -> impl Future<Output = Result<ModelResponse, ModelError>> + Send;
-    fn limits(&self, model: &str) -> impl Future<Output = Result<Limits, ModelError>> + Send;
+    fn limits(&self, model: &str, left: Duration) -> impl Future<Output = Result<Limits, ModelError>> + Send;
 }
 
 impl<T: NativeModelClient> ModelClient for T {
     fn complete(&self, req: ModelRequest) -> BoxFuture<'_, Result<ModelResponse, ModelError>> {
         Box::pin(NativeModelClient::complete(self, req))
     }
-    fn limits<'a>(&'a self, model: &'a str) -> BoxFuture<'a, Result<Limits, ModelError>> {
-        Box::pin(NativeModelClient::limits(self, model))
+    fn limits<'a>(&'a self, model: &'a str, left: Duration) -> BoxFuture<'a, Result<Limits, ModelError>> {
+        Box::pin(NativeModelClient::limits(self, model, left))
     }
 }

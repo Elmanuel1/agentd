@@ -50,7 +50,7 @@ impl NativeModelClient for Throttled {
         Ok(ModelResponse { usage, ..ModelResponse::text("ok") })
     }
 
-    async fn limits(&self, _: &str) -> Result<Limits, ModelError> {
+    async fn limits(&self, _: &str, _: Duration) -> Result<Limits, ModelError> {
         Err(ModelError::fatal("no_window", "none"))
     }
 }
@@ -69,7 +69,7 @@ impl NativeModelClient for Relisted {
         Ok(ModelResponse { usage, ..ModelResponse::text("ok") })
     }
 
-    async fn limits(&self, _: &str) -> Result<Limits, ModelError> {
+    async fn limits(&self, _: &str, _: Duration) -> Result<Limits, ModelError> {
         Err(ModelError::fatal("no_window", "none"))
     }
 }

@@ -1,8 +1,11 @@
 //! The Anthropic Messages API client.
 
+use std::time::Duration;
+
 use serde_json::Value;
 
 use super::http::json;
+use super::retry::within;
 use super::{Block, Limits, ModelError, ModelRequest, ModelResponse, NativeModelClient, StopKind};
 
 pub use body::{body, compacts, output, sends_block};
@@ -90,8 +93,8 @@ impl NativeModelClient for AnthropicModel {
     }
 
     #[tracing::instrument(skip_all, name = "engine.model::anthropic::limits", err(Debug, level = "debug"))]
-    async fn limits(&self, model: &str) -> Result<Limits, ModelError> {
-        self.read_limits(model).await
+    async fn limits(&self, model: &str, left: Duration) -> Result<Limits, ModelError> {
+        within(left, self.read_limits(model)).await
     }
 }
 

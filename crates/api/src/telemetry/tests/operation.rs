@@ -1,7 +1,9 @@
 use std::time::Duration;
 
 use engine::model::retry::Retry;
-use engine::model::{Limits, ModelError, ModelRequest, ModelResponse, NativeModelClient};
+use engine::model::{
+    Limits, ModelError, ModelRequest, ModelResponse, ModelRouter, NativeModelClient, ProviderConfig,
+};
 use opentelemetry::trace::Status;
 use opentelemetry_sdk::trace::SpanData;
 use shared::ApiError;
@@ -124,7 +126,7 @@ impl NativeModelClient for Silent {
     async fn complete(&self, _: ModelRequest) -> Result<ModelResponse, ModelError> {
         std::future::pending().await
     }
-    async fn limits(&self, _: &str) -> Result<Limits, ModelError> {
+    async fn limits(&self, _: &str, _: Duration) -> Result<Limits, ModelError> {
         std::future::pending().await
     }
 }
@@ -154,9 +156,17 @@ async fn an_operation_its_caller_left_is_ok_and_its_spans_are_not_marked() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_read_of_a_model_s_limits_gets_a_minute_past_the_step_s_deadline() {
-    let retry = Retry { attempts: 1, deadline: Duration::from_secs(1), ..Retry::default() };
+async fn a_read_of_a_model_s_limits_cut_by_the_step_s_deadline_failed() {
+    let t = traced();
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", silent.local_addr().unwrap());
+    let providers = ProviderConfig { anthropic: Some(("k".into(), url)), ..ProviderConfig::default() };
+    let router = ModelRouter::from_config(&providers).unwrap();
+    let retry = Retry { deadline: Duration::from_secs(1), ..Retry::default() };
     let started = tokio::time::Instant::now();
-    let late = retry.limits(&Silent, "claude-haiku-4-5").await.unwrap_err();
-    assert_eq!((late.kind.as_str(), started.elapsed().as_secs()), ("timeout", 60));
+    let late = retry.limits(&router, "claude-haiku-4-5").await.unwrap_err();
+    assert_eq!((late.kind.as_str(), started.elapsed().as_secs()), ("timeout", 1));
+    let samples = t.h.histogram("agentd.operation.duration");
+    assert_eq!(samples.len(), 1);
+    assert_eq!(attr(&samples[0].0, "outcome"), Some(&Value::from("error")));
 }
