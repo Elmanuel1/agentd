@@ -162,6 +162,24 @@ async fn each_fire_ends_as_its_run_did() {
 }
 
 #[tokio::test]
+async fn a_run_s_lag_is_its_start_minus_its_due_time() {
+    let at = Utc::now() - chrono::Duration::minutes(20);
+    // With no following occurrence it is never skipped, and it is due 5 s after its listed time.
+    let fire = claimed("deployment", "depl_ok", "0 0 31 2 *", at);
+    let due = jitter::due_at(fire.spec.as_ref().unwrap(), at);
+    let queue = Arc::new(Queue::default());
+    *queue.due.lock().unwrap() = vec![fire];
+    let (worker, reported) = worker(queue);
+
+    let before = (Utc::now() - due).to_std().unwrap();
+    run_due(&worker).await;
+    let after = (Utc::now() - due).to_std().unwrap();
+
+    let lag = reported.lock().unwrap()[0].1.unwrap();
+    assert!((before..=after).contains(&lag), "{lag:?} is not from {before:?} to {after:?}");
+}
+
+#[tokio::test]
 async fn a_worker_whose_lease_was_taken_over_reports_nothing() {
     let queue = Arc::new(Queue { lost: true, ..Queue::default() });
     *queue.due.lock().unwrap() = vec![claimed("deployment", "depl_ok", "0 * * * *", hourly_now())];
