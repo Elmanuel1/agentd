@@ -8,8 +8,9 @@ use std::sync::OnceLock;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Histogram};
 use sessions::events::{Event, EventPayload, SessionEvent, StopReason};
+use sessions::types::ThreadId;
 
-/// Seconds, with edges at the step-start SLO (5 s) and the scheduler's 60 s; the SDK's defaults are sized for
+/// Seconds, from a step's start to the longest model call; the SDK's defaults are sized for
 /// milliseconds.
 const SECONDS: [f64; 16] =
     [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0];
@@ -41,7 +42,10 @@ fn instruments() -> &'static Instruments {
                 .with_boundaries(SECONDS.to_vec())
                 .with_description("One model call, its retries included")
                 .build(),
-            turns: m.u64_counter("agentd.loop.turns").with_description("Turns ended, by stop reason").build(),
+            turns: m
+                .u64_counter("agentd.loop.turns")
+                .with_description("Threads' turns ended, by stop reason")
+                .build(),
             events_read: m
                 .u64_histogram("agentd.loop.events_read")
                 .with_boundaries(vec![1.0, 10.0, 100.0, 1_000.0, 10_000.0])
@@ -87,21 +91,30 @@ pub(crate) fn read(n: usize) {
     instruments().events_read.record(u64::try_from(n).unwrap_or(u64::MAX), &[]);
 }
 
-/// A step appended `events`; each idle among them ended a turn.
-pub(crate) fn appended(events: &[Event]) {
+/// A step's write landed `events`, ending the turns of the threads `ended`.
+pub(crate) fn appended(events: &[Event], ended: &[ThreadId]) {
     let i = instruments();
     i.events_appended.add(u64::try_from(events.len()).unwrap_or(u64::MAX), &[]);
-    for e in events {
-        if let EventPayload::Session(SessionEvent::StatusIdle { stop_reason }) = &e.payload {
-            let why = match stop_reason {
+    for why in stops(events, ended) {
+        i.turns.add(1, &[KeyValue::new("stop_reason", why)]);
+    }
+}
+
+/// Why each of the threads `ended` stopped, as its idle in `events` says.
+fn stops<'a>(events: &'a [Event], ended: &'a [ThreadId]) -> impl Iterator<Item = &'static str> + 'a {
+    events.iter().filter_map(|e| match &e.payload {
+        EventPayload::Session(SessionEvent::ThreadStatusIdle { stop_reason, .. })
+            if e.session_thread_id.as_ref().is_some_and(|t| ended.contains(t)) =>
+        {
+            Some(match stop_reason {
                 StopReason::EndTurn {} => "end_turn",
                 StopReason::RequiresAction { .. } => "requires_action",
                 StopReason::RetriesExhausted {} => "retries_exhausted",
                 StopReason::BudgetReached {} => "budget_reached",
-            };
-            i.turns.add(1, &[KeyValue::new("stop_reason", why)]);
+            })
         }
-    }
+        _ => None,
+    })
 }
 
 /// A compaction that ended `outcome` (`compacted`, `no_summary`, `failed`),
@@ -115,4 +128,29 @@ pub(crate) fn compaction(outcome: &'static str, mode: &'static str, reason: &'st
 /// An MCP tool call that ended `outcome` (`ok`, `tool_error`, `unreachable`).
 pub(crate) fn mcp_call(outcome: &'static str) {
     instruments().mcp_calls.add(1, &[KeyValue::new("outcome", outcome)]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_turn_is_counted_by_its_own_thread_s_stop_and_not_by_the_session_s() {
+        let (failed, parked) = (ThreadId::generate(), ThreadId::generate());
+        let idle = |thread: &ThreadId, stop_reason| {
+            let agent_name = "a".into();
+            let mut e = Event::new(
+                SessionEvent::ThreadStatusIdle { agent_name, stop_reason, stop_details: None }.into(),
+            );
+            e.session_thread_id = Some(thread.clone());
+            e
+        };
+        let events = [
+            idle(&failed, StopReason::RetriesExhausted {}),
+            idle(&parked, StopReason::EndTurn {}),
+            Event::new(SessionEvent::StatusIdle { stop_reason: StopReason::BudgetReached {} }.into()),
+        ];
+        assert_eq!(stops(&events, std::slice::from_ref(&failed)).collect::<Vec<_>>(), ["retries_exhausted"]);
+        assert_eq!(stops(&events, &[]).count(), 0, "an idle that ended no turn");
+    }
 }

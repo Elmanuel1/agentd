@@ -197,7 +197,8 @@ async fn a_step_writes_and_commits_while_it_holds_its_claim() {
             },
         )
         .await
-        .unwrap();
+        .unwrap()
+        .is_some();
     assert!(done);
     let events = r.log.events(&ws, &s.id).await.unwrap();
     assert_eq!(events.len(), 3);
@@ -257,6 +258,7 @@ async fn a_lease_that_runs_out_is_taken_over_and_the_late_commit_rolls_back() {
             )
             .await
             .unwrap()
+            .is_some()
     );
     assert!(
         r.steps
@@ -275,6 +277,7 @@ async fn a_lease_that_runs_out_is_taken_over_and_the_late_commit_rolls_back() {
             )
             .await
             .unwrap()
+            .is_some()
     );
     let events = r.log.events(&ws, &s.id).await.unwrap();
     assert_eq!(events.len(), 2, "the late commit appended nothing");
@@ -310,6 +313,7 @@ async fn a_wake_during_a_step_runs_another_step_after_its_commit() {
             )
             .await
             .unwrap()
+            .is_some()
     );
     let next = r.claim_of("w2", 60, &s.id).await.unwrap();
     assert_eq!(next.attempts, c.attempts + 1);
@@ -330,6 +334,7 @@ async fn a_wake_during_a_step_runs_another_step_after_its_commit() {
             )
             .await
             .unwrap()
+            .is_some()
     );
     assert!(r.claim_of("w3", 60, &s.id).await.is_some(), "a step that goes on is due again");
 }
@@ -364,6 +369,7 @@ async fn a_session_deleted_during_its_step_rolls_the_commit_back_and_runs_no_mor
             )
             .await
             .unwrap()
+            .is_some()
     );
     assert!(r.claim_of("w2", 60, &s.id).await.is_none());
     assert_eq!(r.event_rows(&late).await, 0, "nothing appended for a deleted session");
@@ -650,7 +656,7 @@ async fn a_second_checkpoint_of_one_covered_event_rolls_back_as_a_lost_claim() {
             deliveries: None,
             wake: &[],
         };
-        ends.push(r.steps.commit(&c, StepEnd::Done, write).await.unwrap());
+        ends.push(r.steps.commit(&c, StepEnd::Done, write).await.unwrap().is_some());
     }
     assert_eq!(ends, [true, false], "the duplicate commits nothing");
     let kept = r.log.step_events(&ws, &s.id).await.unwrap();
@@ -687,7 +693,10 @@ async fn a_step_left_behind_by_a_deleted_session_ends_on_its_next_claim() {
         deliveries: None,
         wake: &[],
     };
-    assert!(r.steps.commit(&c, StepEnd::Done, nothing).await.unwrap(), "a step with nothing to write ends");
+    assert!(
+        r.steps.commit(&c, StepEnd::Done, nothing).await.unwrap().is_some(),
+        "a step with nothing to write ends"
+    );
     assert!(r.claim_of("w2", 60, &s.id).await.is_none(), "the step is gone");
 }
 
@@ -738,7 +747,10 @@ async fn a_thread_s_commit_and_its_session_s_delete_at_once_never_deadlock_and_l
                 deliveries: None,
                 wake: &[],
             };
-            assert!(r.steps.commit(&left, StepEnd::Done, w).await.unwrap(), "a step left behind ends");
+            assert!(
+                r.steps.commit(&left, StepEnd::Done, w).await.unwrap().is_some(),
+                "a step left behind ends"
+            );
         }
     }
 }
@@ -788,8 +800,8 @@ async fn a_session_step_s_commit_and_a_thread_s_commit_at_once_never_deadlock() 
             r.steps.commit(&own, StepEnd::Done, settle),
             r.steps.commit(&mine, StepEnd::Done, end)
         );
-        assert!(settled.expect("the session's step ends without a deadlock"), "and commits");
-        assert!(ended.expect("the thread's step ends without a deadlock"), "and commits");
+        assert!(settled.expect("the session's step ends without a deadlock").is_some(), "and commits");
+        assert!(ended.expect("the thread's step ends without a deadlock").is_some(), "and commits");
     }
 }
 
@@ -873,7 +885,7 @@ async fn a_thread_s_read_keeps_its_own_events_and_what_it_needs_of_the_rest() {
             deliveries: None,
             wake: &[],
         };
-        assert!(r.steps.commit(&c, StepEnd::Done, write).await.unwrap());
+        assert!(r.steps.commit(&c, StepEnd::Done, write).await.unwrap().is_some());
     };
     commit(&events, &[cost(&events[9], 5), cost(&events[10], 7)]).await;
     let ids = |read: Vec<(Event, Option<serde_json::Value>)>, of: &[Event]| -> Vec<usize> {
@@ -956,7 +968,7 @@ async fn a_thread_reads_its_results_whole_and_the_session_step_without_content()
         deliveries: None,
         wake: &[],
     };
-    assert!(r.steps.commit(&c, StepEnd::Done, write).await.unwrap());
+    assert!(r.steps.commit(&c, StepEnd::Done, write).await.unwrap().is_some());
     let whole = |read: Vec<(Event, Option<serde_json::Value>)>| -> Vec<bool> {
         let of = |e: &Event| match &e.payload {
             EventPayload::User(UserEvent::ToolResult { content, .. }) => Some(!content.is_empty()),
@@ -967,4 +979,52 @@ async fn a_thread_reads_its_results_whole_and_the_session_step_without_content()
     let read = r.log.thread_events(&ws, &s.id, Some(&mine), FROM_CHECKPOINT).await.unwrap();
     assert_eq!(whole(read), [true, true, true]);
     assert_eq!(whole(r.log.step_events(&ws, &s.id).await.unwrap()), [false, false, false]);
+}
+
+#[tokio::test]
+async fn a_commit_names_each_thread_whose_turn_it_ends_once_and_never_a_grader_s() {
+    if !enabled() {
+        return;
+    }
+    use sessions::events::{SessionEvent, StopReason};
+    use sessions::types::{ThreadId, primary_thread_id};
+    let r = rig().await;
+    let ws = uniq_ws("turns");
+    let s = r.session(&ws).await;
+    let (primary, delegate, grader) = (primary_thread_id(&s.id), ThreadId::generate(), ThreadId::generate());
+    let on = |thread: &ThreadId, payload: SessionEvent| {
+        let mut e = Event::new(payload.into());
+        e.processed_at = Some(Timestamp::now());
+        e.session_thread_id = Some(thread.clone());
+        e
+    };
+    let created = |t| on(t, SessionEvent::ThreadCreated { agent_name: "a".into() });
+    let runs = |t| on(t, SessionEvent::ThreadStatusRunning { agent_name: "a".into() });
+    let idles = |t| {
+        let stop_reason = StopReason::EndTurn {};
+        on(t, SessionEvent::ThreadStatusIdle { agent_name: "a".into(), stop_reason, stop_details: None })
+    };
+    let commit = async |events: Vec<Event>| {
+        r.wake(&ws, &s.id).await;
+        let c = r.claim_of("w1", 60, &s.id).await.unwrap();
+        let write = StepWrite {
+            read: &[],
+            at: Timestamp::now(),
+            events: &events,
+            engine: &[],
+            session: None,
+            deliveries: None,
+            wake: &[],
+        };
+        r.steps.commit(&c, StepEnd::Done, write).await.unwrap().unwrap()
+    };
+    let none: Vec<ThreadId> = Vec::new();
+    assert_eq!(commit(vec![idles(&primary)]).await, none, "it never started");
+    let started = vec![runs(&primary), created(&delegate), runs(&delegate), runs(&grader)];
+    assert_eq!(commit(started).await, none);
+    let ended = commit(vec![idles(&primary), idles(&delegate), idles(&grader)]).await;
+    assert_eq!(ended, [primary.clone(), delegate.clone()]);
+    assert_eq!(commit(vec![idles(&primary), idles(&delegate)]).await, none, "its turn had ended");
+    assert_eq!(commit(vec![runs(&primary)]).await, none);
+    assert_eq!(commit(vec![idles(&primary)]).await, [primary], "a turn of its own");
 }

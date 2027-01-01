@@ -5,11 +5,13 @@
 
 use ::sessions::steps::{Claim, StepEnd, StepWrite};
 use ::sessions::store::StoreError;
+use ::sessions::types::ThreadId;
 use diesel::sql_types::{BigInt, Text};
 use diesel_async::{AsyncConnection, RunQueryDsl};
 
 use super::super::work_items::stop::requeue;
 use super::land::land;
+use super::turns::ended;
 use super::{HELD, wake};
 use crate::{PgBackend, diesel_be, pool_be};
 
@@ -74,7 +76,7 @@ pub(super) async fn commit(
     claim: &Claim,
     end: StepEnd,
     write: StepWrite<'_>,
-) -> Result<bool, StoreError> {
+) -> Result<Option<Vec<ThreadId>>, StoreError> {
     let mut conn = backend.diesel.write().await.map_err(pool_be)?;
     conn.transaction::<_, diesel::result::Error, _>(async move |c| {
                 // Rows are locked in one order, the session's own step first,
@@ -108,14 +110,17 @@ pub(super) async fn commit(
                 }
                 let woken: Vec<&str> = write.wake.iter().map(|t| t.as_str()).collect();
                 wake(c, &claim.workspace, &claim.session, &woken).await?;
+                // Every commit of the session holds its own step's row by now,
+                // so no other one idles a thread between this read and the write.
+                let ended = ended(c, claim, write.events).await?;
                 land(c, claim, &write).await?;
                 if end == StepEnd::Requeue {
                     requeue(c, &claim.workspace, claim.session.as_str()).await?;
                 }
-                Ok(true)
+                Ok(Some(ended))
             })
         .await
-        .or_else(lost)
+        .or_else(|e| lost(e).map(|_| None))
 }
 
 /// See `Steps::defer`.

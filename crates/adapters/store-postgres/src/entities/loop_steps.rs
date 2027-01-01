@@ -5,7 +5,7 @@
 
 use ::sessions::steps::{Claim, NativeSteps, StepCounts, StepEnd, StepWrite};
 use ::sessions::store::{StoreError, Wake};
-use ::sessions::types::SessionId;
+use ::sessions::types::{SessionId, ThreadId};
 use diesel::sql_types::{Array, Text};
 use diesel_async::{AsyncPgConnection, RunQueryDsl};
 use shared::WorkspaceId;
@@ -35,6 +35,7 @@ mod claim;
 mod held;
 mod land;
 mod rows;
+mod turns;
 
 use self::rows::Counts;
 
@@ -109,7 +110,12 @@ impl NativeSteps for PgSteps {
         held::write(&self.backend, claim, lease, write).await
     }
 
-    async fn commit(&self, claim: &Claim, end: StepEnd, write: StepWrite<'_>) -> Result<bool, StoreError> {
+    async fn commit(
+        &self,
+        claim: &Claim,
+        end: StepEnd,
+        write: StepWrite<'_>,
+    ) -> Result<Option<Vec<ThreadId>>, StoreError> {
         held::commit(&self.backend, claim, end, write).await
     }
 
