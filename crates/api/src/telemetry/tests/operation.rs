@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use engine::model::retry::Retry;
 use engine::model::{Limits, ModelError, ModelRequest, ModelResponse, NativeModelClient};
 use opentelemetry::trace::Status;
@@ -57,13 +59,13 @@ fn an_operation_is_one_sample_by_area_and_outcome() {
 }
 
 /// Traces and times operations as agentd does.
-struct Traced {
+pub(super) struct Traced {
     out: InMemorySpanExporter,
-    h: Harness,
+    pub(super) h: Harness,
     _guard: tracing::subscriber::DefaultGuard,
 }
 
-fn traced() -> Traced {
+pub(super) fn traced() -> Traced {
     let h = harness();
     let out = InMemorySpanExporter::default();
     let provider = SdkTracerProvider::builder().with_simple_exporter(out.clone()).build();
@@ -75,7 +77,7 @@ fn traced() -> Traced {
 }
 
 impl Traced {
-    fn spans(&self) -> Vec<SpanData> {
+    pub(super) fn spans(&self) -> Vec<SpanData> {
         self.out.get_finished_spans().unwrap()
     }
 }
@@ -136,4 +138,17 @@ async fn a_model_call_cut_by_its_deadline_failed() {
     assert_eq!(samples.len(), 1);
     assert_eq!(attr(&samples[0].0, "agentd.area"), Some(&Value::from("engine")));
     assert_eq!(attr(&samples[0].0, "outcome"), Some(&Value::from("error")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_operation_its_caller_left_is_ok_and_its_spans_are_not_marked() {
+    let t = traced();
+    let request = ModelRequest { model: "claude-haiku-4-5".into(), ..ModelRequest::default() };
+    let left = tokio::time::timeout(Duration::from_secs(1), Retry::default().call(&Silent, request)).await;
+    assert!(left.is_err(), "the caller left first");
+    let statuses: Vec<Status> = t.spans().into_iter().map(|s| s.status).collect();
+    assert_eq!(statuses, [Status::Unset, Status::Unset], "the try's and the call's");
+    let samples = t.h.histogram("agentd.operation.duration");
+    assert_eq!(samples.len(), 1);
+    assert_eq!(attr(&samples[0].0, "outcome"), Some(&Value::from("ok")));
 }

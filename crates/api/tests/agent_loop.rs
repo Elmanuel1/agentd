@@ -25,6 +25,8 @@ mod outcome;
 mod stream;
 #[path = "agent_loop/threads.rs"]
 mod threads;
+#[path = "agent_loop/trace.rs"]
+mod trace;
 
 use std::collections::VecDeque;
 use std::sync::{Arc, LazyLock};
