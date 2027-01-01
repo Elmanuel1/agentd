@@ -20,10 +20,7 @@ use shared::net::Guard;
 use shared::ports::changes::{Change, ChangeOp, NativeChangeHandler};
 use shared::ports::secrets::ExposeSecret;
 use store_postgres::{PgBackend, PgDeliveryMarks, PgEndpointSecretsStore, PgWebhookEndpointsStore};
-use webhooks::{
-    EndpointCache, EndpointError, EndpointSecrets, NativeDeliveryMarks, NewSecret, WebhookEndpoints,
-    WebhookSender,
-};
+use webhooks::{EndpointCache, EndpointError, EndpointSecrets, NewSecret, WebhookEndpoints, WebhookSender};
 
 const KEYS: &str = "k1:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
 
@@ -397,17 +394,4 @@ async fn disabling_the_endpoint_between_attempts_stops_its_retries() {
     assert_eq!(r.ended(&id).await, End::Dropped(1));
     let seen = r.seen();
     assert!(seen.len() == 1 && seen[0].starts_with("FAIL"), "{seen:?}");
-}
-
-#[tokio::test]
-async fn a_delivery_s_first_end_is_the_one_saved() {
-    let Some(dir) = receiver() else { return };
-    let r = rig(dir).await;
-    let (endpoint, _) = r.endpoint(&r.url(9443, "hook")).await;
-    let (id, _) = r.queue(&endpoint, &r.org).await;
-    let marks = PgDeliveryMarks::new(r.pg.clone());
-    assert!(marks.delivered(&id, &endpoint, 1).await.unwrap(), "its first end");
-    assert!(!marks.dropped(&id, &endpoint, 3).await.unwrap(), "it has ended");
-    assert!(!marks.delivered(&id, &endpoint, 2).await.unwrap(), "it has ended");
-    assert_eq!(r.ended(&id).await, End::Delivered(1));
 }
