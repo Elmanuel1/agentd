@@ -37,7 +37,7 @@ lasts exactly 4 weeks.
 | D9 | HTTP calls to model providers, MCP servers, webhooks, OAuth token endpoints and the price and model lists carry `traceparent`: a trace id, a span id and the sampled flag. They carry no `tracestate`, which can hold a caller's text. AWS SDK, Temporal and Kafka calls carry neither. | User, 2026-12-05; no `tracestate` decided by Claude (A10) |
 | D10 | Speed targets are reported and alerted as percentiles. | User, 2026-12-05 ("All these are percentiles") |
 | D11 | A success target pages at burn rate 14.4 (1 h and 5 min) or 6 (6 h and 30 min), and opens a ticket at 3 (1 day and 2 h) or 1 (3 days and 6 h). A speed target pages or opens a ticket when its percentile is over the limit in both windows of 1 h and 5 min, or 6 h and 30 min. | User, 2026-12-05, on the written design |
-| D12 | The targets are the table below. A turn that fails because the model provider is down counts as failed. A turn runs from a thread's start of work to its first idle after it, and is counted per thread, so another thread's end never hides a failed one. A grader's thread is not counted: a grade ends with no stop reason. | User, 2026-12-05; what a turn is, decided by Claude |
+| D12 | The targets are the table below. A turn that fails because the model provider is down counts as failed. A turn runs from a thread's start of work to its first idle after it, and is counted per thread, so another thread's end never hides a failed one. A grader's thread is not counted: a grade ends with no stop reason. | User, 2026-12-05; API availability at 99.95%: user, 2026-12-31; what a turn is, decided by Claude |
 | D13 | Step start is p99 at most 5 s, here and in runtime-parity, whose SLO table links to this one. | User, 2026-12-05 |
 | D14 | A webhook delivery is counted when its end is first saved, and only then, so it is counted once however often the feed hands it over. A save that finds an end already there changes nothing. | Decided by Claude: the feed hands a delivery over again when its end was not saved, or was saved and not acknowledged |
 | D15 | The existing seven alert rules stay as they are. | User, 2026-12-05, on the written design |
@@ -50,7 +50,7 @@ All come from Prometheus on the local stack.
 
 | SLO | Measure | Metric | Target |
 |---|---|---|---|
-| API availability | responses that are not 5xx, over all responses | `http.server.request.duration`, by status | 99.9% |
+| API availability | responses that are not 5xx, over all responses | `http.server.request.duration`, by status | 99.95% |
 | API speed | response time, without event streams and work polling, which wait on purpose | `http.server.request.duration`, by route | p90 at most 100 ms, p99 at most 500 ms |
 | Agent turns | turns that end `end_turn`, `requires_action` or `budget_reached`, over all turns, each thread's counted on its own | `agentd.loop.turns`, by stop reason | 99% |
 | Step start | a due step's wait for a worker | `agentd.loop.step_wait` | p99 at most 5 s |
@@ -61,7 +61,7 @@ All come from Prometheus on the local stack.
 
 ## Known limits
 
-- With little traffic one failure spends much of a 99% budget. The rules page no one today, so nothing is done about it.
+- With little traffic one failure spends much of a budget, most of all API availability's. The rules page no one today, so nothing is done about it.
 - Stream delivery takes one sample for each event a tail reads (a replica's one reader of a session, shared by its open
   streams), just before the tail's broadcast to them. It takes none per stream: the way from the broadcast to each
   client is not measured, nor is a client cut off because it reads too slowly. An event a stream fills in from the log
