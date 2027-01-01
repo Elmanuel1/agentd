@@ -76,7 +76,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | ID | Requirement |
 |---|---|
 | DS-15 | The scheduler shall delete, every hour, the `fire_claims` rows whose occurrence is more than 30 days old and that are done (D12). |
-| DS-16 | The scheduler shall export the fires by outcome (`enqueued`, `ran`, `failed` for a run recorded with an error, `retried`, `skipped`, `dropped`), the fire lag (a run's start minus its occurrence's due time, worked out from the spec, not from `due_at`) and the count of due fires not done (D10). |
+| DS-16 | The scheduler shall export the fires by outcome (`enqueued`, `ran`, `session_failed` for a run whose session could not be created, `retried`, `skipped`, `dropped`), the fire lag (a run's start minus its occurrence's due time, worked out from the spec, not from `due_at`) and the count of due fires not done (D10). |
 | DS-17 | Where `AGENTD_SCHEDULER` is `temporal`, agentd shall apply schedule changes to Temporal Schedules, not run its built-in tick, and write each Temporal action's occurrence to `fire_claims` as DS-9 does, with a catch-up window of ten years, longer than any gap between a cron's occurrences (D2). |
 
 ## Industry practice
@@ -235,7 +235,7 @@ The PR's build opens with probes B33 and B34.
   '30 days'` on the `done` index.
 - Docs: `configuration.md` "Scheduled work" describes the queue, the jitter, retries and the window;
   `observability.md` names each signal and its threshold for any backend (due fires above 0 for 5 minutes, lag p99
-  over 60 s, any `skipped` or `dropped`); `operations.md` says every role runs the feed handlers; the
+  over 60 s, any `session_failed`, `skipped` or `dropped`); `operations.md` says every role runs the feed handlers; the
   `scheduler.rs` module doc and the README's backend line describe the queue.
 - Tests: telemetry unit tests; `pg_fire_queue` "done rows older than 30 days are swept, newer and undone rows stay".
 

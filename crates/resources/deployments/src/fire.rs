@@ -54,7 +54,7 @@ impl FireHandler for DeploymentFire {
             .fire_scheduled(tenant, id, Timestamp::from_datetime(scheduled_at))
             .await
             .map(|run| match run {
-                Some(DeploymentRun { error: Some(_), .. }) => Fired::Failed,
+                Some(DeploymentRun { error: Some(_), .. }) => Fired::SessionFailed,
                 _ => Fired::Ran,
             })
             .map_err(|e| FireError::Failed(e.to_string()))

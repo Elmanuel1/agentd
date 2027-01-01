@@ -130,7 +130,7 @@ async fn a_deployment_fire_with_no_session_failed_and_a_paused_one_ran() {
     let ctx = tenant("refused");
     let (svc, fires, spec) = deployed(&ctx, "refused").await;
 
-    assert_eq!(fires.run(&spec, Utc::now()).await.unwrap(), Fired::Failed);
+    assert_eq!(fires.run(&spec, Utc::now()).await.unwrap(), Fired::SessionFailed);
     let runs = svc.runs(&ctx, &spec.target.id, Some(true)).await.unwrap();
     assert_eq!(runs.len(), 1, "the failure is on the deployment's run");
     assert_eq!(runs[0].session_id, None);

@@ -1,5 +1,5 @@
 //! The scheduler's signals: `agentd.scheduler.fires`, the fires by `outcome`
-//! (`enqueued`, `ran`, `failed`, `retried`, `skipped`, `dropped`);
+//! (`enqueued`, `ran`, `session_failed`, `retried`, `skipped`, `dropped`);
 //! `agentd.scheduler.fire.lag`, a run's start minus its occurrence's due time,
 //! in seconds; and `agentd.scheduler.fires.due`, the due fires not done,
 //! counted every 30 s on every replica. Every replica counts the same table,
@@ -32,7 +32,7 @@ impl SchedulerMetrics {
     pub fn new(meter: &Meter) -> Self {
         let fires = meter.u64_counter("agentd.scheduler.fires").with_description("Fires by outcome").build();
         // Each settled outcome at 0, so the first fire of each after a restart is an increase Prometheus can see.
-        for outcome in ["ran", "failed", "skipped", "dropped"] {
+        for outcome in ["ran", "session_failed", "skipped", "dropped"] {
             fires.add(0, &[KeyValue::new("outcome", outcome)]);
         }
         Self {
@@ -55,7 +55,7 @@ impl SchedulerMetrics {
     pub fn ended(&self, ending: Ending, lag: Option<Duration>) {
         let outcome = match ending {
             Ending::Done(outcome) => outcome.as_str(),
-            Ending::Failed => "failed",
+            Ending::SessionFailed => "session_failed",
             Ending::Retried => "retried",
         };
         self.fires.add(1, &[KeyValue::new("outcome", outcome)]);
@@ -120,16 +120,22 @@ mod tests {
         let meters =
             SdkMeterProvider::builder().with_reader(PeriodicReader::builder(out.clone()).build()).build();
         let metrics = SchedulerMetrics::new(&meters.meter("test"));
-        let settled = [("dropped", 0), ("failed", 0), ("ran", 0), ("skipped", 0)];
+        let settled = [("dropped", 0), ("ran", 0), ("session_failed", 0), ("skipped", 0)];
         assert_eq!(fires(&meters, &out), settled.map(|(o, n)| (o.to_owned(), n)), "each starts at 0");
         metrics.enqueued(3);
         metrics.ended(Ending::Done(Outcome::Ran), Some(Duration::from_secs(2)));
-        metrics.ended(Ending::Failed, Some(Duration::from_secs(1)));
+        metrics.ended(Ending::SessionFailed, Some(Duration::from_secs(1)));
         metrics.ended(Ending::Retried, Some(Duration::from_millis(300)));
         metrics.ended(Ending::Done(Outcome::Skipped), None);
         metrics.ended(Ending::Done(Outcome::Dropped), None);
-        let want =
-            [("dropped", 1), ("enqueued", 3), ("failed", 1), ("ran", 1), ("retried", 1), ("skipped", 1)];
+        let want = [
+            ("dropped", 1),
+            ("enqueued", 3),
+            ("ran", 1),
+            ("retried", 1),
+            ("session_failed", 1),
+            ("skipped", 1),
+        ];
         assert_eq!(fires(&meters, &out), want.map(|(o, n)| (o.to_owned(), n)));
         let finished = out.get_finished_metrics().unwrap();
         let metrics = finished.last().unwrap().scope_metrics().flat_map(|s| s.metrics());

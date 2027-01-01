@@ -42,8 +42,8 @@ pub enum FireError {
 pub enum Fired {
     /// It did its work, or had none to do.
     Ran,
-    /// It recorded a run that failed, and is not run again.
-    Failed,
+    /// It recorded a run whose session could not be created, and is not run again.
+    SessionFailed,
 }
 
 /// Runs one scheduled tick of the resources of one kind.

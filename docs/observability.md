@@ -26,7 +26,7 @@ set (`docs/configuration.md`). Logs always go to stdout too.
 | Scheduled fires | `Observed` around each module's fire handler | `fires.deployment` (the one fire kind today) | the same, port `fires` | `warn` |
 | Operations | `telemetry::operation`, when an operation's span closes | `<area>.<module>::<fn>` | `agentd.operation.duration` (s) by area and outcome | |
 | Webhooks | `webhooks::sender`, when a delivery ends | | `agentd.webhook.deliveries` by `outcome` (`delivered`, `dropped`) | `warn` on an attempt that cannot be sent |
-| The scheduler | `telemetry::scheduler`, in the tick and the fire workers; the due count every 30 s on every replica | | `agentd.scheduler.fires` by `outcome` (`enqueued`, `ran`, `failed`, `retried`, `skipped`, `dropped`); `agentd.scheduler.fire.lag` (s), a run's start minus its due time (buckets 0.5 s to 30 minutes); `agentd.scheduler.fires.due`, the due fires not done, the same table on every replica, so take the maximum | `warn` on a failed run, a retry or a skip, `error` on a drop |
+| The scheduler | `telemetry::scheduler`, in the tick and the fire workers; the due count every 30 s on every replica | | `agentd.scheduler.fires` by `outcome` (`enqueued`, `ran`, `session_failed`, `retried`, `skipped`, `dropped`); `agentd.scheduler.fire.lag` (s), a run's start minus its due time (buckets 0.5 s to 30 minutes); `agentd.scheduler.fires.due`, the due fires not done, the same table on every replica, so take the maximum | `warn` on a session that could not be created, a retry or a skip, `error` on a drop |
 
 Every boundary operation is covered: 49 route registrations plus the unknown-path fallback, every statement
 through the pool, every operation of the blob and secret ports (put, get, delete, list), and every fire kind. Inside a request, time
@@ -113,5 +113,5 @@ chooses the targets and the alerts.
 | Step start | speed | a due step's wait for a worker | `agentd.loop.step_wait` |
 | Stream delivery | speed | an event's commit to its broadcast to the session's open streams on a replica | `agentd.stream.delivery_lag` |
 | Fire lag | speed | a scheduled fire's start after its due time | `agentd.scheduler.fire.lag` |
-| Scheduled fires | success | fires that ran, over those that ran, failed, were skipped or were dropped | `agentd.scheduler.fires`, by outcome |
+| Scheduled fires | success | fires that ran, over those that ran, could not create their session (`session_failed`), or did not run (`skipped`, `dropped`) | `agentd.scheduler.fires`, by outcome |
 | Webhooks | success | deliveries answered 2xx within 3 attempts, over all that ended | `agentd.webhook.deliveries`, by outcome |
