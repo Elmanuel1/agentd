@@ -346,6 +346,12 @@ async fn an_archived_or_deleted_session_s_item_stops_and_is_kept() {
         (StatusCode::OK, Some("stopped")),
         "the item outlives its session"
     );
+    // Its worker holds the item still, so the work token outlives the session.
+    let (st, _) = rig.call("DELETE", &format!("/v1/sessions/{held}"), Auth::Key(KEY), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, gone) = rig.call("GET", "/v1/skills/skill_1", Auth::Bearer(&token), None).await;
+    let not_found = json!({"message": format!("Session not found: {held}"), "type": "not_found_error"});
+    assert_eq!((st, &gone["error"]), (StatusCode::NOT_FOUND, &not_found));
     // A path that names another environment does not reach the item.
     let elsewhere = rig.environment("cloud").await;
     let (st, _) =
