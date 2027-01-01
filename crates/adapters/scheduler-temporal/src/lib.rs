@@ -19,8 +19,6 @@ use temporalio_client::schedules::{
 };
 use temporalio_client::tonic::{Code, Status};
 use temporalio_client::{Client, ClientOptions, Connection, RpcOptions};
-use temporalio_common::protos::temporal::api::errordetails::v1::NamespaceNotFoundFailure;
-use temporalio_common::protos::utilities::decode_status_detail;
 
 mod connection;
 mod workflow;
@@ -44,10 +42,13 @@ pub(crate) fn unavailable(e: impl std::fmt::Display) -> SchedulerError {
     SchedulerError::Unavailable(e.to_string())
 }
 
-/// Whether the namespace is what was not found: Temporal answers `NOT_FOUND` for it and for a schedule.
+/// The type a status detail names when Temporal has no such namespace.
+const NO_NAMESPACE: &[u8] = b"temporal.api.errordetails.v1.NamespaceNotFoundFailure";
+
+/// Whether the namespace is what was not found: Temporal answers `NOT_FOUND` for it and for a schedule. The type's
+/// name is looked for in the encoded details, because the SDK decodes a detail without checking its type.
 fn no_namespace(status: &Status) -> bool {
-    decode_status_detail::<NamespaceNotFoundFailure>(status.details())
-        .is_some_and(|missing| !missing.namespace.is_empty())
+    status.details().windows(NO_NAMESPACE.len()).any(|name| name == NO_NAMESPACE)
 }
 
 /// A missing schedule is [`SchedulerError::Unknown`], a refused one is
