@@ -61,6 +61,7 @@ EARS requirements for operation spans, their metric, and the SLO dashboard and a
 | Log a refused operation by its error's kind, for every error type (`ApiError` already does) | OB-7 |
 | Send `traceparent` alone | OB-19 |
 | The rule tests in CI: `promtool test rules` runs each query taken from the Grafana rule file | OB-17, OB-18 |
+| Set the API availability target to 99.95% in the dashboard, the alert rules and the guide | OB-14, OB-15 |
 
 The rest is on the code PR's branch.
 

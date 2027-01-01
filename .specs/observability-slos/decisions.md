@@ -61,7 +61,8 @@ All come from Prometheus on the local stack.
 
 ## Known limits
 
-- With little traffic one failure spends much of a budget, most of all API availability's. The rules page no one today, so nothing is done about it.
+- With little traffic one failure spends much of a budget, or more than all of it. The rules page no one today, so
+  nothing is done about it.
 - Stream delivery takes one sample for each event a tail reads (a replica's one reader of a session, shared by its open
   streams), just before the tail's broadcast to them. It takes none per stream: the way from the broadcast to each
   client is not measured, nor is a client cut off because it reads too slowly. An event a stream fills in from the log
