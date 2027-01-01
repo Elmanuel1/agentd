@@ -4,7 +4,7 @@ use tracing_subscriber::Layer;
 use tracing_subscriber::filter::filter_fn;
 
 use super::*;
-use crate::telemetry::on_spans;
+use crate::telemetry::{on_spans, span_layer};
 
 const REPLY: &str = "what the model said";
 
@@ -25,8 +25,7 @@ async fn a_model_s_reply_is_in_the_log_and_on_no_span() {
     let _on = test_support::spans_on();
     let out = InMemorySpanExporter::default();
     let provider = SdkTracerProvider::builder().with_simple_exporter(out.clone()).build();
-    let layer =
-        tracing_opentelemetry::layer().with_tracer(provider.tracer("t")).with_filter(filter_fn(on_spans));
+    let layer = span_layer(provider.tracer("t")).with_filter(filter_fn(on_spans));
     let logs = super::super::redaction_tests::Captured::default();
     let written = logs.clone();
     let fmt = tracing_subscriber::fmt::layer().with_writer(move || written.clone());

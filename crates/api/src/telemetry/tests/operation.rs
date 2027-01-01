@@ -10,8 +10,8 @@ use tracing_subscriber::filter::filter_fn;
 
 use super::*;
 use crate::telemetry::db::statement_failed;
-use crate::telemetry::on_spans;
 use crate::telemetry::operation::{OperationLayer, wanted};
+use crate::telemetry::{on_spans, span_layer};
 
 #[tracing::instrument(skip_all, name = "sessions.service::create", err(Debug, level = "debug"))]
 fn create(error: Option<ApiError>) -> Result<(), ApiError> {
@@ -70,8 +70,7 @@ pub(super) fn traced() -> Traced {
     let h = harness();
     let out = InMemorySpanExporter::default();
     let provider = SdkTracerProvider::builder().with_simple_exporter(out.clone()).build();
-    let spans =
-        tracing_opentelemetry::layer().with_tracer(provider.tracer("t")).with_filter(filter_fn(on_spans));
+    let spans = span_layer(provider.tracer("t")).with_filter(filter_fn(on_spans));
     let operations = OperationLayer::new(&h.meters.meter("test")).with_filter(filter_fn(wanted));
     let subscriber = tracing_subscriber::registry().with(spans.and_then(operations).boxed());
     Traced { out, h, _guard: tracing::subscriber::set_default(subscriber) }

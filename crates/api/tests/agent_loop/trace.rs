@@ -25,7 +25,7 @@ async fn each_step_is_a_trace_of_its_own_that_names_its_session_and_thread() {
     let _on = test_support::spans_on();
     let out = InMemorySpanExporter::default();
     let provider = SdkTracerProvider::builder().with_simple_exporter(out.clone()).build();
-    let layer = tracing_opentelemetry::layer().with_tracer(provider.tracer("test"));
+    let layer = api::telemetry::span_layer(provider.tracer("test"));
     let subscriber = tracing_subscriber::registry().with(layer.with_filter(LevelFilter::INFO));
     let _guard = tracing::subscriber::set_default(subscriber);
     let (app, _worker) = on_loop(&rig, Scripted::new(vec![Say::Text("ok")])).await;

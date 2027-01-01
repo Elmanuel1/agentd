@@ -33,9 +33,12 @@ use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::metrics::SdkMeterProvider;
-use opentelemetry_sdk::trace::SdkTracerProvider;
+use opentelemetry_sdk::trace::{SdkTracer, SdkTracerProvider};
+use tracing::Subscriber;
+use tracing_opentelemetry::OpenTelemetryLayer;
 use tracing_subscriber::filter::{LevelFilter, filter_fn};
 use tracing_subscriber::layer::{Identity, SubscriberExt};
+use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, Layer};
 
@@ -152,8 +155,7 @@ pub fn init(config: &TelemetryConfig) -> Result<Telemetry, String> {
         opentelemetry::global::set_text_map_propagator(
             opentelemetry_sdk::propagation::TraceContextPropagator::new(),
         );
-        let spans = tracing_opentelemetry::layer()
-            .with_tracer(tracer.tracer("agentd"))
+        let spans = span_layer(tracer.tracer("agentd"))
             .with_filter(LevelFilter::INFO)
             .with_filter(filter_fn(on_spans));
         let records = OpenTelemetryTracingBridge::new(&logger)
@@ -169,6 +171,15 @@ pub fn init(config: &TelemetryConfig) -> Result<Telemetry, String> {
     };
     tracing_subscriber::registry().with(fmt).with(otel).try_init().map_err(|e| e.to_string())?;
     Ok(telemetry)
+}
+
+/// Spans on `tracer`, without the operating system's thread: its `thread.id` would take the place of a step's
+/// own, the session's thread.
+pub fn span_layer<S>(tracer: SdkTracer) -> OpenTelemetryLayer<S, SdkTracer>
+where
+    S: Subscriber + for<'s> LookupSpan<'s>,
+{
+    tracing_opentelemetry::layer().with_tracer(tracer).with_threads(false)
 }
 
 /// What a trace holds: spans, and no log line, so no error text reaches one.
