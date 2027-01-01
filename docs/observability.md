@@ -86,8 +86,8 @@ request.
 
 - A loop step is a root span, `engine.step`, with `session.id`, `thread.id` and `step.attempt`. Search Tempo by
   `session.id` to see every step of a session.
-- A task that outlives its caller (a loop, a subscription, a stream's tail, a webhook's retries) starts through
-  `shared::task::detach`, under no span: each operation it runs is a trace of its own.
+- A task that outlives its caller (a loop, a subscription, a stream's tail, a webhook's retries) runs on
+  `tokio::spawn`, which carries no span over: each operation it runs is a trace of its own.
 - Outbound HTTP (Anthropic and OpenAI-compatible providers, MCP servers, webhooks, OAuth refresh, the price and
   model lists) carries `traceparent`, and no `tracestate`, from `shared::trace::headers`. Calls through the AWS SDK
   do not.

@@ -71,12 +71,12 @@ impl ValkeyChanges {
     /// heartbeats.
     pub fn spawn(&self, handlers: Vec<Arc<dyn ChangeHandler>>) -> Vec<tokio::task::JoinHandle<()>> {
         let heartbeats = format!("__debezium-heartbeat.{}", self.prefix);
-        drop(shared::task::detach(trim::every(self.valkey.clone(), heartbeats, Keep::HEARTBEATS)));
+        drop(tokio::spawn(trim::every(self.valkey.clone(), heartbeats, Keep::HEARTBEATS)));
         handlers
             .into_iter()
             .map(|h| {
                 let stream = h.source().topic(&self.prefix);
-                shared::task::detach(self.clone().run(stream, Arc::new(Changes(h))))
+                tokio::spawn(self.clone().run(stream, Arc::new(Changes(h))))
             })
             .collect()
     }
@@ -87,22 +87,18 @@ impl ValkeyChanges {
         let sources = tables.iter().map(|t| Source::Table(t.clone())).chain([Source::Messages]);
         for source in sources {
             let stream = source.topic(&self.prefix);
-            drop(shared::task::detach(trim::every(
-                self.valkey.clone(),
-                stream,
-                Keep::NeededOrNewer(trim::UNREAD),
-            )));
+            drop(tokio::spawn(trim::every(self.valkey.clone(), stream, Keep::NeededOrNewer(trim::UNREAD))));
         }
     }
 
     /// Run the fires an external scheduler writes to `<prefix>.fires`.
     pub fn spawn_fires(&self, fires: Arc<FireRegistry>) -> tokio::task::JoinHandle<()> {
         let stream = format!("{}.fires", self.prefix);
-        shared::task::detach(self.clone().run(stream, Arc::new(Fires::new(fires))))
+        tokio::spawn(self.clone().run(stream, Arc::new(Fires::new(fires))))
     }
 
     async fn run(self, stream: String, consumer: Arc<dyn Consumer>) {
-        drop(shared::task::detach(trim::every(self.valkey.clone(), stream.clone(), Keep::Needed)));
+        drop(tokio::spawn(trim::every(self.valkey.clone(), stream.clone(), Keep::Needed)));
         loop {
             if let Err(e) = self.serve(&stream, consumer.as_ref()).await {
                 tracing::warn!(stream = %stream, error = %e, "changes: the stream read failed; reconnecting");

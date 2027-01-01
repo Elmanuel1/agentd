@@ -53,7 +53,7 @@ impl ValkeySignals {
     pub fn connect(valkey: &Valkey) -> Self {
         let publisher = valkey.shared();
         let received = broadcast::channel(CAPACITY).0;
-        shared::task::detach(subscribe(valkey.clone(), received.clone()));
+        tokio::spawn(subscribe(valkey.clone(), received.clone()));
         Self { publisher, received }
     }
 }

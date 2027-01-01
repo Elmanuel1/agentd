@@ -104,7 +104,7 @@ impl KafkaChanges {
             .into_iter()
             .map(|h| {
                 let topic = h.source().topic(&self.prefix);
-                shared::task::detach(self.clone().run(topic, Reader::Changes(h)))
+                tokio::spawn(self.clone().run(topic, Reader::Changes(h)))
             })
             .collect()
     }
@@ -113,7 +113,7 @@ impl KafkaChanges {
     /// record's value `{"spec": …, "scheduled_at": "<RFC 3339>"}`.
     pub fn spawn_fires(&self, fires: Arc<FireRegistry>) -> tokio::task::JoinHandle<()> {
         let topic = format!("{}.fires", self.prefix);
-        shared::task::detach(self.clone().run(topic, Reader::Fires(fires)))
+        tokio::spawn(self.clone().run(topic, Reader::Fires(fires)))
     }
 
     async fn run(self, topic: String, reader: Reader) {

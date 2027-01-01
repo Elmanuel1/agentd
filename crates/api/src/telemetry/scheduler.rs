@@ -73,7 +73,7 @@ pub fn watch_due(meter: &Meter, claims: PgFireClaims) -> tokio::task::JoinHandle
         .with_description("Fires due and not done")
         .with_callback(move |o| o.observe(read.load(Ordering::Relaxed), &[]))
         .build();
-    shared::task::detach(async move {
+    tokio::spawn(async move {
         let mut every = tokio::time::interval(EVERY);
         loop {
             every.tick().await;

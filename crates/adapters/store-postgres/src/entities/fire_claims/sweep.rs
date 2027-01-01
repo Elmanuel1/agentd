@@ -23,7 +23,7 @@ impl PgFireClaims {
 
     /// Sweep every hour, until the task is aborted.
     pub fn spawn_sweep(self) -> tokio::task::JoinHandle<()> {
-        shared::task::detach(async move {
+        tokio::spawn(async move {
             let mut every = tokio::time::interval(EVERY);
             loop {
                 every.tick().await;

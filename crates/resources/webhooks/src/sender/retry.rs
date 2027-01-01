@@ -38,7 +38,7 @@ impl WebhookSender {
     /// The later attempts, on a task of their own. The feed has already moved
     /// past the row, so an end that cannot be recorded is not counted.
     pub(super) fn retry_later(self, id: String, key: String, body: String) {
-        shared::task::detach(async move {
+        tokio::spawn(async move {
             let Ok(_held) = self.retrying.clone().acquire_owned().await else { return };
             let end = self.retry(&id, &key, &body).await;
             if let Err(e) = self.ended(&id, &key, end).await {

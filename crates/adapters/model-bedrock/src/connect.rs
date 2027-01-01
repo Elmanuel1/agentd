@@ -48,7 +48,7 @@ impl BedrockModel {
     pub async fn connect(config: &BedrockConfig) -> Result<Self, String> {
         let regional = regional_config(&config.region, config.role_arn.as_deref()).await;
         let model = Self::over(config, &regional)?;
-        drop(shared::task::detach(start::announce(config.clone(), regional)));
+        drop(tokio::spawn(start::announce(config.clone(), regional)));
         Ok(model)
     }
 

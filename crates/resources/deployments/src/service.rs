@@ -1,11 +1,8 @@
 //! Deployment business logic: lifecycle and schedule changes; the fire path
 //! is in `service/firing.rs`.
 
-use shared::ports::BoxFuture;
-use std::future::Future;
 use std::sync::Arc;
 
-use agents::AgentRef;
 use chrono::{Duration, Utc};
 use shared::limits::{required, validate_array_max, values};
 use shared::metadata::MetadataPolicy;
@@ -20,35 +17,7 @@ use crate::types::{
 };
 
 mod native;
-pub use native::NativeDeploymentDeps;
-
-/// What deployments need from other entities — resolved via ports so tests
-/// fake them and `api` wires the real services.
-pub trait DeploymentDeps: Send + Sync {
-    /// Resolve an agent id (+ pinned version) to a compact ref.
-    /// Errors: not found / archived (→ `agent_archived` at fire time).
-    fn resolve_agent_ref<'a>(
-        &'a self,
-        ctx: &'a AuthContext,
-        agent_id: &'a str,
-        version: Option<u64>,
-    ) -> BoxFuture<'a, Result<AgentRef, ApiError>>;
-    /// Verify the environment is usable (→ `environment_archived`).
-    fn check_environment<'a>(
-        &'a self,
-        ctx: &'a AuthContext,
-        env_id: &'a str,
-    ) -> BoxFuture<'a, Result<(), ApiError>>;
-    /// Create a session for a fire, with its initial events; returns the
-    /// session id. Called again with the same `key`, it returns the session
-    /// the first call made.
-    fn create_session<'a>(
-        &'a self,
-        ctx: &'a AuthContext,
-        deployment: &'a Deployment,
-        key: Option<&'a str>,
-    ) -> BoxFuture<'a, Result<String, sessions::service::FireRefusal>>;
-}
+pub use native::{DeploymentDeps, NativeDeploymentDeps};
 
 /// Live's answer to a schedule with no occurrence in the next year.
 const NEVER_FIRES: &str = "`schedule.expression` does not produce any occurrences in the next year";

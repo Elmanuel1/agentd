@@ -65,7 +65,7 @@ impl PgScheduler {
         interval: Duration,
         enqueued: impl Fn(usize) + Send + Sync + 'static,
     ) -> tokio::task::JoinHandle<()> {
-        shared::task::detach(async move {
+        tokio::spawn(async move {
             let mut ticker = tokio::time::interval(interval);
             loop {
                 ticker.tick().await;

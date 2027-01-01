@@ -53,7 +53,7 @@ pub(super) fn spawn(
     ended: fn(Duration),
 ) -> tokio::task::JoinHandle<()> {
     list_metrics::follow(name);
-    shared::task::detach(async move {
+    tokio::spawn(async move {
         let http = reqwest::Client::builder().timeout(TIMEOUT).build().unwrap_or_default();
         let mut failures = 0;
         loop {

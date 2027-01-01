@@ -34,7 +34,6 @@ pub mod prices;
 pub mod route;
 pub mod schedule;
 pub mod scope;
-pub mod task;
 pub mod tenancy;
 pub mod time;
 pub mod trace;

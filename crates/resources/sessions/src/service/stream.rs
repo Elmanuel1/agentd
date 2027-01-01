@@ -122,7 +122,7 @@ impl SessionsService {
         let session = self.get(ctx, raw_id).await?.seen_from(environment)?;
         let id = session.id.clone();
         streams.listening.call_once(|| {
-            drop(shared::task::detach(dispatch(streams.live.notices(), Arc::downgrade(&streams.tails))));
+            drop(tokio::spawn(dispatch(streams.live.notices(), Arc::downgrade(&streams.tails))));
         });
         let key = (id.clone(), session.archived_at.is_none());
         let (sub, mut started) = {
@@ -142,7 +142,7 @@ impl SessionsService {
             let (rx, inbox, tails) = (tail.tx.subscribe(), tail.inbox.clone(), streams.tails.clone());
             // Started once its first stream listens, which hears even an end the start finds.
             if let Some(starting) = starting {
-                drop(shared::task::detach(starting));
+                drop(tokio::spawn(starting));
             }
             (Subscription { rx, inbox, tails, key }, tail.started.clone())
         };

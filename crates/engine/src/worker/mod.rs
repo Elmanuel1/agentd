@@ -147,7 +147,7 @@ impl Loop {
     pub fn spawn(self) -> tokio::task::JoinHandle<()> {
         let me = Arc::new(self);
         crate::metrics::prime();
-        shared::task::detach(async move {
+        tokio::spawn(async move {
             let running = Arc::new(AtomicUsize::new(0));
             let mut woken = me.signals.subscribe();
             loop {
@@ -170,7 +170,7 @@ impl Loop {
                     }
                 };
                 let (worker, held) = (me.clone(), memory::Running::start(&running));
-                shared::task::detach(async move {
+                tokio::spawn(async move {
                     worker.step(claim).await;
                     drop(held);
                 });

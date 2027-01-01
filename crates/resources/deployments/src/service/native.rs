@@ -1,6 +1,40 @@
-//! What adapters implement for the ports of the parent module; each comes with its `dyn` trait.
+//! What deployments need from other entities, and the trait an adapter implements to provide it.
 
-use super::*;
+use std::future::Future;
+
+use agents::AgentRef;
+use shared::ports::BoxFuture;
+use shared::{ApiError, AuthContext};
+
+use crate::types::Deployment;
+
+/// What deployments need from other entities — resolved via ports so tests
+/// fake them and `api` wires the real services.
+pub trait DeploymentDeps: Send + Sync {
+    /// Resolve an agent id (+ pinned version) to a compact ref.
+    /// Errors: not found / archived (→ `agent_archived` at fire time).
+    fn resolve_agent_ref<'a>(
+        &'a self,
+        ctx: &'a AuthContext,
+        agent_id: &'a str,
+        version: Option<u64>,
+    ) -> BoxFuture<'a, Result<AgentRef, ApiError>>;
+    /// Verify the environment is usable (→ `environment_archived`).
+    fn check_environment<'a>(
+        &'a self,
+        ctx: &'a AuthContext,
+        env_id: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>>;
+    /// Create a session for a fire, with its initial events; returns the
+    /// session id. Called again with the same `key`, it returns the session
+    /// the first call made.
+    fn create_session<'a>(
+        &'a self,
+        ctx: &'a AuthContext,
+        deployment: &'a Deployment,
+        key: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<String, sessions::service::FireRefusal>>;
+}
 
 /// What an adapter implements to provide [`DeploymentDeps`]; the methods are documented there.
 pub trait NativeDeploymentDeps: Send + Sync {

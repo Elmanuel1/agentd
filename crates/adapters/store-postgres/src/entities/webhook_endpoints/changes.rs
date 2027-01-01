@@ -19,7 +19,7 @@ const RETRY: Duration = Duration::from_secs(5);
 /// Listen on `pg` for changed endpoints and let each go from `cache`, until the task is aborted.
 pub fn listen_for_endpoint_changes(pg: &PgBackend, cache: Arc<EndpointCache>) -> JoinHandle<()> {
     let target = pg.target.clone();
-    shared::task::detach(async move {
+    tokio::spawn(async move {
         loop {
             match target.listen(CHANNEL).await {
                 Ok((_client, mut changed)) => {

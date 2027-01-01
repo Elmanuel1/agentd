@@ -61,7 +61,7 @@ impl FireWorker {
     /// Run due fires, at most 16 at once: claim as many as there are free
     /// slots every `interval` and whenever a fire finishes.
     pub fn spawn(self, interval: Duration) -> JoinHandle<()> {
-        crate::task::detach(async move { self.serve(interval).await })
+        tokio::spawn(async move { self.serve(interval).await })
     }
 
     async fn serve(&self, interval: Duration) {

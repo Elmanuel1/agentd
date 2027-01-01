@@ -54,7 +54,7 @@ impl PgLoad {
 
     /// Count the connections every [`WINDOW`] until the task is aborted.
     pub fn spawn(self) -> tokio::task::JoinHandle<()> {
-        shared::task::detach(async move {
+        tokio::spawn(async move {
             let mut every = tokio::time::interval(WINDOW);
             loop {
                 every.tick().await;

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use axum::http::HeaderMap;
 use axum::routing::post;
-use opentelemetry::trace::Status;
+use opentelemetry::trace::{SpanId, Status};
 use opentelemetry_sdk::propagation::TraceContextPropagator;
 use parking_lot::Mutex;
 use serde_json::json;
@@ -12,6 +12,7 @@ use shared::BackendError;
 use shared::net::{Caller, Guard, Path};
 use shared::ports::changes::{Change, ChangeHandler, ChangeOp};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tracing::Instrument;
 use vaults::validate::{McpProbe, Probed};
 use webhooks::{
     Endpoint, EndpointCache, NativeDeliveryMarks, NativeWebhookEndpointsStore, NewSecret, StoreError,
@@ -125,7 +126,7 @@ impl NativeDeliveryMarks for Ends {
 }
 
 #[tokio::test]
-async fn each_attempt_a_webhook_endpoint_refuses_failed_and_sent_its_trace() {
+async fn each_attempt_a_webhook_endpoint_refuses_failed_and_a_retry_is_a_trace_of_its_own() {
     let (addr, heard) = refusing().await;
     let t = traced();
     let (ends, mut ended) = unbounded_channel();
@@ -140,7 +141,11 @@ async fn each_attempt_a_webhook_endpoint_refuses_failed_and_sent_its_trace() {
         before: None,
         after: Some(json!({"webhook_id": "whe_1", "endpoint_key": "a", "body": body})),
     };
-    sender.handle(&delivery).await.unwrap();
+    let feed = tracing::info_span!("feed");
+    sender.handle(&delivery).instrument(feed).await.unwrap();
     assert_eq!(ended.recv().await, Some("dropped"));
     failed(&t, &heard, "webhooks.sender::attempt", "webhooks", 3);
+    let attempts: Vec<_> = t.spans().into_iter().filter(|s| s.name == "webhooks.sender::attempt").collect();
+    let roots: Vec<bool> = attempts.iter().map(|s| s.parent_span_id == SpanId::INVALID).collect();
+    assert_eq!(roots, [false, true, true], "the retries outlive the feed's handover");
 }

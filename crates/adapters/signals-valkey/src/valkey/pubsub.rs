@@ -47,7 +47,7 @@ impl Listener {
             Node::Single(client) => standalone(client.as_ref().clone(), commands, hear).boxed(),
             Node::Cluster(..) => cluster(valkey.clone(), commands, hear).boxed(),
         };
-        drop(shared::task::detach(subscriber));
+        drop(tokio::spawn(subscriber));
         Self(tx)
     }
 
