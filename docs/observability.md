@@ -113,5 +113,5 @@ chooses the targets and the alerts.
 | Step start | speed | a due step's wait for a worker | `agentd.loop.step_wait` |
 | Stream delivery | speed | an event's commit to its broadcast to the session's open streams on a replica | `agentd.stream.delivery_lag` |
 | Fire lag | speed | a scheduled fire's start after its due time | `agentd.scheduler.fire.lag` |
-| Scheduled fires | success | fires that ran or were skipped, over those and the dropped ones | `agentd.scheduler.fires`, by outcome |
+| Scheduled fires | success | fires that ran, over those that ran, were skipped or were dropped | `agentd.scheduler.fires`, by outcome |
 | Webhooks | success | deliveries answered 2xx within 3 attempts, over all that ended | `agentd.webhook.deliveries`, by outcome |
