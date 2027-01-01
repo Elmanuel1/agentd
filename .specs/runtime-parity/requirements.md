@@ -89,7 +89,7 @@ Source decisions: [decisions.md](decisions.md). Evidence: [dependencies.md](depe
 | F-4 | While a stream waits for a signal, the API shall also read its session's log on a 5 s timer with up to 1 s of random jitter, so that a dropped signal delays an event by at most about 6 s after every transaction holding a transaction id older than the event's, on any database of the server, has ended (F1). |
 | F-5 | While Postgres is overloaded (a connection waits more than 1 s for the pool, or the database's connections pass 90% of `max_connections`), the API shall refuse a new event stream with 529 `overloaded_error` "Overloaded" and keep the streams already open. |
 | F-7 | If a session is missing, deleted, in another workspace or outside the key's environment, then the API shall answer 404 `not_found_error` with the message `Session not found: <id>` (D65). |
-| F-8 | While Postgres is overloaded, when a workspace or environment key opens a session's own event stream, the API shall answer 529 before it checks the id (D66). |
+| F-8 | While Postgres is overloaded, when a workspace key or a self-hosted environment's key opens a session's own event stream, the API shall answer 529 before it checks the id (D66). |
 | E-2 | Where an event retention period is set (`AGENTD_EVENT_RETENTION_DAYS`, unset by default), the API shall delete the events of sessions archived longer ago than that period. |
 | E-4 | When a session is deleted, the API shall delete its events through the event-log port after the commit that deletes the session row. |
 | E-3 | Where a read replica is configured (`AGENTD_PG_READ_URL`), the API shall serve `events.list` from it; steps, streams and every write read the primary. |

@@ -1,6 +1,6 @@
 # ADR 0001: Spans on operations, and SLIs without SLOs
 
-Status: Proposed
+Status: Accepted
 Date: 2026-12-30
 
 ## Context
