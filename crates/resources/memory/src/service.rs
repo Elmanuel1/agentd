@@ -12,6 +12,7 @@ mod memory_reads;
 
 pub use memory_reads::MemoryListQuery;
 mod stores;
+mod updates;
 mod versions;
 
 /// Read view: `basic` omits content, `full` includes it.
